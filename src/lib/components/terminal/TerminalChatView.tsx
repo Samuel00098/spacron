@@ -1413,6 +1413,8 @@ export default function TerminalChatView({
   function openChatContextMenu(event: React.MouseEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
     if (target.closest('textarea, input, [contenteditable="true"]')) return;
+    // Nothing to find, copy or export before the first message.
+    if (newThread) return;
     event.preventDefault();
     const selectedText = window.getSelection()?.toString().trim() ?? '';
     const messageEl = target.closest('.terminal-chat-md, .terminal-chat-user-text, .tcr-tool-body, .terminal-chat-msg');
@@ -2642,7 +2644,7 @@ export default function TerminalChatView({
       {hoverLink && linkPreviews && (
         <LinkHoverCard url={hoverLink.url} rect={hoverLink.rect} onEnter={keepHoverCard} onLeave={() => onLinkHover(hoverLink.url, null)} />
       )}
-      <SelectionQuote container={scrollEl} onQuote={quoteIntoComposer} onAsk={structuredMode && !arenaLabel ? (text, question) => void askInSideChat(text, question) : undefined} />
+      {!newThread && <SelectionQuote container={scrollEl} onQuote={quoteIntoComposer} onAsk={structuredMode && !arenaLabel ? (text, question) => void askInSideChat(text, question) : undefined} />}
       <ChatScroller
         handle={scrollerRef}
         viewportRef={setScrollEl}
