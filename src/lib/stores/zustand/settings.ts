@@ -1,5 +1,6 @@
 import type { McpProjectOverrides } from '$lib/services/mcp-controls';
 import { create } from 'zustand';
+import { APP_PAGE } from '$lib/platform/page';
 import type { McpServer } from '$lib/services/mcp-servers';
 import type { ChatAccessMode } from '$lib/types/chat';
 import { DEFAULT_MEDIA_GENERATION, type MediaGenerationSettings } from '$lib/services/media-generation';
@@ -12,7 +13,7 @@ import {
 
 export type { KeyboardShortcut };
 
-export type CloseBehavior = 'quit' | 'minimize';
+export type CloseBehavior = 'background' | 'quit' | 'minimize';
 export type AiProviderId =
   | 'openrouter'
   | 'anthropic'
@@ -46,7 +47,7 @@ function persistValue(key: string, value: unknown) {
 }
 
 function migrateLegacySettings() {
-  if (typeof localStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined' || APP_PAGE === 'dash') return;
   const legacy = localStorage.getItem('forge_setting_voiceRefinementModel');
   if (legacy) {
     try {
@@ -200,14 +201,14 @@ function createSettingsState() {
     showHidden: persistentValue('showHidden', false),
     notificationsEnabled: persistentValue('notificationsEnabled', true),
     awaySummaryEnabled: persistentValue('awaySummaryEnabled', true),
-    closeBehavior: persistentValue<CloseBehavior>('closeBehavior', 'quit'),
+    closeBehavior: persistentValue<CloseBehavior>('closeBehavior', 'background'),
     aiProvider: persistentValue<AiProviderId>('aiProvider', 'chatgpt'),
     aiModelByProvider: persistentValue<Record<string, string>>('aiModelByProvider', {}),
     aiBaseUrlByProvider: persistentValue<Record<string, string>>('aiBaseUrlByProvider', {}),
     aiGhostTextEnabled: persistentValue('aiGhostTextEnabled', false),
     aiCompletionProvider: persistentValue<AiProviderId>('aiCompletionProvider', 'groq'),
     aiCompletionModelByProvider: persistentValue<Record<string, string>>('aiCompletionModelByProvider', {}),
-    voiceRefinementEnabled: persistentValue('voiceRefinementEnabled', false),
+    voiceRefinementEnabled: persistentValue('voiceRefinementEnabled', true),
     dictationVocabulary: persistentValue('dictationVocabulary', ''),
     smartVadEnabled: persistentValue('smartVadEnabled', false),
     voiceInputProvider: persistentValue<VoiceInputProviderId>('voiceInputProvider', 'local'),
@@ -289,7 +290,8 @@ function createSettingsState() {
     agentBrowserAutoShow: persistentValue('agentBrowserAutoShow', true),
     // Computer use (stores/settings.ts): same trap as above. Undeclared, the
     // switch and the blocked-apps list reset on every launch.
-    computerUse: persistentValue('computerUse', false),
+    computerUse: persistentValue('computerUse', true),
+    computerUseFullAccess: persistentValue('computerUseFullAccess', false),
     computerUseBlockedApps: persistentValue<string[]>('computerUseBlockedApps', []),
     agentWorkspaceTrustOverrides: persistentValue<Record<string, boolean>>('agentWorkspaceTrustOverrides', {}),
     agentStatusHooksEnabled: persistentValue('agentStatusHooksEnabled', true),
@@ -354,14 +356,14 @@ const defaults: SettingsValues = {
   showHidden: false,
   notificationsEnabled: true,
   awaySummaryEnabled: true,
-  closeBehavior: 'quit',
+  closeBehavior: 'background',
   aiProvider: 'chatgpt',
   aiModelByProvider: {},
   aiBaseUrlByProvider: {},
   aiGhostTextEnabled: false,
   aiCompletionProvider: 'groq',
   aiCompletionModelByProvider: {},
-  voiceRefinementEnabled: false,
+  voiceRefinementEnabled: true,
   dictationVocabulary: '',
   smartVadEnabled: false,
   voiceInputProvider: 'local',
@@ -423,7 +425,8 @@ const defaults: SettingsValues = {
   agentPreviewBrowser: true,
   showAgentBrowserCursor: true,
   agentBrowserAutoShow: true,
-  computerUse: false,
+  computerUse: true,
+  computerUseFullAccess: false,
   computerUseBlockedApps: [],
   agentWorkspaceTrustOverrides: {},
   agentStatusHooksEnabled: true,
@@ -533,6 +536,7 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
       showAgentBrowserCursor: 'showAgentBrowserCursor',
       agentBrowserAutoShow: 'agentBrowserAutoShow',
       computerUse: 'computerUse',
+      computerUseFullAccess: 'computerUseFullAccess',
       computerUseBlockedApps: 'computerUseBlockedApps',
       agentWorkspaceTrustOverrides: 'agentWorkspaceTrustOverrides',
       agentStatusHooksEnabled: 'agentStatusHooksEnabled',
@@ -564,3 +568,19 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
     }
   },
 }));
+
+// Keep cross-window settings (main <-> Dash engine) in sync immediately when
+// another same-origin page updates a `forge_setting_*` key.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event) => {
+    if (!event.key || !event.key.startsWith('forge_setting_')) return;
+    const settingKey = event.key.slice('forge_setting_'.length);
+    const current = useSettingsStore.getState();
+    if (!(settingKey in current) || typeof (current as any)[settingKey] === 'function') return;
+    if (event.newValue === null) return;
+    try {
+      const parsed = JSON.parse(event.newValue);
+      useSettingsStore.setState({ [settingKey]: parsed } as Partial<SettingsState>);
+    } catch { /* ignore malformed storage entry */ }
+  });
+}

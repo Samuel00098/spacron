@@ -8,6 +8,7 @@ vi.mock('./visuals', () => ({ prepareStructuredVisuals: vi.fn(async () => ({})) 
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { accessPolicy, chatItemFor, codexProvider, patchText } from './codex-session';
+import { latestTodos } from '$lib/services/terminal-chat-rich';
 
 it('starts the thread and first turn with the chosen model even if the catalog omits it', async () => {
   vi.mocked(listen).mockResolvedValue(() => {});
@@ -72,6 +73,52 @@ it('keeps a command that outlives its turn listed until Codex reports it finishe
   await codexProvider.close(124);
 });
 
+it('captures Codex plans from both turn/plan/updated and codex/event/plan_update with camelCase inProgress status', async () => {
+  let notify: (event: { payload: unknown }) => void = () => {};
+  vi.mocked(listen).mockImplementation(async (name, handler) => {
+    if (String(name).includes('notification')) notify = handler as typeof notify;
+    return () => {};
+  });
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'codex_app_server_launch') return { command: 'codex', args: [], env: {} };
+    if (command === 'acp_start') return { id: 3 };
+    if (command === 'acp_request') return { result: args && 'method' in args && args.method === 'thread/start' ? { thread: { id: 't-plan' } } : {} };
+  });
+  await codexProvider.start(125, '/repo', {});
+  const send = (method: string, params: unknown) => notify({ payload: { method, params } });
+
+  send('turn/started', { turn: { id: 'turn-1' } });
+  send('turn/plan/updated', {
+    turnId: 'turn-1',
+    plan: [
+      { step: 'Inspect files', status: 'completed' },
+      { step: 'Apply fix', status: 'inProgress' },
+      { step: 'Run tests', status: 'pending' },
+    ],
+  });
+  expect(latestTodos(codexProvider.get(125)?.items ?? [])).toEqual([
+    { text: 'Inspect files', status: 'completed' },
+    { text: 'Apply fix', status: 'in_progress' },
+    { text: 'Run tests', status: 'pending' },
+  ]);
+
+  send('codex/event/plan_update', {
+    msg: {
+      plan: [
+        { step: 'Inspect files', status: 'completed' },
+        { step: 'Apply fix', status: 'completed' },
+        { step: 'Run tests', status: 'in_progress' },
+      ],
+    },
+  });
+  expect(latestTodos(codexProvider.get(125)?.items ?? [])).toEqual([
+    { text: 'Inspect files', status: 'completed' },
+    { text: 'Apply fix', status: 'completed' },
+    { text: 'Run tests', status: 'in_progress' },
+  ]);
+  await codexProvider.close(125);
+});
+
 // Item shapes from `codex app-server generate-ts` (0.171) and a live run.
 describe('Codex thread items in the chat', () => {
   it('shows messages, reasoning and failed turns', () => {
@@ -114,6 +161,8 @@ describe('Codex thread items in the chat', () => {
     expect(accessPolicy('full-access', 'C:\\w')).toEqual({ approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } });
     // Outside a project, asking also covers writes in the chat's own folder.
     expect(accessPolicy('ask', 'C:\\w', true)).toEqual({ approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } });
+    // A side chat answering a question reads only, whatever its access.
+    expect(accessPolicy('full-access', 'C:\\w', false, true)).toEqual({ approvalPolicy: 'never', sandboxPolicy: { type: 'readOnly' } });
     expect(accessPolicy('auto', 'C:\\w', true)).toMatchObject({ sandboxPolicy: { type: 'workspaceWrite' } });
   });
 });

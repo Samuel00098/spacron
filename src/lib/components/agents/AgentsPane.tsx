@@ -1,5 +1,6 @@
 import { agentRemoteControl } from '$lib/stores/settings';
 import { detectedCliPermissions } from '$lib/stores/acpRegistry';
+import { detectedRemoteFlag } from '$lib/services/remote-launch';
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
@@ -281,7 +282,7 @@ function AgentRowView({
   // Claude's chat takes it over its own protocol; any other CLI qualifies when
   // its --help offers the option, and then it applies to terminal launches.
   const command = row.command.trim().toLowerCase();
-  const phoneOn = command === 'claude' || command === 'codex' || detectedModes?.remoteFlag ? remoteControl?.[command] !== false : null;
+  const phoneOn = command === 'claude' || command === 'codex' || detectedRemoteFlag(command) ? remoteControl?.[command] !== false : null;
   const inheritsGlobalMode = isYoloCapable(row.command);
   const yoloCapable = inheritsGlobalMode || Boolean(detectedAgentFullAccessFlag(row.command));
   const effectiveArgs = resolveAgentLaunchArgs(row.command, mode, overrides);
@@ -501,7 +502,7 @@ function AgentRowView({
                 title={command === 'claude'
                   ? 'Control Claude chats and terminals from the Claude app on your phone'
                   : command === 'codex'
-                    ? 'Codex remote control for this computer. One chat at a time holds the connection.'
+                    ? 'Codex remote control for this computer. One chat or terminal at a time holds the connection.'
                     : `Start ${row.name} in a terminal with its remote control on`}
               >
                 {phoneOn ? 'Remote control on' : 'Remote control off'}

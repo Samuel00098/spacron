@@ -9,6 +9,8 @@ export type ChangedFileSummary = {
   kind: 'edit' | 'write' | 'delete';
   added: number;
   removed: number;
+  byCommand?: boolean;
+  count?: number;
 };
 
 export type ChangedFileEntry = ChangedFileSummary & {
@@ -86,6 +88,12 @@ export function TurnChangesStrip({
               >
                 <View style={[s.kindDot, { backgroundColor: badge.color }]} />
                 <Text numberOfLines={1} ellipsizeMode="middle" style={s.stripFilePath}>{file.path}</Text>
+                {file.byCommand && (
+                  <View style={[s.kindBadge, { backgroundColor: t.active }]}>
+                    <Text style={[s.kindBadgeText, { color: t.textSecondary }]}>by command</Text>
+                  </View>
+                )}
+                {file.count != null && <Text style={s.muted}>{file.count} files</Text>}
                 {file.added > 0 && <Text style={[s.statSmall, { color: t.success }]}>+{file.added}</Text>}
                 {file.removed > 0 && <Text style={[s.statSmall, { color: t.error }]}>-{file.removed}</Text>}
                 <Ionicons name="chevron-forward" size={13} color={t.textMuted} />
@@ -169,8 +177,15 @@ export function ChangedFilesModal({
                         <View style={[s.kindBadge, { backgroundColor: badge.tint }]}>
                           <Text style={[s.kindBadgeText, { color: badge.color }]}>{badge.label}</Text>
                         </View>
+                        {file.byCommand && (
+                          <View style={[s.kindBadge, { backgroundColor: t.active }]}>
+                            <Text style={[s.kindBadgeText, { color: t.textSecondary }]}>By command</Text>
+                          </View>
+                        )}
                       </View>
-                      <Text numberOfLines={1} ellipsizeMode="middle" style={s.filePath}>{file.path}</Text>
+                      <Text numberOfLines={1} ellipsizeMode="middle" style={s.filePath}>
+                        {file.count != null ? `${file.path} · ${file.count} files` : file.path}
+                      </Text>
                     </View>
                     <View style={s.fileRight}>
                       {file.added > 0 && <Text style={[s.statSmall, { color: t.success }]}>+{file.added}</Text>}

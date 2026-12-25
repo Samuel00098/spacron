@@ -17,6 +17,7 @@ export default function LinkApprovalHost() {
   const where = request.workspace === 'main' ? 'in the main checkout' : request.workspace === 'existing' ? 'in an existing worktree' : 'in a new worktree';
   return (
     <ConfirmDialog
+      userOnly
       key={request.requestId}
       title={`Let ${who} use ${request.machine}?`}
       body={

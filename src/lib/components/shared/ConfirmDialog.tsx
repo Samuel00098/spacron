@@ -14,6 +14,8 @@ export interface ConfirmDialogProps {
   confirmDisabled?: boolean;
   /** A second way to go ahead, between Cancel and confirm. */
   alternative?: { label: string; onSelect: () => void; disabled?: boolean };
+  /** A permission only the user may give: computer use cannot answer it (docs/computer-use.md). */
+  userOnly?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -35,6 +37,7 @@ export default function ConfirmDialog({
   danger = false,
   confirmDisabled = false,
   alternative,
+  userOnly = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -51,7 +54,7 @@ export default function ConfirmDialog({
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <div className="confirm-modal" role="alertdialog" aria-modal="true" aria-label={title}>
+      <div className={`confirm-modal${userOnly ? ' user-only' : ''}`} role="alertdialog" aria-modal="true" aria-label={title}>
         <div className="confirm-body">
           <h2 className="confirm-title">{title}</h2>
           <div className="confirm-text">{body}</div>

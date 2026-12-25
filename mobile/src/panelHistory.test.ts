@@ -4,17 +4,52 @@ import { panelHistory, questionBlock } from './panelHistory';
 const reply = (text: string, id = 'reply') => ({ id, text, kind: 'assistant' });
 
 describe('mobile question panel', () => {
-  it.each(['standalone', 'project', 'run-bot'])('routes %s text through the panel', id => {
-    const result = panelHistory([reply('Ready. Which branch should I use?', id)], undefined, false);
-    expect(result.rows[0].text).toBe('Ready.');
-    expect(result.ask?.questions[0]).toMatchObject({ text: 'Which branch should I use?', allowOther: true });
+  it('does not turn ordinary conversational questions into a question card or pastQuestions card', () => {
+    for (const text of [
+      'Ready. Which branch should I use?',
+      'Hey! What are we working on today?',
+      'Should I run the full test suite next?',
+    ]) {
+      const result = panelHistory([reply(text)], undefined, false);
+      expect(result.ask).toBeUndefined();
+      expect(result.rows).toEqual([reply(text)]);
+      expect(result.rows[0].pastQuestions).toBeUndefined();
+    }
   });
 
-  it('collects several questions and preserves selectable options', () => {
-    const result = panelHistory([reply('1. What name?\n2. Which color?\n- Red\n- Blue')], undefined, false);
+  it('surfaces explicit structured prompts provided by desktop and trims the linked message to its intro', () => {
+    const prompt = {
+      id: 'reply',
+      key: 'reply::choice',
+      intro: 'Ready.',
+      questions: [{
+        text: 'Which branch should I use?',
+        header: null,
+        multiple: false,
+        allowOther: true,
+        options: [
+          { id: '0', label: 'main', description: null },
+          { id: '1', label: 'dev', description: null },
+        ],
+      }],
+    };
+    const result = panelHistory([reply('Ready.\nWhich branch should I use?\n- main\n- dev')], prompt, false);
+    expect(result.ask).toBe(prompt);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0].text).toBe('Ready.');
+    expect(result.rows[0].pastQuestions).toBeUndefined();
+  });
+
+  it('omits the linked assistant bubble when the structured prompt has no intro', () => {
+    const prompt = {
+      id: 'reply',
+      key: 'reply::choice',
+      intro: '',
+      questions: questionBlock('1. What name?\n2. Which color?\n- Red\n- Blue')!.questions,
+    };
+    const result = panelHistory([reply('1. What name?\n2. Which color?\n- Red\n- Blue')], prompt, false);
+    expect(result.ask).toBe(prompt);
     expect(result.rows).toEqual([]);
-    expect(result.ask?.questions.map(q => q.text)).toEqual(['What name?', 'Which color?']);
-    expect(result.ask?.questions[1].options.map(o => o.label)).toEqual(['Red', 'Blue']);
   });
 
   it('keeps native request IDs and removes an echoed prompt even during a turn', () => {
@@ -24,16 +59,13 @@ describe('mobile question panel', () => {
     expect(result.rows.map(row => row.id)).toEqual(['a']);
   });
 
-  it('does not reopen answered, queued or archived questions', () => {
+  it('leaves earlier assistant questions intact in history without splitting them into cards', () => {
     for (const kind of ['user', 'divider']) {
       const result = panelHistory([reply('Which one?'), { kind, id: 'new', text: 'Next' }], undefined, false);
       expect(result.ask).toBeUndefined();
-      expect(result.rows[0].pastQuestions).toEqual(['Which one?']);
+      expect(result.rows[0].text).toBe('Which one?');
+      expect(result.rows[0].pastQuestions).toBeUndefined();
     }
-  });
-
-  it('waits for the turn to finish', () => {
-    expect(panelHistory([reply('Which one?')], undefined, true).ask).toBeUndefined();
   });
 
   it.each(['> What time?', '~~~js\nWhat time?', 'Why?\nHere is why.', 'All done.'])('leaves %s alone', text => {

@@ -57,7 +57,7 @@ import { BOT_SPEECH_ENGINES, isLocalSpeechEngine } from '$lib/stores/readAloud';
 import { stripFollowUp, stripFollowUpItems } from '$lib/services/follow-up-suggestions';
 import { typedPrompt, waitingPaneContext } from '$lib/services/side-chat-context';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
-import { fileChangesFor, latestTodos, shouldShowTodoDock, withContext } from '$lib/services/terminal-chat-rich';
+import { fileChangesFor, isCommandTool, latestTodos, shouldShowTodoDock, withContext } from '$lib/services/terminal-chat-rich';
 import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
 import { onAgentLogoReady } from '$lib/components/shared/useAgentBrand';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
@@ -69,7 +69,7 @@ import { canSwitchTerminalThreadToChat, getTerminalThreadSessionId, launchTermin
 import { getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage, switchStandaloneStructuredAgent } from '$lib/services/structured-chat/standalone-structured';
 import { judgeEvidence, requestAgentVerdict, supportsJudge } from '$lib/services/arena-judge';
-import { rankCompetitor, arenaChatErrors, arenaHistory, arenaSending, arenaState, deleteArenaChats, preloadArenaHistory, startArenaRun, type ArenaAgentSelection, type ArenaCompetitor, type ArenaPlacement, type ArenaRun } from '$lib/stores/agentArena';
+import { rankCompetitor, renameArenaRun, arenaChatErrors, arenaHistory, arenaSending, arenaState, deleteArenaChats, preloadArenaHistory, startArenaRun, type ArenaAgentSelection, type ArenaCompetitor, type ArenaPlacement, type ArenaRun } from '$lib/stores/agentArena';
 import { arenaHistoryId } from '$lib/services/arena-project';
 import { getStructuredPaneAgentName } from '$lib/services/structured-chat/notifications';
 import { openProjectByPath, projects, reorderRecentWorkspaces, reorderWorkspaceProject } from '$lib/stores/workspace';
@@ -687,6 +687,8 @@ export interface PhoneChangedFile {
   kind: 'edit' | 'write' | 'delete';
   added: number;
   removed: number;
+  byCommand?: boolean;
+  count?: number;
   diff?: string[];
 }
 
@@ -722,6 +724,7 @@ export function extractChatChanges(items: readonly TerminalChatItem[], cwd?: str
   for (const rawItem of items) {
     if (rawItem.kind !== 'tool' || rawItem.toolStatus === 'running' || rawItem.toolStatus === 'error') continue;
     const item = normalizeToolForDiff(rawItem);
+    const fromCommand = isCommandTool(item);
     for (const change of fileChangesFor(item)) {
       const rel = relativeChangePath(change.path, cwd);
       const key = /^[a-z]:/i.test(rel) ? rel.toLowerCase() : rel;
@@ -732,7 +735,9 @@ export function extractChatChanges(items: readonly TerminalChatItem[], cwd?: str
         kind: change.kind,
         added: 0,
         removed: 0,
+        ...(fromCommand ? { byCommand: true } : {}),
       };
+      if (!fromCommand) delete entry.byCommand;
       entry.added += change.added;
       entry.removed += change.removed;
       if (change.kind === 'delete') entry.kind = 'delete';
@@ -777,7 +782,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
   const combined = visibleSwitches(page?.items ?? mergeLiveItems(history.items, live));
   const changedFiles = includeLiveActivity ? extractChatChanges(combined, record.cwd) : [];
   // Group changed files per user turn so each turn's reply can show what it touched.
-  const turnChangesByAssistantId = new Map<string, Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>>();
+  const turnChangesByAssistantId = new Map<string, Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number; byCommand?: boolean; count?: number }>>();
   if (includeLiveActivity && changedFiles.length) {
     let turnTools: TerminalChatItem[] = [];
     let lastAssistantId: string | null = null;
@@ -787,7 +792,11 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
         if (files.length) {
           turnChangesByAssistantId.set(
             lastAssistantId,
-            files.map(({ path, kind, added, removed }) => ({ path, kind, added, removed })),
+            files.map(({ path, kind, added, removed, byCommand, count }) => ({
+              path, kind, added, removed,
+              ...(byCommand ? { byCommand: true } : {}),
+              ...(count != null ? { count } : {}),
+            })),
           );
         }
       }
@@ -1396,6 +1405,24 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       if (p.format !== 'share') throw new Error('Choose how to export this chat.');
       const text = chatToMarkdown(input);
       return { text: text.length > MAX_SHARED_CHAT ? text.slice(0, MAX_SHARED_CHAT) + '\n\n_The rest was left out. Save it on the computer for the whole chat._\n' : text };
+    }
+    case 'chats.task.output': {
+      const record = phoneChat(p.id);
+      const pane = findPaneForRecord(record.id);
+      const state = pane === null ? null : getStructuredChat(record.provider, pane);
+      const task = state?.backgroundTasks?.find((entry) => entry.id === p.taskId);
+      if (!task) return { text: '', running: false };
+      const streamed = state?.items.find((item) => item.id === task.id)?.toolOutput ?? '';
+      const outputFile = task.outputFile?.trim() || '';
+      if (outputFile) {
+        try {
+          const text = await invoke<string>('fs_tail_task_output', { path: outputFile });
+          return { text: text || streamed, running: true };
+        } catch {
+          return { text: streamed, running: true };
+        }
+      }
+      return { text: streamed, running: true };
     }
     case 'chats.task': {
       const record = phoneChat(p.id);
@@ -2022,6 +2049,15 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const verdict = await requestAgentVerdict(command, selected, evidence);
       if (!verdict.trim()) throw new Error('Empty verdict.');
       return { verdict };
+    }
+    case 'arena.rename': {
+      await ensureArenaPreloaded();
+      const runId = typeof p.runId === 'string' ? p.runId : '';
+      const name = typeof p.name === 'string' ? p.name.trim().slice(0, 80) : '';
+      const run = get(arenaHistory).find((entry) => entry.id === runId);
+      if (!run) throw new Error('This Arena run is unavailable.');
+      await renameArenaRun(run, name);
+      return { ok: true, runs: await serializeArenaRuns(get(arenaHistory)) };
     }
     case 'arena.delete': {
       await ensureArenaPreloaded();

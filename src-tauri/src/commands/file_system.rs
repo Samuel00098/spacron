@@ -599,6 +599,26 @@ pub fn read_file(path: &str, roots: &[PathBuf]) -> Result<String, String> {
     std::fs::read_to_string(&p).map_err(|e| sanitize_io_error(e, path))
 }
 
+/// The last `max_bytes` of a background task's `.output` file. Claude Code
+/// writes these under the system temp folder, outside every project root, so
+/// only `.output` files below `<TEMP>/claude` are readable here.
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn fs_tail_task_output(path: String, max_bytes: Option<u64>) -> Result<String, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let p = std::fs::canonicalize(require_path(&path)?).map_err(|e| sanitize_io_error(e, &path))?;
+    let base = std::fs::canonicalize(std::env::temp_dir().join("claude")).map_err(|_| "No task output yet".to_string())?;
+    if !p.starts_with(&base) || p.extension().and_then(|e| e.to_str()) != Some("output") {
+        return Err("Not a background task output file".to_string());
+    }
+    let limit = max_bytes.unwrap_or(64 * 1024).clamp(1024, 512 * 1024);
+    let mut file = std::fs::File::open(&p).map_err(|e| sanitize_io_error(e, &path))?;
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    file.seek(SeekFrom::Start(len.saturating_sub(limit))).map_err(|e| sanitize_io_error(e, &path))?;
+    let mut bytes = Vec::new();
+    file.take(limit).read_to_end(&mut bytes).map_err(|e| sanitize_io_error(e, &path))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// Show a project file in the system file manager.
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_reveal_file(path: String, state: State<AppState>) -> Result<(), String> {
@@ -747,7 +767,9 @@ pub fn write_file_checked(path: &str, content: &str, expected: Option<&str>, roo
             if let Some(parent) = p.parent() { std::fs::create_dir_all(parent).map_err(|e| sanitize_io_error(e, path))?; }
             use std::io::Write;
             return std::fs::OpenOptions::new().write(true).create_new(true).open(&p)
-                .and_then(|mut file| file.write_all(content.as_bytes())).map_err(|e| sanitize_io_error(e, path));
+                .and_then(|mut file| file.write_all(content.as_bytes()))
+                .map(|()| crate::commands::turn_files::note_app_write(&p))
+                .map_err(|e| sanitize_io_error(e, path));
         },
         Err(e) => return Err(sanitize_io_error(e, path)),
     }
@@ -768,7 +790,9 @@ fn write_file_unlocked(path: &str, content: &str, roots: &[PathBuf]) -> Result<(
     if let Some(parent) = file_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| sanitize_io_error(e, path))?;
     }
-    std::fs::write(&file_path, content).map_err(|e| sanitize_io_error(e, path))
+    std::fs::write(&file_path, content).map_err(|e| sanitize_io_error(e, path))?;
+    crate::commands::turn_files::note_app_write(&file_path);
+    Ok(())
 }
 
 #[spacron_rpc_macro::spacron_command(async)]

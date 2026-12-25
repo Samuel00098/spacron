@@ -83,7 +83,7 @@ fn codex_vendor_executable(package_root: &Path) -> Option<PathBuf> {
     executable.is_file().then_some(executable)
 }
 
-fn resolve_codex() -> Result<PathBuf, String> {
+pub(crate) fn resolve_codex() -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
         if let Some(executable) = agent_probe::which("codex.exe") {

@@ -2457,10 +2457,14 @@ async fn dispatch_message(
                 crate::commands::remote_link::describe_tools(&mut tools);
             }
             tools.extend(generation_tools);
-            // Bots with Full access can message the other bots in the app.
-            if bot_may_talk(caller.bot.as_ref()) {
-                tools.extend(bot_talk_tools());
+            // Project chats, projects, bots, and Agent Arena connections.
+            if crate::rpc::host::daemon_host().is_some() {
+                tools.extend(app_connection_tools());
             }
+            // Project chat agents can always list, read, and message bots;
+            // bots can message other bots when they have Full access (and read any bot chat).
+            let can_talk_bots = caller.bot.is_none() || bot_may_talk(caller.bot.as_ref());
+            tools.extend(bot_connection_tools(can_talk_bots, caller.bot.is_some() && can_talk_bots));
             // Computer use is listed only while the user has it switched on, so
             // an agent cannot even ask for it otherwise. Toggling it pings
             // `tools/list_changed` (see `mcp_set_computer_use`).
@@ -2517,14 +2521,244 @@ fn bot_may_talk(bot: Option<&BotBrowserContext>) -> bool {
     bot.is_some_and(|b| crate::remote::bots::may_talk_to_bots(&local_bots_root(), &b.bot_id))
 }
 
-fn bot_talk_tools() -> Vec<serde_json::Value> {
+const APP_ACTION_TOOLS: &[&str] = &[
+    "list_projects",
+    "open_project",
+    "list_project_threads",
+    "read_project_thread",
+    "open_project_thread",
+    "task_project_thread",
+    "open_bot",
+    "list_arena_agents",
+    "list_arena_runs",
+    "open_arena",
+    "start_arena_duel",
+];
+
+fn app_connection_tools() -> Vec<serde_json::Value> {
     vec![
         serde_json::json!({
-            "name": "list_bots",
-            "description": "List the other bots in Spacron you can talk to, with what each is for and whether it is busy.",
+            "name": "list_projects",
+            "description": "List all projects open in Spacron, with their id, name, folder path, whether active, and how many chat threads they have.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         serde_json::json!({
+            "name": "open_project",
+            "description": "Open or switch to a project in Spacron (by project id, name, or folder path) and bring its workspace into view.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project id, name, or absolute folder path (see list_projects)." }
+                },
+                "required": ["project"],
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
+            "name": "list_project_threads",
+            "description": "List project chat threads (and optionally standalone chats) inside Spacron, so you can see and reference conversations across projects.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Optional project id, name, or path to filter by. Omit to list threads across all projects." },
+                    "include_standalone": { "type": "boolean", "description": "Include No-Project standalone chats (default: true when no project filter is set)." },
+                    "limit": { "type": "integer", "description": "Maximum number of threads to return (default: 30, max: 100)." }
+                },
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
+            "name": "read_project_thread",
+            "description": "Read recent messages from a project chat thread (or standalone chat) inside Spacron so you can inspect and reference it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "thread": { "type": "string", "description": "Thread id (e.g. from list_project_threads or spacron-thread://<id>) or title." },
+                    "limit": { "type": "integer", "description": "Maximum number of recent user/assistant messages to include (default: 20, max: 60)." }
+                },
+                "required": ["thread"],
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
+            "name": "open_project_thread",
+            "description": "Open a specific project chat thread in the Spacron UI (switches to its project and shows the thread).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "thread": { "type": "string", "description": "Thread id or title (see list_project_threads)." }
+                },
+                "required": ["thread"],
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
+            "name": "task_project_thread",
+            "description": "Task a project by sending a prompt into an existing project chat thread or creating a new thread in that project and sending the task there.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project id, name, or path (required when starting a new thread; optional when targeting an existing thread id)." },
+                    "thread": { "type": "string", "description": "Optional existing thread id or title to continue working in. Omit to create a new thread in the project." },
+                    "message": { "type": "string", "description": "The task or message to send into the thread." },
+                    "agent": { "type": "string", "description": "Optional agent provider/command when creating a new thread (e.g. 'claude', 'codex', 'gemini', 'opencode')." },
+                    "open": { "type": "boolean", "description": "Whether to open the project and thread in the Spacron UI (default: true)." }
+                },
+                "required": ["message"],
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
+            "name": "open_bot",
+            "description": "Open the Bots panel in Spacron focused on a specific bot (or the Bots home if omitted), optionally pre-filling a draft message in its chat composer.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "bot": { "type": "string", "description": "Optional bot name or id (see list_bots). Omit to open the Bots overview." },
+                    "draft": { "type": "string", "description": "Optional draft text to place in the bot's message box." }
+                },
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
+            "name": "list_arena_agents",
+            "description": "List installed agents and their models available for Agent Arena duels and comparisons.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        }),
+        serde_json::json!({
+            "name": "list_arena_runs",
+            "description": "List recent Agent Arena duels/comparisons with their ids, match names, tasks, competitors, and rankings.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "description": "Maximum runs to return (default: 20)." }
+                },
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
+            "name": "open_arena",
+            "description": "Open the Agent Arena in Spacron, optionally focusing a specific past or live duel by run id.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "run_id": { "type": "string", "description": "Optional Arena run id to open (see list_arena_runs). Omit to open Arena setup." }
+                },
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
+            "name": "start_arena_duel",
+            "description": "Start a head-to-head duel or comparison in the Spacron Agent Arena with 2 or more installed agents on a shared task, and open the live match in the app.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "string", "description": "The shared task/prompt every competitor will solve." },
+                    "agents": {
+                        "type": "array",
+                        "minItems": 2,
+                        "description": "At least two competing agents (see list_arena_agents).",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "command": { "type": "string", "description": "Agent command or display name (e.g. 'claude', 'codex', 'gemini', 'opencode')." },
+                                "model": { "type": "string", "description": "Optional model id. Omit to use the agent's default model." },
+                                "effort": { "type": "string", "description": "Optional reasoning effort level." }
+                            },
+                            "required": ["command"]
+                        }
+                    },
+                    "project": { "type": "string", "description": "Optional project id, name, or path to run against. Omit to run in clean empty Arena scratch folders." },
+                    "placement": { "type": "string", "enum": ["empty", "copy", "git"], "description": "Where competitors run: 'empty' (blank Arena folders, default when no project), 'copy' (copied project folders), or 'git' (isolated git worktrees of the project)." },
+                    "match_name": { "type": "string", "description": "Optional short title for the duel." }
+                },
+                "required": ["task", "agents"],
+                "additionalProperties": false
+            }
+        }),
+    ]
+}
+
+const APP_ACTION_TIMEOUT: Duration = Duration::from_secs(60);
+
+async fn call_app_action(
+    state: &ServerState,
+    action: &str,
+    args: serde_json::Value,
+) -> Result<String, String> {
+    let Some(host) = crate::rpc::host::daemon_host() else {
+        return Err("Spacron desktop app bridge is not available.".to_string());
+    };
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let (tx, rx) = oneshot::channel();
+    state.pending_sends.insert(
+        request_id.clone(),
+        PendingSend {
+            tx,
+            created_at: Instant::now(),
+        },
+    );
+    let _ = host.emit(
+        "mcp-app-action",
+        serde_json::json!({
+            "request_id": request_id,
+            "action": action,
+            "args": args,
+        }),
+    );
+    match tokio::time::timeout(APP_ACTION_TIMEOUT, rx).await {
+        Ok(Ok(Ok(val))) => match val {
+            serde_json::Value::String(s) => Ok(s),
+            other => serde_json::to_string_pretty(&other).map_err(|e| e.to_string()),
+        },
+        Ok(Ok(Err(err))) => Err(err),
+        Ok(Err(_)) => Err(format!("App action '{action}' was cancelled before it completed.")),
+        Err(_) => {
+            state.pending_sends.remove(&request_id);
+            Err(format!("Timed out waiting for the Spacron app to finish '{action}'."))
+        }
+    }
+}
+
+fn bot_connection_tools(can_talk_bots: bool, can_create_group: bool) -> Vec<serde_json::Value> {
+    let mut tools = vec![
+        serde_json::json!({
+            "name": "list_bots",
+            "description": "List the bots in Spacron, with each bot's id, name, purpose, agent, and whether it is currently busy.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        }),
+        serde_json::json!({
+            "name": "read_bot_chat",
+            "description": "Read recent messages and replies from a bot's chat history so you can reference what the bot has worked on or said.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "bot": { "type": "string", "description": "The bot's name or id (see list_bots)." },
+                    "limit": { "type": "integer", "description": "Maximum recent exchanges to return (default: 8, max: 20)." }
+                },
+                "required": ["bot"],
+                "additionalProperties": false
+            }
+        }),
+    ];
+    if can_talk_bots {
+        tools.push(serde_json::json!({
+            "name": "ask_bot",
+            "description": "Send a message or task to a bot. By default waits for its reply; set wait: false to start it in the background and return immediately. It cannot be asked while already running.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "bot": { "type": "string", "description": "The bot's name or id (see list_bots)." },
+                    "message": { "type": "string", "description": "What to ask or tell the bot." },
+                    "wait": { "type": "boolean", "description": "Wait for the bot to finish and return its reply (default: true). Set false to start asynchronously." }
+                },
+                "required": ["bot", "message"],
+                "additionalProperties": false
+            }
+        }));
+    }
+    if can_create_group {
+        tools.push(serde_json::json!({
             "name": "create_group",
             "description": "Set up a group chat of bots for the user. List existing bots in \"bots\" and describe any bots that do not exist yet in \"new_bots\"; they are created (switched off, for the user to enable) and put in the group. The user's Spacron app finishes this within moments. At least two bots in total.",
             "inputSchema": {
@@ -2550,31 +2784,25 @@ fn bot_talk_tools() -> Vec<serde_json::Value> {
                 "required": ["name"],
                 "additionalProperties": false
             }
-        }),
-        serde_json::json!({
-            "name": "ask_bot",
-            "description": "Send a message to another bot and wait for its reply. The bot runs once with your message, so make it self-contained. It cannot be asked while it is already running.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "bot": { "type": "string", "description": "The other bot's name or id (see list_bots)." },
-                    "message": { "type": "string", "description": "What to ask or tell it." }
-                },
-                "required": ["bot", "message"],
-                "additionalProperties": false
-            }
-        }),
-    ]
+        }));
+    }
+    tools
 }
 
 async fn bot_talk_call(bot: Option<&BotBrowserContext>, tool: &str, args: &serde_json::Value) -> Result<String, String> {
-    let bot = bot.filter(|_| bot_may_talk(bot)).ok_or("Only bots with Full access can talk to other bots.")?;
     let root = local_bots_root();
     if tool == "list_bots" {
-        let peers = crate::remote::bots::peers(&root, &bot.bot_id);
+        let peers = crate::remote::bots::peers(&root, bot.map(|b| b.bot_id.as_str()));
         return serde_json::to_string_pretty(&peers).map_err(|e| e.to_string());
     }
+    if tool == "read_bot_chat" {
+        let target = args["bot"].as_str().ok_or("Missing \"bot\".")?;
+        let limit = args["limit"].as_u64().unwrap_or(8) as usize;
+        let data = crate::remote::bots::read_bot_chat(&root, target, limit)?;
+        return serde_json::to_string_pretty(&data).map_err(|e| e.to_string());
+    }
     if tool == "create_group" {
+        let bot = bot.filter(|_| bot_may_talk(bot)).ok_or("Only bots with Full access can create bot groups.")?;
         let name = args["name"].as_str().ok_or("Missing \"name\".")?;
         let strings = |k: &str| -> Vec<String> {
             args[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default()
@@ -2582,9 +2810,13 @@ async fn bot_talk_call(bot: Option<&BotBrowserContext>, tool: &str, args: &serde
         let new_bots = args["new_bots"].as_array().cloned().unwrap_or_default();
         return crate::remote::bots::propose_group(&root, &bot.bot_id, name, &strings("bots"), new_bots);
     }
+    if bot.is_some() && !bot_may_talk(bot) {
+        return Err("Only bots with Full access can message other bots.".into());
+    }
     let target = args["bot"].as_str().ok_or("Missing \"bot\".")?;
     let message = args["message"].as_str().ok_or("Missing \"message\".")?;
-    crate::remote::bots::ask_bot(&root, &bot.bot_id, target, message).await
+    let wait = args["wait"].as_bool().unwrap_or(true);
+    crate::remote::bots::ask_bot(&root, bot.map(|b| b.bot_id.as_str()), target, message, wait).await
 }
 
 fn bot_media_provider<'a>(grant: &'a crate::remote::bots::GenerationAccess, kind: &str) -> Option<&'a str> {
@@ -2771,8 +3003,23 @@ async fn handle_tool_call(
         };
         return Json(JsonRpcResponse::success(id, result));
     }
-    if matches!(tool_name, "list_bots" | "ask_bot" | "create_group") {
+    if matches!(tool_name, "list_bots" | "read_bot_chat" | "ask_bot" | "create_group") {
         let result = match bot_talk_call(caller.bot.as_ref(), tool_name, &params["arguments"]).await {
+            Ok(message) => text_content(message),
+            Err(message) => {
+                let mut result = text_content(message);
+                result["isError"] = serde_json::Value::Bool(true);
+                result
+            }
+        };
+        return Json(JsonRpcResponse::success(id, result));
+    }
+    if APP_ACTION_TOOLS.contains(&tool_name) {
+        if bot_generation_access(caller.bot.as_ref()).is_some_and(|grant| grant.voice_only) {
+            return Json(JsonRpcResponse::error(id, -32601, "This bot connection only allows configured media generation."));
+        }
+        let args = params.get("arguments").cloned().unwrap_or_else(|| serde_json::json!({}));
+        let result = match call_app_action(state, tool_name, args).await {
             Ok(message) => text_content(message),
             Err(message) => {
                 let mut result = text_content(message);

@@ -12,7 +12,7 @@
  * Unsafe schemes (`javascript:`, `vbscript:`, `data:`, etc.) remain blocked.
  */
 export const CHAT_MARKDOWN_URI_REGEXP =
-  /^(?:(?:(?:f|ht)tps?|file|mailto|tel|callto|sms|cid|xmpp|matrix):|[a-z]:[\\/]|[a-z0-9._-]+\.[a-z0-9]+:\d+(?::\d+)?$|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
+  /^(?:(?:(?:f|ht)tps?|file|mailto|tel|callto|sms|cid|xmpp|matrix|spacron-thread|spacron-bot|spacron-project|spacron-arena):|[a-z]:[\\/]|[a-z0-9._-]+\.[a-z0-9]+:\d+(?::\d+)?$|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
 
 export interface ParsedChatFileLink {
   path: string;

@@ -70,7 +70,7 @@ vi.mock('./registry', () => ({ structuredChatProvider: () => h.provider }));
 vi.mock('./session-store', () => h.store);
 vi.mock('./side-chats', () => ({ addSideChat: h.beside }));
 
-import { runStructuredCommand } from './commands';
+import { openSideChat, runStructuredCommand } from './commands';
 
 describe('structured slash commands', () => {
   beforeEach(() => {
@@ -213,11 +213,19 @@ describe('structured slash commands', () => {
     h.store.resumeStructuredSessionInPane.mockClear();
     expect((await runStructuredCommand('codex', 1, '/side check the logs')).output).toContain('right sidebar');
     expect((await runStructuredCommand('codex', 1, '/sidebar look here')).output).toContain('right sidebar');
-    expect(h.store.openStructuredRecordBeside).toHaveBeenCalledWith(1, 'fork-1');
+    expect(h.store.openStructuredRecordBeside).toHaveBeenCalledWith(1, 'fork-1', 'question');
     expect(h.store.resumeStructuredSessionInPane).not.toHaveBeenCalled();
     expect(h.provider.send).toHaveBeenCalledWith(2, 'check the logs');
     expect(h.provider.send).toHaveBeenCalledWith(2, 'look here');
     expect(h.beside).toHaveBeenCalledWith({ paneId: 2, parentPaneId: 1, projectId: 'p' });
+    // Without a question it is an ordinary side chat, and nothing is sent.
+    h.provider.send.mockClear();
+    await runStructuredCommand('codex', 1, '/side');
+    expect(h.store.openStructuredRecordBeside).toHaveBeenLastCalledWith(1, 'fork-1', 'chat');
+    expect(h.provider.send).not.toHaveBeenCalled();
+    // The button keeps the quoted lines apart.
+    expect(await openSideChat('codex', 1, '> a\n> b\n\nwhy?')).toMatchObject({ title: expect.stringContaining('Side:') });
+    expect(h.provider.send).toHaveBeenCalledWith(2, '> a\n> b\n\nwhy?');
     h.state.status = 'ready';
   });
 

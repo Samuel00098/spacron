@@ -555,7 +555,7 @@ const MAX_TOOL_DATA_STRING: usize = 24_000;
 
 /// Input keys that mark a tool the chat draws richly.
 const STRUCTURED_KEYS: &[&str] = &[
-    "old_string", "new_string", "oldString", "newString", "edits", "todos", "plan", "patch", "subagent_type", "subagentType",
+    "old_string", "new_string", "oldString", "newString", "edits", "todos", "plan", "steps", "entries", "patch", "subagent_type", "subagentType",
 ];
 
 /// A tool call's input, kept when the chat can draw it: file edits, whole-file
@@ -590,10 +590,34 @@ fn tool_structured(name: &str, input: &Value) -> Option<Value> {
         && ((lower == "edit_file" && map.contains_key("Replacement"))
             || (lower == "write_file" && map.contains_key("Content")));
     let subagent = (lower == "task" || lower == "agent") && map.contains_key("prompt");
-    if !whole_write && !antigravity_file && !subagent && !STRUCTURED_KEYS.iter().any(|k| map.contains_key(*k)) {
+    let task_tool = matches!(lower.as_str(), "taskcreate" | "task_create" | "taskupdate" | "task_update");
+    if !whole_write && !antigravity_file && !subagent && !task_tool && !STRUCTURED_KEYS.iter().any(|k| map.contains_key(*k)) {
         return None;
     }
     Some(clip_strings(&object, MAX_TOOL_DATA_STRING))
+}
+
+/// Codex's record of an applied patch (`{path: {type, content | unified_diff}}`)
+/// as the `*** Begin Patch` text the chat's diff reader takes.
+fn codex_patch_text(changes: &Value) -> Option<String> {
+    let mut out = vec!["*** Begin Patch".to_string()];
+    for (path, change) in changes.as_object()? {
+        match change.get("type").and_then(Value::as_str) {
+            Some("add") => {
+                out.push(format!("*** Add File: {path}"));
+                out.extend(change.get("content").and_then(Value::as_str).unwrap_or("").lines().map(|l| format!("+{l}")));
+            }
+            Some("delete") => out.push(format!("*** Delete File: {path}")),
+            _ => {
+                out.push(format!("*** Update File: {path}"));
+                if let Some(to) = change.get("move_path").and_then(Value::as_str) {
+                    out.push(format!("*** Move to: {to}"));
+                }
+                out.extend(change.get("unified_diff").and_then(Value::as_str).unwrap_or("").lines().map(str::to_string));
+            }
+        }
+    }
+    (out.len() > 1).then(|| out.join("\n"))
 }
 
 fn clip_strings(v: &Value, max: usize) -> Value {
@@ -942,6 +966,12 @@ fn parse_claude_lines(path: &Path, subagent: bool) -> Parsed {
                                 let output = value_text(block.get("content").unwrap_or(&Value::Null));
                                 let error = block.get("is_error").and_then(Value::as_bool) == Some(true);
                                 parsed.finish_tool(&id, output, error);
+                                // What a shell command changed on disk, for the turn's changed files.
+                                if let Some(diff) = line.pointer("/toolUseResult/bashEditDiff").filter(|d| d.is_object()) {
+                                    if let Some(item) = parsed.items.iter_mut().rev().find(|i| i.kind == "tool" && i.id == id) {
+                                        item.tool_data = Some(serde_json::json!({ "bashEditDiff": diff }));
+                                    }
+                                }
                                 // A Task/Agent call names the subagent it started.
                                 if let Some(agent) = line.pointer("/toolUseResult/agentId").and_then(Value::as_str) {
                                     if let Some(item) = parsed.items.iter_mut().rev().find(|i| i.kind == "tool" && i.id == id) {
@@ -1103,6 +1133,19 @@ fn parse_codex(path: &Path) -> Parsed {
         match line.get("type").and_then(Value::as_str) {
             Some("event_msg") => match ptype {
                 "task_started" => parsed.busy = Some(true),
+                // A patch applied from inside Codex's `exec` tool: the call itself
+                // holds only a script, so the edit is read from its own record.
+                "item_completed" => {
+                    let id = p.pointer("/item/id").and_then(Value::as_str).unwrap_or("");
+                    if p.pointer("/item/type").and_then(Value::as_str) == Some("FileChange") && id.starts_with("exec-") {
+                        if let Some(patch) = p.pointer("/item/changes").and_then(codex_patch_text) {
+                            let failed = matches!(p.pointer("/item/status").and_then(Value::as_str), Some("failed" | "declined"));
+                            let data = serde_json::json!({ "patch": clip(&patch, MAX_TOOL_DATA_STRING * 2) });
+                            parsed.push_tool_with(id.to_string(), "apply_patch".into(), patch, Some(data), time);
+                            parsed.finish_tool(id, String::new(), failed);
+                        }
+                    }
+                }
                 "task_complete" | "turn_aborted" => {
                     parsed.busy = Some(false);
                     // A turn that failed (usage limit, network) carries why; the
@@ -1605,6 +1648,12 @@ mod tests {
         assert!(tool_structured("Edit", &edit).is_some());
         let todos = serde_json::json!({"todos": [{"content": "a", "status": "pending"}]});
         assert!(tool_structured("TodoWrite", &todos).is_some());
+        let task_create = serde_json::json!({"subject": "Inspect code", "activeForm": "Inspecting code"});
+        assert!(tool_structured("TaskCreate", &task_create).is_some());
+        let task_update = serde_json::json!({"taskId": "1", "status": "in_progress"});
+        assert!(tool_structured("TaskUpdate", &task_update).is_some());
+        let steps = serde_json::json!({"steps": [{"title": "Check", "status": "in_progress"}]});
+        assert!(tool_structured("update_steps", &steps).is_some());
         let plan = Value::String(r#"{"plan":[{"step":"a","status":"completed"}]}"#.into());
         assert!(tool_structured("update_plan", &plan).is_some());
         let patch = Value::String("*** Begin Patch\n*** Update File: a\n*** End Patch".into());
@@ -1613,6 +1662,26 @@ mod tests {
         assert!(tool_structured("Agent", &serde_json::json!({"description": "d", "prompt": "p"})).is_some());
         assert!(tool_structured("Bash", &serde_json::json!({"command": "ls"})).is_none());
         assert!(tool_structured("Read", &serde_json::json!({"file_path": "a.rs", "content": "x"})).is_none());
+    }
+
+    #[test]
+    fn shell_edits_and_nested_patches_carry_their_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let claude = dir.path().join("claude.jsonl");
+        fs::write(&claude, [
+            r#"{"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"sed -i s/b/c/ one.txt"}}]}}"#,
+            r#"{"type":"user","uuid":"b","toolUseResult":{"stdout":"","bashEditDiff":{"files":[{"filePath":"one.txt","hunks":[{"lines":["-b","+c"]}]}]}},"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":""}]}}"#,
+        ].join("\n")).unwrap();
+        let parsed = parse_claude(&claude);
+        let tool = parsed.items.iter().find(|i| i.id == "t1").unwrap();
+        assert_eq!(tool.tool_data.as_ref().unwrap().pointer("/bashEditDiff/files/0/filePath").unwrap(), "one.txt");
+
+        let codex = dir.path().join("codex.jsonl");
+        fs::write(&codex, r#"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","id":"exec-1","status":"completed","changes":{"a.txt":{"type":"update","unified_diff":"@@ -1 +1 @@\n-x\n+y\n","move_path":null}}}}}"#).unwrap();
+        let parsed = parse_codex(&codex);
+        let tool = parsed.items.iter().find(|i| i.id == "exec-1").unwrap();
+        assert_eq!(tool.tool_status.as_deref(), Some("done"));
+        assert_eq!(tool.tool_data.as_ref().unwrap()["patch"], "*** Begin Patch\n*** Update File: a.txt\n@@ -1 +1 @@\n-x\n+y");
     }
 
     #[test]

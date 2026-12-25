@@ -25,6 +25,10 @@ import { DaemonRpcError, DaemonSupervisor } from './daemon/DaemonSupervisor';
 import { BinaryChannelBatcher } from './daemon/channelBatcher';
 import { configureWindowsNotificationIdentity, configureWindowsTaskbarIdentity } from './native/windowsNotificationIdentity';
 import { applyPendingFactoryReset, factoryResetMarker, hasPendingFactoryReset } from './native/factoryReset';
+import { AppPages, type DesktopGrantRoutingPayload } from './native/appPages';
+import { AgentPill } from './native/agentPill';
+import { BackgroundRun } from './native/backgroundRun';
+import { DashEngine, type DashHostRequest, type DashThemeColors } from './native/dashEngine';
 import { DesktopIndicator, DesktopIndicatorState } from './native/desktopIndicator';
 import { setComputerUseStopShortcut, setSnapshotShortcut, unregisterAllShortcuts } from './native/shortcuts';
 import { captureScreenSnapshot } from './native/screenSnapshot';
@@ -109,18 +113,23 @@ function applyNativeIcon(img: Electron.NativeImage | undefined): void {
 }
 
 let mainWindow: BrowserWindow | null = null;
+const appPages = new AppPages();
+const SEPARATE_DASH_ENGINE = process.env.SPACRON_DASH_IN_MAIN !== '1';
 let daemon: DaemonSupervisor | null = null;
 let binaryBatcher: BinaryChannelBatcher | null = null;
 let browserManager: BrowserManager | null = null;
 let agentCdp: AgentCdpController | null = null;
 let bugRecorder: BugRecorder | null = null;
 let desktopIndicator: DesktopIndicator | null = null;
+let agentPill: AgentPill | null = null;
+let dashEngine: DashEngine | null = null;
 let allowWindowClose = false;
 let hasCloseRequestedListeners = false;
 let gotInstanceLock = true;
 let resetting = false;
 let phoneLink: PhoneLinkServer | null = null;
 let restartForFactoryReset = false;
+const backgroundRun = new BackgroundRun(() => mainWindow, getSystemAppIcon);
 
 function getPhoneLink(): PhoneLinkServer {
   if (!phoneLink) {
@@ -277,15 +286,24 @@ function registerIpcHandlers(): void {
     }
     if (!daemon) throw new Error('Spacron daemon is not running');
     try {
-      return await daemon.invoke(cmd, args);
+      const result = await daemon.invoke(cmd, args);
+      if (dashEngine && appPages.isPage('dash', _e.sender)) {
+        if (cmd === 'acp_start' && result.kind === 'json') {
+          const id = (result.value as { id?: unknown } | null)?.id;
+          if (typeof id === 'number') dashEngine.trackAcpStart(id);
+        } else if (cmd === 'acp_close') {
+          dashEngine.trackAcpClose(Number(args?.id));
+        }
+      }
+      return result;
     } catch (error) {
       if (error instanceof DaemonRpcError) return { kind: 'error', message: error.message };
       throw error;
     }
   });
 
-  ipcMain.on('spacron:emit-local', (_e, eventName: string, payload: unknown) => {
-    emitToRenderer(eventName, payload);
+  ipcMain.on('spacron:emit-local', (event, eventName: string, payload: unknown) => {
+    if (!event.sender.isDestroyed()) event.sender.send('spacron:event', eventName, payload);
   });
 
   // ── Window controls ──────────────────────────────────────────────────────
@@ -306,6 +324,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('spacron:window:isVisible', () => mainWindow?.isVisible() ?? false);
   ipcMain.handle('spacron:window:show', () => mainWindow?.show());
   ipcMain.handle('spacron:window:hide', () => mainWindow?.hide());
+  ipcMain.handle('spacron:window:hideToBackground', () => backgroundRun.hide());
   ipcMain.handle('spacron:window:close', () => mainWindow?.close());
   ipcMain.handle('spacron:window:destroy', () => {
     allowWindowClose = true;
@@ -361,7 +380,11 @@ function registerIpcHandlers(): void {
   ipcMain.handle('spacron:app:getVersion', () => app.getVersion());
   ipcMain.handle('spacron:app:homeDir', () => os.homedir());
   ipcMain.handle('spacron:app:tempDir', () => os.tmpdir());
-  ipcMain.handle('spacron:app:relaunch', () => relaunchApp());
+  ipcMain.handle('spacron:app:relaunch', () => {
+    // A Mac update closes the window itself and waits for it to go.
+    backgroundRun.allowQuit();
+    relaunchApp();
+  });
   ipcMain.handle('spacron:app:factoryReset', async (event) => {
     const win = mainWindow;
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || resetting) return;
@@ -500,6 +523,62 @@ function registerIpcHandlers(): void {
     return setSnapshotShortcut(typeof accelerator === 'string' ? accelerator : null, () => {
       emitToRenderer('snapshot:triggered', { timestamp: Date.now() });
     });
+  });
+
+  // ── Computer agent pill ──────────────────────────────────────────────────
+  ipcMain.handle('spacron:pill:update', (event, state: Record<string, unknown> | null) => {
+    if (event.sender !== appPages.runsDash()) throw new Error('Not allowed.');
+    // The microphone and the agent run in this page, which is usually
+    // minimised or covered while the pill is in use.
+    event.sender.setBackgroundThrottling(!state || state.phase === 'idle' || state.phase === 'done');
+    return agentPill?.update(state) ?? { shortcut: null };
+  });
+  ipcMain.on('spacron:pill:focus', (event) => {
+    if (event.sender === appPages.runsDash()) agentPill?.focus();
+  });
+  ipcMain.on('spacron:pill:level', (event, level: unknown) => {
+    if (event.sender === appPages.runsDash()) agentPill?.level(Number(level) || 0);
+  });
+  ipcMain.on('spacron-pill', (event, type: unknown, value: unknown) => agentPill?.handle(event, type, value));
+
+  // ── Dash separate engine bridge ──────────────────────────────────────────
+  ipcMain.handle('spacron:dash:attachMain', (event) => {
+    if (!dashEngine || !appPages.isPage('main', event.sender)) return { enabled: false, shortcut: null, busy: false };
+    return dashEngine.attachMain();
+  });
+  ipcMain.handle('spacron:dash:toggle', (event) => {
+    if (!dashEngine || !appPages.isPage('main', event.sender)) return;
+    dashEngine.toggle();
+  });
+  ipcMain.handle('spacron:dash:setEnabled', (event, enabled: unknown, focus: unknown) => {
+    if (!dashEngine || !appPages.isPage('main', event.sender)) return;
+    dashEngine.setEnabled(enabled === true, focus === true);
+  });
+  ipcMain.on('spacron:dash:setTheme', (event, theme: unknown) => {
+    if (!dashEngine || !appPages.isPage('main', event.sender)) return;
+    dashEngine.setTheme((theme as DashThemeColors | null) ?? null);
+  });
+  ipcMain.on('spacron:dash:syncSettings', (event, kind: unknown) => {
+    if (!dashEngine || !appPages.isPage('main', event.sender)) return;
+    if (typeof kind === 'string') dashEngine.syncSettings(kind);
+  });
+  ipcMain.handle('spacron:dash:ready', (event) => {
+    if (!dashEngine || !appPages.isPage('dash', event.sender)) {
+      return { enabled: false, focus: false, recover: false, theme: null };
+    }
+    return dashEngine.handleDashReady();
+  });
+  ipcMain.on('spacron:dash:reportState', (event, state: unknown) => {
+    if (!dashEngine || !appPages.isPage('dash', event.sender)) return;
+    if (state && typeof state === 'object') {
+      dashEngine.handleDashState(state as { enabled?: boolean; shortcut?: string | null; busy?: boolean });
+    }
+  });
+  ipcMain.handle('spacron:dash:hostRequest', (event, request: unknown) => {
+    if (!dashEngine || !appPages.isPage('dash', event.sender)) return;
+    if (request && typeof request === 'object' && 'kind' in request) {
+      dashEngine.handleHostRequest(request as DashHostRequest);
+    }
   });
 
   ipcMain.handle('spacron:snapshot:capture', (event, mode: unknown) => {
@@ -816,12 +895,17 @@ async function createMainWindow(): Promise<void> {
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
+      // A voice call can be started from the pill, which is another window.
+      autoplayPolicy: 'no-user-gesture-required',
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       webviewTag: true,
       // The sandboxed preload cannot ask for this itself.
-      additionalArguments: [`--spacron-computer-name=${encodeURIComponent(os.hostname())}`],
+      additionalArguments: [
+        `--spacron-computer-name=${encodeURIComponent(os.hostname())}`,
+        ...(SEPARATE_DASH_ENGINE ? [] : ['--spacron-dash-in-main']),
+      ],
     },
   });
 
@@ -884,6 +968,8 @@ async function createMainWindow(): Promise<void> {
   }
 
   mainWindow = win;
+  const page = win.webContents;
+  appPages.attach('main', page);
   allowWindowClose = false;
   hasCloseRequestedListeners = false;
   browserManager = new BrowserManager(win, emitToRenderer, getSystemAppIcon);
@@ -896,12 +982,20 @@ async function createMainWindow(): Promise<void> {
       return shot ? { pngBase64: shot.pngBase64 } : null;
     },
   });
-  desktopIndicator = new DesktopIndicator(STATIC_DIR);
+
+  // Main window reload or crash must not disturb the hidden Dash engine;
+  // detachMain buffers Dash host requests until the main page attaches again.
+  page.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
+    if (isMainFrame && !inPlace) dashEngine?.detachMain();
+  });
+  page.on('render-process-gone', () => {
+    dashEngine?.detachMain();
+  });
 
   win.on('close', (e) => {
     if (allowWindowClose || !hasCloseRequestedListeners) return;
     e.preventDefault();
-    emitToRenderer('window:close-requested', {});
+    emitToRenderer('window:close-requested', { quit: backgroundRun.quitting });
   });
 
   win.once('ready-to-show', () => {
@@ -929,12 +1023,17 @@ async function createMainWindow(): Promise<void> {
 
   win.on('closed', () => {
     nativeTheme.off('updated', handleThemeUpdated);
-    binaryBatcher?.dispose();
     bugRecorder?.dispose();
     bugRecorder = null;
     browserManager?.destroyAll();
-    desktopIndicator?.destroy();
+    dashEngine?.detachMain();
+    appPages.detach('main', page);
     mainWindow = null;
+    // The hidden Dash engine window stays open until the app quits, so closing
+    // the main window for real (not hiding to tray) must end the app cleanly.
+    if (!quitting && (process.platform !== 'darwin' || backgroundRun.quitting || allowWindowClose)) {
+      app.quit();
+    }
   });
 
   if (app.isPackaged) {
@@ -1022,18 +1121,87 @@ app.whenReady().then(async () => {
   });
 
   binaryBatcher = new BinaryChannelBatcher((channelId, bytes) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('spacron:channel-binary', channelId, bytes);
-    }
+    appPages.toChannel('binary', channelId, bytes);
   });
 
-  daemon = new DaemonSupervisor({
-    onEvent: (event, payload) => emitToRenderer(event, payload),
-    onChannelJson: (channelId, payload) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('spacron:channel-json', channelId, payload);
-      }
+  desktopIndicator = new DesktopIndicator(STATIC_DIR);
+  agentPill = new AgentPill(
+    path.join(STATIC_DIR, 'agent-pill.html'),
+    path.join(__dirname, 'pill-preload.cjs'),
+    (action) => {
+      if (dashEngine) dashEngine.handlePillAction(action);
+      else appPages.runsDash()?.send('spacron:event', 'pill:action', action);
     },
+  );
+  if (SEPARATE_DASH_ENGINE) {
+    dashEngine = new DashEngine({
+      pages: appPages,
+      createWindow: () => {
+        const dashWin = new BrowserWindow({
+          width: 320,
+          height: 240,
+          show: false,
+          skipTaskbar: true,
+          focusable: false,
+          webPreferences: {
+            preload: path.join(__dirname, 'preload.cjs'),
+            autoplayPolicy: 'no-user-gesture-required',
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            backgroundThrottling: false,
+            additionalArguments: [`--spacron-computer-name=${encodeURIComponent(os.hostname())}`],
+          },
+        });
+        dashWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        dashWin.webContents.on('will-navigate', (event, url) => {
+          if (!app.isPackaged && /^https?:\/\//i.test(url) && new URL(url).origin === new URL(DEV_SERVER_URL).origin) return;
+          event.preventDefault();
+        });
+        const targetUrl = app.isPackaged ? 'spacron-app://app/dash.html' : `${DEV_SERVER_URL.replace(/\/+$/, '')}/dash.html`;
+        void dashWin.loadURL(targetUrl).catch((error) => console.error('[dash] could not load engine page:', error));
+        return dashWin;
+      },
+      updatePill: (state) => agentPill?.update(state) ?? { shortcut: null },
+      stopDaemonDesktop: async () => {
+        await daemon?.invoke('mcp_desktop_stop', {}).catch((error) => {
+          console.error('[dash] could not stop desktop control:', error);
+        });
+      },
+      closeDaemonAcp: async (id) => {
+        await daemon?.invoke('acp_close', { id }).catch(() => undefined);
+      },
+      wakeMainWindow: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          void createMainWindow();
+          return;
+        }
+        if (mainWindow.webContents.isCrashed()) {
+          mainWindow.reload();
+        }
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      },
+    });
+  }
+
+  daemon = new DaemonSupervisor({
+    onEvent: (event, payload) => {
+      if (event === 'mcp:desktop-grant-request') {
+        const req = payload as DesktopGrantRoutingPayload | null;
+        if (!appPages.routeDesktopGrant(req, SEPARATE_DASH_ENGINE) && typeof req?.requestId === 'string') {
+          void daemon?.invoke('mcp_desktop_grant_respond', { requestId: req.requestId, allow: false }).catch(() => undefined);
+        }
+        return;
+      }
+      if (dashEngine && event.startsWith('acp://') && event.endsWith('/exit')) {
+        const acpId = Number(event.slice('acp://'.length, -'/exit'.length));
+        if (Number.isFinite(acpId)) dashEngine.trackAcpClose(acpId);
+      }
+      appPages.broadcast(event, payload);
+    },
+    onChannelJson: (channelId, payload) => appPages.toChannel('json', channelId, payload),
     onChannelBinary: (channelId, bytes) => {
       binaryBatcher?.push(channelId, bytes);
     },
@@ -1055,6 +1223,8 @@ app.whenReady().then(async () => {
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) {
     void createMainWindow();
+  } else if (mainWindow && !mainWindow.isVisible() && !backgroundRun.quitting) {
+    backgroundRun.show();
   }
 });
 
@@ -1074,8 +1244,11 @@ app.on('before-quit', (e) => {
   e.preventDefault();
   unregisterAllShortcuts();
   void phoneLink?.stop();
+  backgroundRun.dispose();
+  dashEngine?.dispose();
   binaryBatcher?.dispose();
   desktopIndicator?.destroy();
+  agentPill?.destroy();
   browserManager?.destroyAll();
   void (daemon?.stop() ?? Promise.resolve()).finally(() => {
     if (restartForFactoryReset) {
@@ -1087,7 +1260,7 @@ app.on('before-quit', (e) => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' || backgroundRun.quitting) {
     app.quit();
   }
 });

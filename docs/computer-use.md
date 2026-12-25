@@ -36,21 +36,23 @@ the orchestrator (in-process).
 
 | Tool | Args | Returns |
 |---|---|---|
-| `desktop_list_windows` | — | visible top-level windows: `id`, title, process name, bounds, focused. Spacron's own windows are omitted. |
+| `desktop_list_windows` | — | visible top-level windows: `id`, title, process name, bounds, focused. Of Spacron's own windows only the main one is listed (Windows only). With `desktop: true` also the taskbar's apps (pinned and running, with the id that opens each) and corner icons (Windows only), and the names on the desktop. |
 | `desktop_ui_tree` | `window`, optional `depth`, `filter` | the window's **UI Automation tree as text**: role, name, value, state, and a short ref (`e12`) per element. Password-field values are always redacted. |
 | `desktop_screenshot` | `window` (or `screen: true`) | CLI agents: the image (MCP image content). Orchestrator: a file path (see "No vision"). |
 | `desktop_find` | `window`, `text` or `role` | refs of matching elements, so the model does not pull the whole tree to find one button |
+| `desktop_annotate` | `window`, `annotations` (or `clear`), `duration_ms` | draws temporary click-through circles, boxes, arrows, or labels over a granted window without clicking |
 
 ### Act
 
 | Tool | Args | Notes |
 |---|---|---|
 | `desktop_click` | `window` + (`ref` \| `x`,`y`), `button`, `double` | `ref` preferred: uses UIA `InvokePattern`/`TogglePattern`/`SelectionItemPattern` when the element supports it (no pointer move needed, immune to DPI and overlap), else a synthesized click at the element's centre. `x`,`y` are **normalized 0–1 within the window**, like `emulator_tap`. |
-| `desktop_type` | `window`, optional `ref`, `text` (≤ 4096 chars) | `ref` + `ValuePattern` sets the value directly when possible; else focus + synthesized keystrokes. Refused on password fields. |
+| `desktop_type` | `window`, optional `ref`, `text` (≤ 4096 chars) | Focus + synthesized keystrokes, one letter at a time. With `replace`, `ValuePattern` clears the field first, and sets the whole value only when the control is not a text field or cannot take the keyboard. Refused on password fields. |
 | `desktop_key` | `window`, `keys` (e.g. `ctrl+s`, `enter`) | Refuses a small blocklist: `win+l`, `ctrl+alt+del`, `alt+f4` on windows it was not granted, and the kill-switch combo. |
 | `desktop_scroll` | `window`, optional `ref`, `dx`,`dy` | `ScrollPattern` when available |
 | `desktop_drag` | `window`, from/to (ref or normalized x,y) | |
 | `desktop_focus_window` | `window` | brings a **granted** window to the foreground |
+| `desktop_actions` | `window`, `actions` (1–12 steps) | chains `focus`, `click`, `type`, `key`, `scroll`, `drag` and `wait` in one tool call; reads the window once at the end and still pauses before any risky step |
 
 Deliberately **not** included in v1: launching applications (agents already have
 `run_command`/shell for that, with their own approval path), clipboard read
@@ -108,10 +110,10 @@ approval buttons, a password manager, or "Send" in the user's email. The model
 below is designed to stay safe **even if the agent is adversarial** (for example
 after reading a prompt-injected web page or document).
 
-### 1. Off by default, two locks
+### 1. A switch and a grant
 
-- **Global setting** `Allow computer use` (Settings → Agents). Off by default.
-  While off, the `desktop_*` tools are **not registered at all**: not in MCP
+- **Global setting** `Allow computer use` (Settings → Agents). On by default;
+  switching it off is remembered. While off, the `desktop_*` tools are **not registered at all**: not in MCP
   `tools/list`, not in the orchestrator's tool defs. An agent cannot ask for
   something it cannot see.
 - **Per-session grant.** Even with the setting on, the first `desktop_*` call
@@ -145,14 +147,55 @@ grant. **Every** act call re-checks, just before input is injected, that:
    cannot receive the click.
 
 **Full access does not skip the grant.** It is the same rule risky app commands
-already follow: the user chose a click before these run.
+already follow: the user chose a click before these run. An agent's own "Full
+access" mode is not enough; two settings for computer use itself are:
+
+- The computer agent (the pill) has its own, on by default: `agent-pill.ts` then
+  answers the grants of its own chat and voice call.
+- **Settings > Agents > Computer use > Full access** (`computerUseFullAccess`, off
+  by default) covers every other agent and chat in the app.
+  `computer-use-access.ts` answers their grants, and the chats no longer ask about
+  each `desktop_*` tool. Switching it off withdraws what it allowed.
+
+The grant is still recorded, listed and withdrawn like any other, and §3-§5 still
+apply. Neither setting answers a confirmation marked `sensitive`: money, passwords,
+card numbers and account access (`is_sensitive_action`), by mouse or keyboard. See "The payment stop" below.
+
+**The payment stop** (`payments.rs`) weighs three kinds of evidence:
+
+- *Words* on the control, in about 25 languages, and a price on a button.
+- *The page is a card form* (it has a card number, expiry or CVV box): every button
+  asks, except plainly harmless ones such as Back or Cancel. This is what catches
+  wording no list has.
+- *The address or title says checkout*: weaker, so only next-step, unnamed and
+  money buttons ask, and Enter in a box other than a search box.
+
+The page is read only in browsers, and only when the control could matter. Limits:
+a step with unlisted words, no price, no card box and an ordinary address (a saved
+card in one click) still gets past it.
+
+**macOS and Linux** read the control through the Accessibility API and AT-SPI
+(`unix.rs`, `atspi_read.py`; Linux needs `python3-gi` and `gir1.2-atspi-2.0`).
+A browser spot that cannot be read asks; in other apps it is let through.
+Password boxes that are recognised refuse typing, as on Windows. This code has
+only been type-checked and tested with stand-ins, not run on a real Mac or Linux
+desktop.
 
 ### 3. Never-targetable
 
 Refused regardless of grants, and filtered out of `desktop_list_windows`:
 
-- **Spacron's own windows** (by process id) — otherwise an agent could approve
-  its own cards.
+- **Spacron's own windows**, except the main one on Windows: the pill (with its
+  Allow buttons), sign-in windows and pop-ups. Otherwise an agent could approve
+  its own cards. In the main window (`check_own_app` in `win.rs`) clicks, typing
+  and drags are refused on anything inside an element with the CSS class
+  `user-only`, and in terminals (`xterm`), where other agents ask their own
+  permission questions. **Give that class, and a `role` with a label so it stays
+  in the accessibility tree, to every new control that grants access or holds a
+  key**; `agent-ok` takes a control inside back out. What cannot be checked is
+  refused. Digits need a focused text field, because the chat reads a bare digit
+  as the answer to a permission question, and `/permissions` cannot be typed.
+  macOS and Linux have no such check, so there the whole app stays hidden.
 - Credential and security surfaces: Windows Security, credential prompts
   (`CredentialUIBroker`), Task Manager, `consent.exe`, and a user-editable
   process denylist (password managers pre-filled).
@@ -173,12 +216,16 @@ There is one mouse and one keyboard focus. An app-wide **input lease**:
 
 ### 5. Visible and stoppable
 
-- **Control indicator** while a lease is held: a click-through, always-on-top
-  border around the granted window and a small banner, "<agent> is controlling
-  <window> — Ctrl+Alt+Esc to stop".
+- **Agent cursor** while a lease is held: a click-through, always-on-top overlay
+  on the granted window with a cursor like the agent browser's, and no banner or
+  frame (removed at the user's request; the grant prompt and Settings name the
+  stop shortcut). It glides to the spot, then the act runs with a ripple. Acts without a
+  spot of their own show it too, without waiting for it: keys and text at the
+  focused control, a window brought to the front at that control or its middle.
+  It is only drawn; the user's real pointer is separate. Positions are sent as fractions of the window.
 - **Kill switch**: a global hotkey (default `Ctrl+Alt+Esc`, rebindable) that
   revokes *every* grant and releases the lease immediately. Also a Stop button on
-  the banner and on the grant's activity row.
+  the grant's activity row.
 - **User takes over**: real (non-injected) mouse or keyboard input from the user
   while a lease is held pauses control for 5 s and fails in-flight act calls
   with "the user is using the computer". Detected with low-level hooks that
@@ -388,8 +435,14 @@ Refs: `e…` from `desktop_ui_tree`, `f…` from `desktop_find`; each walk repla
 only its own kind for that caller and window, so a search does not invalidate
 the tree the agent is reading. Clicking a ref uses Invoke / Toggle /
 SelectionItem / ExpandCollapse when the element supports one (no pointer, no
-focus needed), else a real click at its centre. `replace` typing uses
-ValuePattern when writable.
+focus needed), else a real click at its centre.
+
+Typing goes letter by letter (about 12 ms each; longer text speeds up, at most
+about 4 s in all). Permission and foreground are checked at every step, focus
+every few letters and after Enter or Tab. It waits while the user uses the mouse
+or keyboard, and stops with the number of letters typed if the user moved to
+another field or stays busy. The agent browser types the same way
+(`typingPace` in `AgentCdpController.ts`, at most about 20 s per field).
 
 Phase 4 (hardening) shipped with it: a user-editable **blocked apps** list,
 **current permissions** with Withdraw, and **recent actions**, all in Settings →
@@ -450,6 +503,147 @@ and log.
 - **No vision:** screenshots are written to `%TEMP%/spacron-screenshots/` and
   the model is told to read the tree instead (same contract as
   `emulator_screenshot`).
+
+### Computer agent (the pill)
+
+A small pill at the top of the screen, above every app. The title bar's Computer
+agent button (`ComputerAgent.tsx`) shows or hides it. The user types a task in
+it, dictates one with its microphone (or Alt+Shift+Space), or presses its voice
+agent button to talk. The agent they picked does the task;
+progress, questions and the final answer show in the pill, and Spacron itself
+never opens. The agent, model and switches are in Settings > Computer agent
+(`ComputerAgentSettingsPane.tsx`).
+
+- **Who does what.** `src/lib/services/agent-pill.ts` decides everything: voice,
+  the task, what is shown. `electron/native/agentPill.ts` only draws that state
+  (`static/agent-pill.*`) and sends back the
+  id of the button that was pressed, with the typed text. Its window can take
+  focus only while it shows the text box, never while an agent works.
+- **Name.** The agent is called Dash unless the user renames it in Settings > Computer
+  agent (`services/computer-agent-name.ts`). The pill, the voice and the task's
+  first message use that name.
+- **Without an agent.** Common simple things are done at once: open a
+  website (apps and folders are not: the agent opens them on screen through the taskbar search, so the cursor moves and types like a person), search Google, YouTube and a few others, switch to, minimise, maximise or
+  snap a window, change the volume, play, pause or skip, and lock the computer.
+  `services/quick-commands.ts` reads the words with fixed patterns, no model, and
+  only a whole sentence with one clear meaning counts; `desktop/win/quick.rs` does it
+  (`desktop_quick_action`). Two steps, an unknown app, a failure, or words that may
+  answer the agent's question all go to the agent instead. Only what the user types
+  or dictates is read this way, not what a voice call hands over. On Mac and Linux
+  only websites and searches work; the rest goes to the agent.
+- **In a call** the pill shows the end of what is being said, and under it one line
+  each (`rows`) for the window being seen and how the task goes.
+- **Speed.** With full access, the pill looks at the screen (open windows, the taskbar,
+  what is on the desktop, and the controls of the window in front) when it appears, gets focus or starts listening.
+  `runPillTask` looks again (1.2 s at most, else the earlier look) and sends both
+  with the task; until then nothing leaves the computer. Click and type steps in
+  `desktop_actions` can give `find` (a control's name) instead of a ref and wait up
+  to 4 s for it, so a whole job can be one call. Risky controls found that way
+  still ask for confirmation.
+- **Place.** Dragging the pill by its grip or top line and letting go puts it at
+  the nearest of nine places (corners, edges, middle) on that screen. The
+  Electron side reports the place and `agent-pill.ts` saves it. At the bottom the
+  text opens above the strip, elsewhere below it.
+- **Dictation** starts the task by itself a moment after the user stops talking;
+  no Enter. The words show in the strip as they are spoken.
+- **Started early.** While the pill is shown and computer use is on,
+  `services/computer-agent-ready.ts` keeps the picked agent running with an empty
+  chat, which the first task uses. Another agent, model or account replaces it;
+  hiding the pill stops it.
+- **With the window closed** the pill keeps working. Its logic is in the main
+  window's page, so closing hides that window behind a tray icon
+  (`electron/native/backgroundRun.ts`) unless Settings > Window says quit. A quit
+  from the tray, a sleeping computer or a shutdown stops it.
+- **The task** is a No Project chat (`services/computer-agent.ts`), neither
+  opened nor listed (`fromPill`), with no Spacron notifications. "Open chat", or
+  hiding the pill while it works, turns it into a normal one. The first message tells the agent to work as
+  the user would: use the app that is open (its own shell only starts one that is
+  not), click and type inside it, and carry on until the whole request is done. What is
+  asked next continues that chat until the pill is cleared. Screenshots go to that
+  agent's provider.
+- **Permissions** are the ones above. The pill asks the window grants of its own
+  chat, and `DesktopGrantHost` skips those. An agent CLI also asks before each
+  MCP tool; the pill accepts that for Spacron's `desktop_*` tools only, because
+  the window grant already guards them. Shell commands and everything else are
+  still asked.
+- **Full access** (Settings > Computer agent, on by default) starts the chat in the
+  agent's own full-access mode, and the pill allows its window grants and
+  remaining approvals by itself. Questions still show, a stopped task gets
+  nothing more, and **enforced confirmation** (`kind: "confirm"`, never cached) pauses before risky clicks (Send, Post, Publish, Submit, Buy,
+  Pay, Checkout, Delete, Uninstall, Sign out, security changes) and risky
+  shortcuts (`Shift+Delete`, `Delete` on non-text items, `Ctrl+Enter` in
+  mail/chat windows). Pressing `Ctrl+Alt+Esc` or **tapping Escape twice** while
+  an agent controls the screen stops the task and withdraws every grant at once.
+  Changing Full access applies from the next task. **Ask before risky actions**
+  (`skipConfirm` on the choice, shown with Full access, on by default) turns that
+  pause off for the pill's own tasks and calls, except for `sensitive` ones.
+- **Gather first.** The task prompt and the call instructions tell the agent to
+  collect everything the job needs, ask for what only the user knows in one
+  message, and then work through without asking again.
+- **Switching** the agent or model in Settings starts the new one at once; the
+  unused chat of the old one is removed in the background.
+- **Spacron's own windows** (all but the main one, see §3) are hidden from agents by name, and by the full path in
+  `SPACRON_HOST_EXE`, which the Electron shell sets for the daemon (a dev build
+  runs as `electron.exe`).
+- **Speed.** Agents can chain 1–12 steps in one call via `desktop_actions` (with
+  a single `window_after` read at the end) and highlight controls without
+  clicking via `desktop_annotate` on the existing click-through overlay. For
+  agent sessions a `desktop_*` action answers with the window's controls just
+  after it (`window_after`), which saves a second call per step. Those refs
+  replace the older `e…` ones. Chats and voice calls do not get this, because
+  their app content must be marked untrusted. That answer leaves out positions
+  and link targets and stops at 6.5 KB: Antigravity saves an answer over about
+  8 KB to a file and needs another step to read it. Antigravity also reads the
+  skill and a file per tool before its first call, so the pill's task tells it
+  how to call them (`antigravityTools` in `computer-agent.ts`).
+  Claude, Codex, Antigravity and OpenCode start pill tasks
+  at low effort, as the work is many small steps; Settings > Computer agent >
+  Thinking (`thinking` in `computer-agent.ts`) picks another level, and Fast
+  mode (`fast`, off by default because it costs more) asks the provider for
+  quicker answers. Windows are read with one round trip per parent, or one for
+  the whole window in `desktop_find`, and empty layout boxes are left out of the
+  printed tree (their refs are skipped, not renumbered). On Windows,
+  moving the mouse without a button held delays a click only briefly and typing
+  not at all; the user's clicks, scrolling and keys still make the agent wait.
+  Development builds optimise the image crates (`src-tauri/Cargo.toml`), without
+  which each screenshot takes about 7 seconds.
+- **Colours** come from the app theme (`themeColors`); `agent-pill.html` mixes
+  every shade from the background, text and accent colours.
+- **Skydive-style view.** While an agent controls a window, a blue dot with a label (the current action) follows the real pointer (`desktop-indicator.js`, polled from `desktopIndicator.ts`). The pill adds "Slow connection" when a working task shows nothing new for 20 s. Cursor moves take 0.2 to 0.55 s. Opening apps and folders goes through the taskbar search on screen, and the task prompt plans multi-app jobs end to end and files the result.
+- **Clicks under the pill.** While the agent works the pill lets clicks through,
+  so it does not block the app below. Resting the mouse on it makes Stop
+  clickable. On Linux it always takes clicks.
+
+### Live Voice (Gemini Live)
+
+With "See and control windows" on in the Live Voice settings, a Gemini Live
+call gets the same tools (`src/lib/services/live-voice-desktop.ts`) under
+`chatId = "voice:<uuid>"`; its grants end with the call.
+
+- **The pill's voice agent.** `<LiveAgentVoice onScreenView>` in the title bar
+  runs the same call without drawing anything, with no push to talk, on the
+  provider, model and voice picked in Settings > Computer agent (until
+  one is picked: Gemini first, and the tab names what is in use).
+  Providers other than Gemini get no `desktop_*` tools and no pictures, only
+  `send_to_agent`. The pill shows it, asks its questions and ends it. Starting it
+  counts as "See and control windows"; Allow computer use and the per-window
+  grant still apply. It cannot open apps itself, so its `send_to_agent` gives
+  the task to the pill instead. `pillAgentState` tells the call when that agent
+  finishes or asks something, and `agent_status` gives it the reply to say.
+- **Live view.** `mcp_desktop_live_frame` returns a JPEG of one window. It is
+  sent after every action and whenever the window changes, at most once a
+  second (Gemini's limit). On the pill's voice call with Full access on, Gemini
+  Live immediately starts watching the focused window on connect, and
+  `desktop_actions` / `desktop_annotate` / single acts default to the watched
+  window when `window` is omitted so short tasks finish in one turn. The
+  repeating view never raises a dialog and stops when the permission or window
+  goes. The pictures go to Google and are never written to disk.
+- **Taint rule.** Once the call has seen a window, each `send_to_agent` opens a
+  confirmation (not in the pill's call with Full access) and it can no longer
+  approve an agent's permission request.
+- **Enforced confirmation** before risky clicks and shortcuts runs in Rust for
+  Live Voice calls too, pausing on the pill (or grant dialog) even in Full access, unless the user
+  turned off **Ask before risky actions**. Payments and passwords always pause.
 
 Four places must agree when a desktop tool is added (as with the emulator
 tools): `desktop::SEE_TOOLS`/`ACT_TOOLS` (Rust), `brain-tools.ts` (name union,

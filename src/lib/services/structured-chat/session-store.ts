@@ -20,10 +20,11 @@ import type { AskAnswer } from './ask';
 import { clearChatDraft, forgetInflightSend, readChatDraft } from './drafts';
 import { shortTitle } from '$lib/utils/shortTitle';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
-import { buildSideChatContext, clearPaneContext, setPaneContext, typedPrompt } from '$lib/services/side-chat-context';
+import { beginSideChat, buildSideChatContext, clearPaneContext, setPaneContext, typedPrompt } from '$lib/services/side-chat-context';
 import { buildSwitchHandoffContext, type HandoverFrom } from './handoff-summary';
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
+import { APP_PAGE } from '$lib/platform/page';
 import { idbAvailable, idbDelete, idbGet, idbSet } from '$lib/services/idb-kv';
 import {
   createTerminalSession,
@@ -156,6 +157,8 @@ export interface StructuredSessionRecord {
   pinned?: boolean;
   /** Hidden from the Chats sidebar; can be unhidden from the Chats header menu. */
   hidden?: boolean;
+  /** Run by the computer agent's pill, which shows it: in no chat list until it is opened. */
+  fromPill?: boolean;
   /** Newest first, excluding the current agent. */
   previousAgentCommands?: string[];
   /** Marked settled ("done for now") and tucked into the collapsible Settled section. */
@@ -184,8 +187,11 @@ export interface StructuredSessionRecord {
   updatedAt: number;
 }
 
-const RECORDS_KEY = 'spacron_structured_sessions';
-const JOURNAL_PREFIX = 'spacron_structured_journal:';
+// Every save writes the whole list and drops what is not in it, so the page that
+// runs Dash keeps its own: sharing one, each page would erase the other's chats.
+const STORE_NAME = APP_PAGE === 'main' ? 'spacron' : `spacron_${APP_PAGE}`;
+const RECORDS_KEY = `${STORE_NAME}_structured_sessions`;
+const JOURNAL_PREFIX = `${STORE_NAME}_structured_journal:`;
 // Journals run to ~1 MB each, so fifty of them overran localStorage's 5 MB and
 // stopped everything else (bots, settings) from saving. They live in IndexedDB;
 // this map is the copy read back at startup so loading stays synchronous.
@@ -507,7 +513,8 @@ const pendingLinks = new Map<number, string>();
 const formerRecords = new Map<number, string>();
 /** Guard against detach closing the record while swapping providers on a pane. */
 const switchingPanes = new Set<number>();
-let nextVirtualPaneId = -1000;
+const VIRTUAL_PANE_START = APP_PAGE === 'dash' ? -1_000_000 : -1000;
+let nextVirtualPaneId = VIRTUAL_PANE_START;
 let shuttingDown = false;
 
 /** Allocate a negative virtual pane id for terminal-less standalone & side chats. */
@@ -1822,8 +1829,11 @@ export async function resumeStructuredSessionInPane(paneId: number, recordId: st
 /**
  * Open a saved chat in its own new pane, leaving the source pane and its agent
  * running. Returns the new pane, or null when none could be created.
+ *
+ * `side` marks a chat meant for questions, not a fork to work in: it always asks
+ * before acting, and `question` holds it to answering its first message.
  */
-export async function openStructuredRecordBeside(sourcePaneId: number, recordId: string): Promise<number | null> {
+export async function openStructuredRecordBeside(sourcePaneId: number, recordId: string, side?: 'question' | 'chat'): Promise<number | null> {
   const source = recordForPane(sourcePaneId);
   const target = get(structuredSessions)[recordId];
   if (!source || !target || !structuredChatProvider(target.provider)) return null;
@@ -1838,7 +1848,8 @@ export async function openStructuredRecordBeside(sourcePaneId: number, recordId:
       });
   if (paneId === null) return null;
   // The source's child agents, goal and handoffs stay with the source.
-  patchRecord(target.id, { side: true, standalone: Boolean(source.standalone), origin: 'chat', view: 'chat', lifecycle: 'starting', subagents: [], goal: null, handoffFrom: null, handoffTo: [] });
+  patchRecord(target.id, { side: true, standalone: Boolean(source.standalone), origin: 'chat', view: 'chat', lifecycle: 'starting', subagents: [], goal: null, handoffFrom: null, handoffTo: [], ...(side ? { access: 'ask' as const, ultracode: false } : {}) });
+  if (side) beginSideChat(paneId, side === 'question');
   pendingLinks.set(paneId, target.id);
   markStructuredChatPane(paneId, target.provider, target.preset ?? undefined, 'chat');
   if (!isVirtualStructuredPane(paneId) && target.title) updateSessionTitle(paneId, target.title);
@@ -2106,7 +2117,7 @@ export function __resetSessionStoreForTests(): void {
   dirtyJournals.clear();
   unloadedJournals.clear();
   modelNamed.clear();
-  nextVirtualPaneId = -1000;
+  nextVirtualPaneId = VIRTUAL_PANE_START;
   structuredSessions.set({});
   shuttingDown = false;
   __resetStructuredVisualsForTests();
@@ -2128,6 +2139,7 @@ export function createStandaloneStructuredRecord(opts: {
   createdAt?: number;
   updatedAt?: number;
   access?: StructuredAccess;
+  fromPill?: boolean;
 } = {}): StructuredSessionRecord {
   startSessionStore();
   const provider = opts.provider ?? 'claude';
@@ -2148,6 +2160,7 @@ export function createStandaloneStructuredRecord(opts: {
     standalone: true,
     standaloneWorkspaceId: opts.workspaceId ?? null,
     pinned: Boolean(opts.pinned),
+    ...(opts.fromPill ? { fromPill: true } : {}),
     origin: 'chat',
     view: 'chat',
     lifecycle: 'detached',
@@ -2185,13 +2198,108 @@ export function setChatDeleting(recordId: string, deleting: boolean): void {
   if (get(structuredSessions)[recordId]) structuredSessions.update((all) => ({ ...all }));
 }
 
+/** Turn a chat run by the pill into a normal No Project chat. */
+export function revealPillChat(recordId: string): void {
+  if (get(structuredSessions)[recordId]?.fromPill) patchRecord(recordId, { fromPill: undefined });
+}
+
+/** A complete chat record and event journal transferred between pages (Dash -> main). */
+export interface StructuredHandoverBundle {
+  record: StructuredSessionRecord;
+  journal: PersistedJournal;
+  wasBusy: boolean;
+}
+
+/**
+ * Finish writing a chat on this page, stop its agent, remove it from this page's
+ * store (keeping its workspace and visuals files intact), and return the bundle
+ * for the receiving page to adopt.
+ */
+export async function exportStructuredRecordForHandover(recordId: string): Promise<StructuredHandoverBundle | null> {
+  if (unloadedJournals.has(recordId)) await loadSavedJournal(recordId);
+  const existing = get(structuredSessions)[recordId];
+  if (!existing) return null;
+  let wasBusy = false;
+  const paneId = findPaneForRecord(recordId);
+  if (paneId !== null) {
+    recordState(paneId);
+    const live = structuredChatProvider(existing.provider)?.get(paneId) ?? null;
+    wasBusy = Boolean(live && (live.status === 'working' || live.status === 'starting' || live.approvals.length > 0));
+    const hadApproval = Boolean(live?.approvals.length);
+    if (wasBusy) {
+      recordChatNotice(
+        recordId,
+        hadApproval
+          ? 'Opened from Dash while waiting for an answer. Send your reply below to continue.'
+          : 'Opened from Dash while working. Send a message below to continue.',
+      );
+    }
+    await detachStructuredPaneForRecord(recordId);
+  }
+  const latest = get(structuredSessions)[recordId] ?? existing;
+  const journal = journalFor(latest).toJSON();
+  const store = storage();
+  try { store?.removeItem(JOURNAL_PREFIX + recordId); } catch { /* ignore */ }
+  unloadedJournals.delete(recordId);
+  idbJournals.delete(recordId);
+  journals.delete(recordId);
+  dirtyJournals.delete(recordId);
+  if (idbUsable) void idbDelete(JOURNAL_PREFIX + recordId).catch(() => {});
+  structuredSessions.update((all) => {
+    if (!(recordId in all)) return all;
+    const next = { ...all };
+    delete next[recordId];
+    return next;
+  });
+  flushSessionStore();
+  return {
+    record: {
+      ...latest,
+      fromPill: undefined,
+      lifecycle: 'detached',
+      updatedAt: Date.now(),
+      ...(wasBusy && !latest.nativeSessionId ? { seedContext: true } : {}),
+    },
+    journal,
+    wasBusy,
+  };
+}
+
+/**
+ * Adopt a chat handed over from another page (Dash -> main). Idempotent on
+ * retries: never duplicates or regresses messages if the record already landed.
+ */
+export function importHandedOverStructuredRecord(bundle: StructuredHandoverBundle): boolean {
+  if (!bundle?.record?.id || bundle.journal?.v !== 1) return false;
+  startSessionStore();
+  const id = bundle.record.id;
+  const existing = get(structuredSessions)[id];
+  if (existing && existing.lastSeq >= bundle.record.lastSeq) {
+    revealPillChat(id);
+    return true;
+  }
+  const journal = new StructuredEventJournal(id, bundle.record.provider, bundle.journal);
+  unloadedJournals.delete(id);
+  journals.set(id, journal);
+  dirtyJournals.add(id);
+  const record: StructuredSessionRecord = {
+    ...bundle.record,
+    fromPill: undefined,
+    lifecycle: 'detached',
+    lastSeq: journal.lastSeq,
+  };
+  structuredSessions.update((all) => ({ ...all, [id]: record }));
+  flushSessionStore();
+  return true;
+}
+
 export function listStandaloneStructuredRecords(
   state?: Record<string, StructuredSessionRecord>,
   opts?: { includeHidden?: boolean },
 ): StructuredSessionRecord[] {
   const all = state ?? get(structuredSessions);
   return Object.values(all)
-    .filter((record) => record.standalone === true && !record.side && !record.archived && !deletingChats.has(record.id) && (opts?.includeHidden || !record.hidden))
+    .filter((record) => record.standalone === true && !record.side && !record.fromPill && !record.archived && !deletingChats.has(record.id) && (opts?.includeHidden || !record.hidden))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 
@@ -2308,7 +2416,7 @@ export function listArchivedProjectListChatRecords(
 
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'lastCompletedAt' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side' | 'view' | 'machine' | 'accountId' | 'accountLabel'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'lastCompletedAt' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'fast' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side' | 'view' | 'machine' | 'accountId' | 'accountLabel'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;

@@ -29,6 +29,7 @@ import {
   showAgentBrowserCursor,
   agentBrowserAutoShow,
   computerUse,
+  computerUseFullAccess,
   agentWorkspaceTrustOverrides,
   agentStatusHooksEnabled,
   agentAutoGenerateTitles,
@@ -212,6 +213,7 @@ import {
 } from '$lib/services/orchestrator/agent-rules-file';
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown.tsx';
 import ChatSettingsPane from './ChatSettingsPane';
+import ComputerAgentSettingsPane from './ComputerAgentSettingsPane';
 import BrowserSettingsSection from './BrowserSettingsSection';
 import ProjectSettingsSection from './ProjectSettingsSection';
 import WorkspaceCleanupSection from './WorkspaceCleanupSection';
@@ -271,6 +273,7 @@ const tabs: { id: Tab; label: string; kicker: string; description: string }[] = 
   { id: 'voice', label: 'Voice', kicker: 'Transcription, conversation', description: 'Dictation, transcription and voice conversation.' },
   { id: 'terminal', label: 'Terminal', kicker: 'Shell and rendering', description: 'Default shell and how terminals render.' },
   { id: 'agents', label: 'Agents', kicker: 'Coding CLI tools', description: 'The coding CLI tools Spacron can launch.' },
+  { id: 'computer-agent', label: 'Computer agent', kicker: 'The pill', description: 'The agent that works in your apps from the pill at the top of the screen.' },
   { id: 'chat', label: 'Chat', kicker: 'Agent chat view', description: 'How the chat view of an agent terminal opens, looks and behaves.' },
   { id: 'source-control', label: 'Source Control', kicker: 'GitHub and git', description: 'GitHub sign-in and source control provider choice.' },
   { id: 'orchestrator', label: 'Orchestrator', kicker: 'Skills and learning', description: 'Orchestrator skills and what it learns.' },
@@ -285,11 +288,14 @@ const tabs: { id: Tab; label: string; kicker: string; description: string }[] = 
   { id: 'about', label: 'About', kicker: 'Version and reset', description: 'Version details and resetting Spacron.' },
 ];
 
+/** Access, keys and tool servers: computer use may open these pages but not change them (docs/computer-use.md). */
+const userOnlyTabs = new Set<Tab>(['computer-agent', 'agents', 'models', 'mcp', 'environments']);
+
 const settingsNavGroups: { label?: string; tabs: Tab[] }[] = [
   { tabs: ['general', 'appearance', 'browser', 'chat', 'voice', 'terminal', 'shortcuts', 'stats'] },
   // 'orchestrator' is left out while there is no Chat mode to configure; its
   // pane and search entries are kept so it can be listed here again.
-  { label: 'Agents', tabs: ['agents', 'mcp', 'automations', 'bots'] },
+  { label: 'Agents', tabs: ['agents', 'computer-agent', 'mcp', 'automations', 'bots'] },
   { label: 'Connections', tabs: ['models', 'source-control', 'environments'] },
   { label: 'Projects', tabs: ['project'] },
   { label: 'Operations', tabs: ['operations'] },
@@ -306,6 +312,7 @@ const settingsTabIconPaths: Record<Tab, string> = {
   voice: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v4M8 22h8',
   terminal: 'm5 7 5 5-5 5M13 17h6',
   agents: 'M8 7V5a4 4 0 0 1 8 0v2M5 7h14a2 2 0 0 1 2 2v10H3V9a2 2 0 0 1 2-2ZM8 12h.01M16 12h.01M9 16h6',
+  'computer-agent': 'M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h5M7 21h4M13 11l8 3.2-3.5 1.3L16 19Z',
   chat: 'M4 4h16v13H9l-5 4V4Z M8 9h8M8 13h5',
   'source-control': 'M7 5v14M7 8c0 4 10 0 10 5v6M17 5v2M7 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM17 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM17 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
   orchestrator: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1M12 8l2.5 5.5L9 11l3-3Z',
@@ -409,6 +416,11 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'orchestrator-skills', tab: 'orchestrator', section: 'Built-in skills', label: 'Built-in skills', keywords: 'orchestrator assistant security engineering debugging review git' },
   { id: 'orchestrator-custom-skills', tab: 'orchestrator', section: 'Your skills', label: 'Add a skill', keywords: 'orchestrator custom instructions playbook prompt' },
   { id: 'orchestrator-learned', tab: 'orchestrator', section: 'What it has learned', label: 'What it has learned', keywords: 'orchestrator memory profile preferences forget' },
+  { id: 'computer-agent-agent', tab: 'computer-agent', section: 'Who does the work', label: 'Agent', keywords: 'computer agent pill model claude codex skydive' },
+  { id: 'computer-agent-risky', tab: 'computer-agent', section: 'Who does the work', label: 'Ask before risky actions', keywords: 'computer agent allow confirm permission send buy delete' },
+  { id: 'computer-agent-name', tab: 'computer-agent', section: 'Who does the work', label: 'Name', keywords: 'computer agent name rename call dash' },
+  { id: 'computer-agent-pill', tab: 'computer-agent', section: 'The pill', label: 'Show the pill', keywords: 'computer agent top of screen shortcut speak type' },
+  { id: 'computer-agent-voice', tab: 'computer-agent', section: 'Voice agent', label: 'Voice provider', keywords: 'computer agent voice model gemini openai xai live talk screen' },
   { id: 'coding-cli-agents', tab: 'agents', section: 'Coding CLI agents', label: 'Coding CLI agents', keywords: 'custom agent command' },
   { id: 'chat-font', tab: 'chat', section: 'Appearance', label: 'Font family', keywords: 'chat typeface typography terminal' },
   { id: 'chat-text-size', tab: 'chat', section: 'Appearance', label: 'Text size', keywords: 'chat font size bigger smaller' },
@@ -1006,6 +1018,15 @@ function LiveVoiceSection() {
           onChange={(pushToTalk) => update({ ...settings, pushToTalk })}
         />
       </SettingRow>
+      {settings.provider === 'google' && (
+        <SettingRow title="See and control windows" detail="Ask Gemini Live to look at a window and use it for you. You allow each window first; pictures of it then go to Google until the call ends. Also needs Allow computer use in the Agents settings.">
+          <Toggle
+            label="Toggle live voice window control"
+            checked={Boolean(settings.desktopControl)}
+            onChange={(desktopControl) => update({ ...settings, desktopControl })}
+          />
+        </SettingRow>
+      )}
       <SettingRow title="Preview">
         <LiveAgentVoice key={JSON.stringify(settings)} disabled={!modelAvailable || (requiresVoice && !settings.voice.trim())} preview={settings} />
       </SettingRow>
@@ -2991,10 +3012,11 @@ function AntigravityRuntimeRow() {
 }
 
 /** What computer use needs on this computer's OS, beyond the switch. */
+/** Only the Windows side reads what a button says before it is clicked. */
 function computerUseSetupHint(): string {
   const platform = typeof navigator === 'undefined' ? '' : `${navigator.platform} ${navigator.userAgent}`.toLowerCase();
   if (platform.includes('mac')) return ' On macOS, allow Spacron under Screen Recording and Accessibility in System Settings > Privacy & Security.';
-  if (platform.includes('linux')) return ' On Linux it needs xdotool, ImageMagick and x11-utils (sudo apt-get install -y xdotool imagemagick x11-utils); xprintidle is optional.';
+  if (platform.includes('linux')) return ' On Linux it needs xdotool, ImageMagick, x11-utils and the accessibility reader that spots payment buttons (sudo apt-get install -y xdotool imagemagick x11-utils python3-gi gir1.2-atspi-2.0); xprintidle is optional.';
   return '';
 }
 
@@ -3497,6 +3519,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentShowAgentBrowserCursor = useStore(showAgentBrowserCursor);
   const currentAgentBrowserAutoShow = useStore(agentBrowserAutoShow);
   const currentComputerUse = useStore(computerUse);
+  const currentComputerUseFullAccess = useStore(computerUseFullAccess);
   const currentAgentWorkspaceTrustOverrides = useStore(agentWorkspaceTrustOverrides);
   const currentAgentStatusHooksEnabled = useStore(agentStatusHooksEnabled);
   const currentAgentAutoGenerateTitles = useStore(agentAutoGenerateTitles);
@@ -4259,7 +4282,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
             </nav>
           </aside>
 
-          <main className="settings-panel" ref={panelRef}>
+          <main className={`settings-panel${userOnlyTabs.has(activeTab) ? ' user-only' : ''}`} ref={panelRef}>
             <div className="settings-topbar">
               <div className="settings-breadcrumb">
                 <span>Settings</span>
@@ -4274,7 +4297,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   <strong>{tabs.find((tab) => tab.id === activeTab)?.label}</strong>
                 )}
               </div>
-              <button className="settings-topbar-close" type="button" onClick={onclose} aria-label="Close settings" title="Close settings (Esc)">
+              <button className="settings-topbar-close agent-ok" type="button" onClick={onclose} aria-label="Close settings" title="Close settings (Esc)">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
               </button>
             </div>
@@ -4382,8 +4405,9 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Window">
                   <div className="option-cards window-close-options" role="radiogroup" aria-label="When closing the window">
                     {([
-                      { id: 'quit' as const,     label: 'Quit Spacron',    desc: 'Close the app and stop live terminals.' },
-                      { id: 'minimize' as const, label: 'Keep running',  desc: 'Minimize and keep terminals and agents alive.' },
+                      { id: 'background' as const, label: 'Keep running', desc: 'Hide the window. Agents, terminals and the computer agent keep working.' },
+                      { id: 'minimize' as const, label: 'Minimize', desc: 'Same, but the window stays on the taskbar.' },
+                      { id: 'quit' as const, label: 'Quit Spacron', desc: 'Close the app and stop live terminals.' },
                     ]).map((opt) => (
                       <button
                         key={opt.id}
@@ -4404,9 +4428,11 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     ))}
                   </div>
                   <p className="window-close-status" aria-live="polite">
-                    {currentCloseBehavior === 'minimize'
-                      ? 'Runs in the background when closed.'
-                      : 'Quits completely when closed.'}
+                    {currentCloseBehavior === 'background'
+                      ? 'Runs in the background when closed. Open or quit it from the Spacron icon near the clock.'
+                      : currentCloseBehavior === 'minimize'
+                        ? 'Minimizes when closed.'
+                        : 'Quits completely when closed.'}
                   </p>
                 </Section>
               </>
@@ -5061,7 +5087,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Voice refinement">
                   <SettingRow
                     title="Refinement"
-                    detail="Automatically formats and cleans up dictated text."
+                    detail="Uses the AI provider below to fix misheard terms, remove filler and make dictated text read well. Your dictated text is sent to that provider, or to another one you have set up if it fails."
                   >
                     <Toggle label="Toggle voice refinement" checked={voiceRefinement} onChange={voiceRefinementEnabled.set} />
                   </SettingRow>
@@ -5433,6 +5459,18 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       />
                     </div>
                   </SettingRow>
+                  {computerUseAvailable === true && currentComputerUse && (
+                    <SettingRow
+                      title="Full access"
+                      detail="Agents and chats use any window and do every step without asking. They still stop for payments, passwords and account access, blocked apps stay blocked, and Ctrl+Alt+Esc stops them."
+                    >
+                      <Toggle
+                        label="Toggle full access for computer use"
+                        checked={currentComputerUseFullAccess}
+                        onChange={computerUseFullAccess.set}
+                      />
+                    </SettingRow>
+                  )}
                   {computerUseExpanded && (
                     <div className="settings-computer-use-dropdown">
                       <p className="shell-hint" style={{ margin: '14px 28px 6px', padding: 0 }}>
@@ -5801,6 +5839,8 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
             )}
 
             {activeTab === 'browser' && <BrowserSettingsSection />}
+
+            {activeTab === 'computer-agent' && <ComputerAgentSettingsPane onOpenTab={setActiveTab} />}
 
             {activeTab === 'chat' && <ChatSettingsPane onOpenAgents={() => setActiveTab('agents')} />}
 

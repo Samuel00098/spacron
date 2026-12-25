@@ -318,6 +318,19 @@ describe('computer-use tools (docs/computer-use.md)', () => {
     const click = { id: '1', name: 'desktop_click' as const, args: { window: '1', x: '0.25', y: 0.5 } as Record<string, unknown> };
     expect(validateToolCall(click)).toBeNull();
     expect(click.args.x).toBe(0.25);
+    const batch = {
+      id: '1',
+      name: 'desktop_actions' as const,
+      args: { window: '1', actions: [{ action: 'click', ref: 'e1' }, { action: 'key', keys: 'enter' }] } as Record<string, unknown>,
+    };
+    expect(validateToolCall(batch)).toBeNull();
+    const annotate = {
+      id: '1',
+      name: 'desktop_annotate' as const,
+      args: { window: '1', annotations: JSON.stringify([{ kind: 'circle', ref: 'e2', label: 'Here' }]) } as Record<string, unknown>,
+    };
+    expect(validateToolCall(annotate)).toBeNull();
+    expect(Array.isArray(annotate.args.annotations)).toBe(true);
   });
 
   it('runs acts one at a time and reads concurrently', () => {

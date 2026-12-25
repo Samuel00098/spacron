@@ -630,6 +630,18 @@ fn handle_control(
                 }
             });
         }
+        ClientMsg::Invoke { req_id, cmd, args } if cmd.starts_with("turn_files_") => {
+            // Reads the whole project, so it runs off this loop.
+            let out = out.clone();
+            let workspace = state.workspace.clone();
+            tokio::task::spawn_blocking(move || {
+                let folder = str_arg(&args, "cwd").map(|cwd| folder_inside(&cwd, &workspace)).transpose();
+                match folder.and_then(|folder| crate::commands::turn_files::remote(&cmd, &args, folder, &workspace)) {
+                    Ok(value) => send_json(&out, json!({ "t": "invokeOk", "reqId": req_id, "value": value })),
+                    Err(e) => send_json(&out, json!({ "t": "invokeErr", "reqId": req_id, "message": e })),
+                }
+            });
+        }
         ClientMsg::Invoke { req_id, cmd, args } if cmd.starts_with("arena_") => {
             // Copying a project can take a while, so it runs off this loop.
             let out = out.clone();

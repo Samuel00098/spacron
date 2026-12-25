@@ -269,10 +269,17 @@ export async function bindAgentChannel(
 }
 
 /** Mirrors `CHAT_IDENTITY_BASE` in `src-tauri/src/mcp/mod.rs`. */
-const CHAT_IDENTITY_BASE = 0x8000_0000;
+export const CHAT_IDENTITY_BASE = 0x8000_0000;
+
+/**
+ * Virtual chat panes created in the separate Dash engine start at -1_000_001,
+ * so their server-side identity ids sit at `DASH_IDENTITY_BASE + 1` and up —
+ * completely disjoint from the main window's `-1001..` virtual panes.
+ */
+export const DASH_IDENTITY_BASE = CHAT_IDENTITY_BASE + 1_000_000;
 
 /** The server-side id for a pane. Virtual chat panes have negative ids. */
-function chatIdentityId(paneId: number): number {
+export function chatIdentityId(paneId: number): number {
   return paneId > 0 ? paneId : CHAT_IDENTITY_BASE - paneId;
 }
 
@@ -966,6 +973,30 @@ export function initMcpBridge(): void {
     void deliverMcpPrompt(event.payload);
   }).catch((e) => {
     console.error('[mcp] Failed to listen for deliver-prompt events:', e);
+  });
+
+  listen<{ request_id: string; action: string; args?: Record<string, unknown> }>('mcp-app-action', async (event) => {
+    const { request_id, action, args } = event.payload;
+    try {
+      const { handleMcpAppAction } = await import('$lib/services/mcp-app-actions');
+      const data = await handleMcpAppAction(action, args ?? {});
+      await invoke('mcp_app_action_respond', {
+        requestId: request_id,
+        success: true,
+        data: data ?? null,
+        error: null,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await invoke('mcp_app_action_respond', {
+        requestId: request_id,
+        success: false,
+        data: null,
+        error: message,
+      }).catch((e) => console.error('[mcp] Failed to report app action error:', e));
+    }
+  }).catch((e) => {
+    console.error('[mcp] Failed to listen for mcp-app-action events:', e);
   });
 
   console.log('[mcp] Bridge initialized, listening for spawn-agent events');

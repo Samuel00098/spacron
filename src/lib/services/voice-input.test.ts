@@ -1167,8 +1167,9 @@ describe('createVoiceInputSession', () => {
     isProviderApiKeyConfiguredLocal.mockImplementation((provider: string) => provider === 'google');
     invoke.mockResolvedValue('a turn');
 
+    const onSpeechContinue = vi.fn();
     const session = createVoiceInputSession(
-      { onResult: vi.fn(), onEnd: vi.fn() },
+      { onResult: vi.fn(), onEnd: vi.fn(), onSpeechContinue },
       { gapCapture: 'continuous' },
     );
     session.setConversationMode(true);
@@ -1190,7 +1191,9 @@ describe('createVoiceInputSession', () => {
     // the 16-buffer pre-roll would have held.
     feedSpeech(audioProcessors[0], 40);
 
+    expect(onSpeechContinue).not.toHaveBeenCalled();
     await session.start();
+    expect(onSpeechContinue).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(200);
     feedSpeech(audioProcessors[0], 3);
     feedSilence(audioProcessors[0]);
@@ -1298,6 +1301,41 @@ describe('createVoiceInputSession', () => {
       processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4).fill(0.006) } });
     }
     expect(onSpeechStart).not.toHaveBeenCalled();
+
+    vi.useRealTimers();
+  });
+
+  it('waits for custom silenceMs before starting local transcription', async () => {
+    vi.useFakeTimers();
+    voiceInputProvider.set('local');
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'onnx_runtime_status') return { installed: true, supported: true };
+      if (command === 'local_stt_transcribe') return 'open chrome after pause';
+      return '';
+    });
+
+    const onResult = vi.fn();
+    const session = createVoiceInputSession(
+      { onResult, onProcessingStart: vi.fn() },
+      { mode: 'utterances', gapCapture: 'continuous', silenceMs: 4_000, shouldPreview: () => false },
+    );
+
+    await session.start();
+    await vi.advanceTimersByTimeAsync(200);
+
+    const processor = audioProcessors[0];
+    feedSpeech(processor);
+    feedSilence(processor);
+
+    await vi.advanceTimersByTimeAsync(3_500);
+    await Promise.resolve();
+    expect(invoke).not.toHaveBeenCalledWith('local_stt_transcribe', expect.anything());
+    expect(onResult).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(600);
+    await Promise.resolve();
+    expect(invoke).toHaveBeenCalledWith('local_stt_transcribe', expect.anything());
+    expect(onResult).toHaveBeenCalledWith('open chrome after pause');
 
     vi.useRealTimers();
   });

@@ -144,7 +144,8 @@ export class DaemonSupervisor {
     const proc = spawn(binPath, [], {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-      env: { ...process.env },
+      // Lets the daemon keep this app's own windows away from agents (a dev build is electron.exe).
+      env: { ...process.env, SPACRON_HOST_EXE: process.execPath },
     });
     this.proc = proc;
 

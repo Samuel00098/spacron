@@ -38,6 +38,7 @@ import { initDefaultCommands } from '$lib/stores/commandpalette';
 import { requestNotificationPermission } from '$lib/stores/notification';
 import { startMachineHealthWatch } from '$lib/services/machine-health';
 import { startPastedKeyCleanup } from '$lib/services/pasted-keys';
+import { keepRunningInBackground } from '$lib/services/background-run';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { loadCustomProviders } from '$lib/stores/customProviders';
 import { initJevAgentTool } from '$lib/stores/jevAgentTool';
@@ -74,6 +75,11 @@ import { initMcpBridge } from '$lib/stores/mcpBridge';
 import { initPhoneLink } from '$lib/services/phone-link';
 import { initSnapshots } from '$lib/services/snapshots';
 import { initComputerUse } from '$lib/stores/computerUse';
+import { initAgentPill } from '$lib/services/agent-pill';
+import { initDashMainClient } from '$lib/services/dash-client';
+import { initDashHost } from '$lib/services/dash-host-main';
+import { initComputerUseAccess } from '$lib/services/computer-use-access';
+import { initTurnFiles } from '$lib/services/turn-files';
 import { initModelCapabilities } from '$lib/services/model-capabilities';
 import DesktopGrantHost from '$lib/components/shared/DesktopGrantHost';
 import LinkApprovalHost from '$lib/components/shared/LinkApprovalHost';
@@ -219,6 +225,11 @@ export default function App() {
       // After the bridge: pushes the computer-use switch to the MCP server and
       // listens for the permission requests `DesktopGrantHost` answers.
       initComputerUse();
+      initDashHost();
+      if (getElectronBridge()?.dash) initDashMainClient();
+      else initAgentPill();
+      initComputerUseAccess();
+      initTurnFiles();
       initMachineLinks();
       initSnapshots();
       initJevAgentTool();
@@ -264,7 +275,16 @@ export default function App() {
           const projectId = get(activeProjectId);
           if (projectId) saveProjectState(projectId);
 
-          if (get(closeBehavior) === 'minimize') {
+          if (!event.quit && get(closeBehavior) === 'background') {
+            event.preventDefault();
+            if (await keepRunningInBackground()) return;
+            if (!projectId) {
+              await win.destroy();
+              return;
+            }
+          }
+
+          if (!event.quit && get(closeBehavior) === 'minimize') {
             event.preventDefault();
             await win.minimize();
             return;

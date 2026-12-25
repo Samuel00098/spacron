@@ -45,6 +45,7 @@ vi.mock('$lib/react/useAppIcon', () => ({ useAppIcon: () => '' }));
 vi.mock('$lib/components/layout/RemoteStatus', () => ({ default: () => null }));
 vi.mock('$lib/components/orchestrator/InboxBell', () => ({ default: () => null }));
 vi.mock('$lib/components/layout/UpdateCenter', () => ({ default: () => null }));
+vi.mock('$lib/components/layout/ComputerAgent', () => ({ default: () => null }));
 vi.mock('$lib/components/automations/Automations', () => ({ default: () => null }));
 
 import TitleBar from './TitleBar';

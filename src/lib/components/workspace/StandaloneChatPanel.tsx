@@ -173,6 +173,8 @@ export default function StandaloneChatPanel() {
         }}
         isRunning={isLive}
         structuredAgent={record.provider}
+        onOpenTerminal={() => void switchThreadToTerminal(record.id)}
+        openTerminalDisabled={busy}
         standalone
         useWorkspaceTools
         hideContextLine

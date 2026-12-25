@@ -209,6 +209,7 @@ export function SubagentCards({ children, ...actions }: ChildActions & { childre
   if (!children.length) return null;
 
   const activeCount = children.filter((child) => isActive(child.status)).length;
+  if (activeCount === 0) return null;
   const agents = [...new Set(children.map((child) => child.agent))].slice(0, 3);
   const selected = children.length > 1 ? children.find((child) => child.id === filter) : undefined;
   const visibleChildren = selected ? [selected] : children;
@@ -277,6 +278,8 @@ export default function StructuredSubagentsPanel({ agent, sessionId }: { agent: 
       unsubscribeProvider();
     };
   }, [agent, sessionId]);
+
+  if (!children.some((child) => isActive(child.status))) return null;
 
   return (
     <SubagentCards

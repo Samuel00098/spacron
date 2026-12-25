@@ -173,7 +173,7 @@ export function parseInline(src: string, marks: Marks = {}): InlineNode[] {
       }
     }
     if (ch === '<') {
-      const auto = /^<((?:https?:\/\/|mailto:)[^>\s]+)>/.exec(src.slice(i));
+      const auto = /^<((?:https?:\/\/|mailto:|spacron-(?:thread|bot|project|arena):\/\/)[^>\s]*)>/.exec(src.slice(i));
       if (auto) {
         flush();
         out.push({ ...marks, href: auto[1], text: auto[1].replace(/^mailto:/, '') });

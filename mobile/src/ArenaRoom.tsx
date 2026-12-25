@@ -32,6 +32,8 @@ import { QuestionCard, type ChatAsk } from './QuestionCard';
 import ChatComposer, { type ChatModel, type ChatState, type QueuedItem } from './ChatComposer';
 import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type ChangedFileSummary } from './ChangedFilesModal';
 import { ImageLightbox } from './ImageLightbox';
+import Sheet from './Sheet';
+import { useVoiceDictation } from './voiceInput';
 import { initialOutput, type ArenaFileResult } from './arenaOutput';
 import { buildVisualDocument } from './VisualCard';
 import { newestFirst, reconcileRows, stableValue } from './threadRows';
@@ -305,6 +307,14 @@ export function ArenaSetupModal({
   const s = useMemo(() => createStyles(t), [t]);
   const [matchName, setMatchName] = useState('');
   const [task, setTask] = useState('');
+  const taskRef = useRef('');
+  taskRef.current = task;
+  const voice = useVoiceDictation({
+    getDraft: () => taskRef.current,
+    setDraft: (value) => { setTask(value); setConfirmed(false); },
+    onError: (msg) => setError(msg),
+  });
+  useEffect(() => { if (!visible) voice.stop(); }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
   const [placement, setPlacement] = useState<ArenaPlacement>('empty');
   const [projectId, setProjectId] = useState<string | null>(selectedProjectId);
   const [slots, setSlots] = useState<ArenaSlotDraft[]>([
@@ -472,7 +482,22 @@ export function ArenaSetupModal({
             contentContainerStyle={{ paddingHorizontal: hPad, paddingBottom: 36 }}
             keyboardShouldPersistTaps="handled"
           >
-            <Text style={s.section}>SHARED TASK</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={s.section}>SHARED TASK</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={voice.listening ? 'Stop dictating task' : 'Dictate shared task'}
+                accessibilityState={{ selected: voice.listening }}
+                disabled={launching || voice.starting || voice.finishing}
+                onPress={() => voice.toggle()}
+                style={({ pressed }) => [s.smallPill, voice.listening && { backgroundColor: t.errorTint, borderColor: t.error }, pressed && { opacity: 0.75 }]}
+              >
+                <Ionicons name={voice.listening ? 'stop-circle' : 'mic-outline'} size={14} color={voice.listening ? t.error : t.text} />
+                <Text style={[s.smallPillText, voice.listening && { color: t.error }]}>
+                  {voice.listening ? 'Stop' : voice.starting ? 'Starting…' : 'Dictate'}
+                </Text>
+              </Pressable>
+            </View>
             <View style={[s.card, { padding: 12 }]}>
               <TextInput accessibilityLabel="Match name" value={matchName} onChangeText={setMatchName}
                 placeholder="Match name (optional)" placeholderTextColor={t.textMuted} maxLength={48}
@@ -824,6 +849,7 @@ function ArenaOutputPanel({
   preview,
   compact = false,
   onImagePress,
+  localLink,
 }: {
   runId: string;
   competitor: ArenaCompetitorView;
@@ -832,6 +858,7 @@ function ArenaOutputPanel({
   preview: boolean;
   compact?: boolean;
   onImagePress: (img: { uri: string; label?: string }) => void;
+  localLink?: (href: string) => (() => void) | undefined;
 }) {
   const s = useMemo(() => createStyles(t), [t]);
   // null means auto-preview. An explicit empty path stays in the file browser.
@@ -897,7 +924,7 @@ function ArenaOutputPanel({
         <View style={[s.card, { padding: compact ? 10 : 16, gap: 6 }]}>
           <Text style={s.section}>LATEST RESPONSE</Text>
           {competitor.latestReply ? (
-            <ArenaReply text={competitor.latestReply} theme={t} onImagePress={(uri, label) => onImagePress({ uri, label })} />
+            <ArenaReply text={competitor.latestReply} theme={t} localLink={localLink} onImagePress={(uri, label) => onImagePress({ uri, label })} />
           ) : (
             <Text style={s.muted}>No files or final response yet. Switch to Chat to follow live progress.</Text>
           )}
@@ -1320,6 +1347,7 @@ function ArenaGridTile({
   onExpand,
   onOpenChanges,
   onImagePress,
+  localLink,
 }: {
   run: ArenaRunView;
   competitor: ArenaCompetitorView;
@@ -1337,6 +1365,7 @@ function ArenaGridTile({
   onExpand: () => void;
   onOpenChanges: (files: ChangedFileEntry[], focusPath?: string | null) => void;
   onImagePress: (img: { uri: string; label?: string }) => void;
+  localLink?: (href: string) => (() => void) | undefined;
 }) {
   const s = useMemo(() => createStyles(t), [t]);
   const toneColor: Record<StatusTone, string> = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
@@ -1468,6 +1497,7 @@ function ArenaGridTile({
           preview={preview}
           compact
           onImagePress={onImagePress}
+          localLink={localLink}
         />
       ) : (
         <View style={{ flex: 1, minHeight: 0 }}>
@@ -1500,6 +1530,7 @@ function ArenaGridTile({
                     text={item.text}
                     visuals={item.visuals}
                     theme={t}
+                    localLink={localLink}
                     onImagePress={(uri, lbl) => onImagePress({ uri, label: lbl })}
                   />
                 )}
@@ -1829,8 +1860,10 @@ export function ArenaMatchView({
   layoutMode,
   onLayoutModeChange,
   onClose,
+  onRenameRun,
   onDeleteRun,
   onDeleteCompetitor,
+  localLink,
 }: {
   run: ArenaRunView;
   theme: Theme;
@@ -1844,8 +1877,10 @@ export function ArenaMatchView({
   layoutMode?: 'single' | 'grid';
   onLayoutModeChange?: (mode: 'single' | 'grid') => void;
   onClose: () => void;
+  onRenameRun?: (run: ArenaRunView, name: string) => Promise<void>;
   onDeleteRun?: (run: ArenaRunView) => void;
   onDeleteCompetitor?: (run: ArenaRunView, comp: ArenaCompetitorView) => void;
+  localLink?: (href: string) => (() => void) | undefined;
 }) {
   const s = useMemo(() => createStyles(t), [t]);
   const { width: winWidth, height: winHeight } = useWindowDimensions();
@@ -1862,6 +1897,9 @@ export function ArenaMatchView({
   const [answerFocused, setAnswerFocused] = useState(false);
   const [readingHistory, setReadingHistory] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ uri: string; label?: string } | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [renameSaving, setRenameSaving] = useState(false);
   const threadList = useRef<FlatList<ChatMessage>>(null);
   const visualDraft = useRef<((text: string) => void) | null>(null);
 
@@ -2015,6 +2053,19 @@ export function ArenaMatchView({
               <Text style={s.changesPillText}>{singleThread.changedFiles.length}</Text>
             </Pressable>
           )}
+          {onRenameRun && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Rename Arena run"
+              onPress={() => {
+                setRenameDraft(run.matchName ?? run.task);
+                setRenaming(true);
+              }}
+              style={s.iconBtn}
+            >
+              <Ionicons name="pencil-outline" size={17} color={t.textSecondary} />
+            </Pressable>
+          )}
           {onDeleteRun && (
             <Pressable
               accessibilityRole="button"
@@ -2096,6 +2147,7 @@ export function ArenaMatchView({
                       onExpand={() => { setSelectedIdx(Math.max(0, compIdx)); setActiveLayout('single'); }}
                       onOpenChanges={(files, focusPath) => setChangesSheet({ open: true, files, focusPath })}
                       onImagePress={setPreviewImage}
+                      localLink={localLink}
                     />
                   );
                 })}
@@ -2129,6 +2181,7 @@ export function ArenaMatchView({
                       onExpand={() => { setSelectedIdx(Math.max(0, compIdx)); setActiveLayout('single'); }}
                       onOpenChanges={(files, focusPath) => setChangesSheet({ open: true, files, focusPath })}
                       onImagePress={setPreviewImage}
+                      localLink={localLink}
                     />
                   );
                 })}
@@ -2250,6 +2303,7 @@ export function ArenaMatchView({
               theme={t}
               preview={preview}
               onImagePress={setPreviewImage}
+              localLink={localLink}
             />
           ) : active ? (
             <View style={{ flex: 1, minHeight: 0 }}>
@@ -2297,6 +2351,7 @@ export function ArenaMatchView({
                         text={item.text}
                         visuals={item.visuals}
                         theme={t}
+                        localLink={localLink}
                         onImagePress={(uri, label) => setPreviewImage({ uri, label })}
                         onVisualCompose={(text) => visualDraft.current?.(text)}
                       />
@@ -2373,6 +2428,57 @@ export function ArenaMatchView({
         onClose={() => setChangesSheet({ open: false, files: [] })}
       />
       <ImageLightbox uri={previewImage?.uri} label={previewImage?.label} onClose={() => setPreviewImage(null)} />
+      {renaming && onRenameRun && (
+        <Sheet theme={t} onClose={() => { if (!renameSaving) setRenaming(false); }}>
+          <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 12 }}>
+            <Text style={s.threadTitle}>Rename Arena run</Text>
+            <TextInput
+              accessibilityLabel="Arena run name"
+              value={renameDraft}
+              onChangeText={setRenameDraft}
+              placeholder={run.task}
+              placeholderTextColor={t.textMuted}
+              maxLength={80}
+              autoFocus
+              editable={!renameSaving}
+              returnKeyType="done"
+              onSubmitEditing={() => {
+                if (renameSaving) return;
+                setRenameSaving(true);
+                void onRenameRun(run, renameDraft.trim()).finally(() => {
+                  setRenameSaving(false);
+                  setRenaming(false);
+                });
+              }}
+              style={[s.card, { color: t.text, fontSize: 15, paddingHorizontal: 12, paddingVertical: 10 }]}
+            />
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={renameSaving}
+                onPress={() => setRenaming(false)}
+                style={[s.smallPill, { paddingVertical: 8, paddingHorizontal: 14 }]}
+              >
+                <Text style={s.smallPillText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={renameSaving}
+                onPress={() => {
+                  setRenameSaving(true);
+                  void onRenameRun(run, renameDraft.trim()).finally(() => {
+                    setRenameSaving(false);
+                    setRenaming(false);
+                  });
+                }}
+                style={[s.btn, s.btnPrimary, { paddingVertical: 8, paddingHorizontal: 16 }]}
+              >
+                <Text style={[s.btnText, { color: t.onAccent, fontSize: 14 }]}>{renameSaving ? 'Saving…' : 'Save'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Sheet>
+      )}
     </KeyboardAvoidingView>
   );
 }

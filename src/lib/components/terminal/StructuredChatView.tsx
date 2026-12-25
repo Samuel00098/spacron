@@ -1241,7 +1241,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                 : <div key={row.id} className={row.kind === 'error' ? 'terminal-chat-error' : 'tcr-command-notice'}>{row.text}</div>
             ))}
             {state?.approvals.filter((approval) => !approval.questions?.length).map((approval) => (
-              <div key={String(approval.requestId)} className="tcr-command-notice structured-chat-approval" role="group" aria-label={approval.title}>
+              <div key={String(approval.requestId)} className="tcr-command-notice structured-chat-approval user-only" role="group" aria-label={approval.title}>
                 <span>
                   <strong>{approval.title}</strong>
                   {approval.detail && <code className="structured-chat-approval-detail">{approval.detail}</code>}

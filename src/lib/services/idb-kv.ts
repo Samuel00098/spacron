@@ -7,8 +7,15 @@
  * raise or lower it. Values are stored as strings, so callers keep their own
  * serialisation.
  */
+import { APP_PAGE } from '$lib/platform/page';
+
 const DB_NAME = 'spacron-store';
 const STORE = 'kv';
+const DASH_IDB_PREFIX = 'spacron_dash_';
+
+function canWriteKey(key: string): boolean {
+  return APP_PAGE !== 'dash' || key.startsWith(DASH_IDB_PREFIX);
+}
 
 export function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined' && indexedDB !== null;
@@ -39,6 +46,7 @@ export async function idbGet(key: string): Promise<string | null> {
 }
 
 export async function idbSet(key: string, value: string): Promise<void> {
+  if (!canWriteKey(key)) return;
   const db = await open();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
@@ -55,6 +63,7 @@ export function requestPersistentStorage(): void {
 }
 
 export async function idbDelete(key: string): Promise<void> {
+  if (!canWriteKey(key)) return;
   const db = await open();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');

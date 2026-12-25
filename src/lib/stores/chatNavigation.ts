@@ -1,7 +1,7 @@
 import { get, writable } from '$lib/stores/storeCompat';
 import { loadJson } from '$lib/utils/storage';
 import { pickDefaultStructuredAgent } from '$lib/services/structured-chat/agent-catalog';
-import { createStandaloneStructuredRecord, hasStandaloneConversation, listStandaloneStructuredRecords } from '$lib/services/structured-chat/session-store';
+import { createStandaloneStructuredRecord, hasStandaloneConversation, listStandaloneStructuredRecords, revealPillChat } from '$lib/services/structured-chat/session-store';
 import { readChatDraft } from '$lib/services/structured-chat/drafts';
 import type { StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { chatThreadState, createChatThread, getChatThread, isStandaloneChat, selectChatThread, STANDALONE_CHAT_SCOPE } from './chatThreads';
@@ -67,6 +67,7 @@ export function startStandaloneChat(): string {
 }
 
 export function showStandaloneStructuredChat(recordId: string): void {
+  revealPillChat(recordId);
   selectedStandaloneChatId.set(recordId);
   chatScope.set('standalone');
   standaloneChatOpen.set(true);

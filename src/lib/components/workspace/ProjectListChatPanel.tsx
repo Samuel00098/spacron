@@ -183,6 +183,8 @@ export default function ProjectListChatPanel() {
         cwd={record.cwd}
         isRunning={isLive}
         structuredAgent={record.provider}
+        onOpenTerminal={() => void openInTerminal()}
+        openTerminalDisabled={liveRecord?.lifecycle === 'working' || preparing}
         agentPicker
         hideContextLine
         lazyStart={!isLive}

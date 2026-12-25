@@ -7416,12 +7416,14 @@ export async function sendChatMessage(
           case 'desktop_ui_tree':
           case 'desktop_find':
           case 'desktop_screenshot':
+          case 'desktop_annotate':
           case 'desktop_focus_window':
           case 'desktop_click':
           case 'desktop_type':
           case 'desktop_key':
           case 'desktop_scroll':
-          case 'desktop_drag': {
+          case 'desktop_drag':
+          case 'desktop_actions': {
             checkActive();
             desktopUsed = true;
             try {

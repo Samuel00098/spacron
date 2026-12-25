@@ -30,13 +30,19 @@ async function build() {
     outfile: path.join(outdir, 'preload.cjs'),
   });
 
+  const pillPreloadCtx = await esbuild.context({
+    ...shared,
+    entryPoints: [path.join(root, 'electron', 'pillPreload.ts')],
+    outfile: path.join(outdir, 'pill-preload.cjs'),
+  });
+
   if (watch) {
-    await Promise.all([mainCtx.watch(), preloadCtx.watch()]);
+    await Promise.all([mainCtx.watch(), preloadCtx.watch(), pillPreloadCtx.watch()]);
     console.log('[electron] watching electron/*.ts -> dist-electron/');
   } else {
-    await Promise.all([mainCtx.rebuild(), preloadCtx.rebuild()]);
-    await Promise.all([mainCtx.dispose(), preloadCtx.dispose()]);
-    console.log('[electron] built dist-electron/main.cjs and dist-electron/preload.cjs');
+    await Promise.all([mainCtx.rebuild(), preloadCtx.rebuild(), pillPreloadCtx.rebuild()]);
+    await Promise.all([mainCtx.dispose(), preloadCtx.dispose(), pillPreloadCtx.dispose()]);
+    console.log('[electron] built dist-electron/main.cjs, preload.cjs and pill-preload.cjs');
   }
 }
 

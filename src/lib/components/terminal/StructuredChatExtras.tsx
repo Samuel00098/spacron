@@ -257,6 +257,7 @@ export function SubagentsPanel({ sessionId, agent }: {
   const liveCount = children.filter(
     (c) => c.status === 'running' || c.status === 'starting' || c.status === 'needs-input',
   ).length;
+  if (liveCount === 0) return null;
 
   const headingFor = (sub: StructuredSubagentSession) => getAgentDisplayName(sub.agent) ?? sub.agent;
 

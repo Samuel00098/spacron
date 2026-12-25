@@ -48,6 +48,7 @@
 
 .chat-diff-files > button:is(:hover, [aria-pressed="true"]) { background: var(--tc-surface-strong); }
 .chat-diff-files > button > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-diff-unclear { flex: none; font-size: 11px; color: var(--text-muted); }
 .chat-diff-counts { display: inline-flex; flex: none; gap: 5px; font-variant-numeric: tabular-nums; }
 .chat-diff-counts .add { color: var(--success, #72bd8b); }
 .chat-diff-counts .del { color: var(--error, #e28388); }

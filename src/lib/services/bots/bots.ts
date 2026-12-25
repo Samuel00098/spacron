@@ -759,6 +759,9 @@ async function sendHost(host: string): Promise<void> {
     chatVisuals: get(botChatVisuals),
     // What the user wrote about themselves (Settings > Bots), then the Bot Builder's lists.
     extraContext: [aboutYouContext(get(aboutYou)), b.canCreateBots ? builderContext(host) : '',
+      host === LOCAL_HOST && (settings.spacronTools || b.mcpKeys?.includes(SPACRON_OWN_KEY))
+        ? 'You are connected to the Spacron app through Spacron tools: you can list/open projects (list_projects, open_project), list/read/open/task project chat threads (list_project_threads, read_project_thread, open_project_thread, task_project_thread), list/read/open bots (list_bots, read_bot_chat, open_bot), and list/open/start duels in Agent Arena (list_arena_agents, list_arena_runs, open_arena, start_arena_duel). Include clickable links like [Thread Title](spacron-thread://<id>), [Project](spacron-project://<id>), [Bot](spacron-bot://<id>), or [Arena Match](spacron-arena://<id>) when referencing them.'
+        : '',
       'Only in an interactive chat, when a decision is needed, finish your reply with a direct question followed by 2 to 6 short bullet choices. Wait for the next chat turn before proceeding. For missing accounts, point to Connect accounts in chat. Never request credentials in chat.',
     ].filter(Boolean).join('\n\n'),
   }));

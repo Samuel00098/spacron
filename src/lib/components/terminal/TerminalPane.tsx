@@ -86,6 +86,8 @@ import { noteTerminalInput } from '$lib/services/terminal-chat-commands';
 import { useStructuredChatPane, structuredChatPreset } from '$lib/services/structured-chat/panes';
 import { startSessionStore } from '$lib/services/structured-chat/session-store';
 import { canContinueInChat, continueInChat, continueInTerminal } from '$lib/services/structured-chat/switch';
+import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
+import { CodexTerminalRemote } from './RemoteControlBadge';
 import {
   buildTerminalThemePalette,
   resolveTerminalBackground,
@@ -2141,6 +2143,9 @@ function TerminalPane({
                 <path d="m7.5 9.5 3 2.5-3 2.5M13 15h3.5" />
               </svg>
             </button>
+            {!structuredChat && sessionInfo?.agentPreset && structuredChatAgentFor(sessionInfo.agentPreset) === 'codex' && (
+              <CodexTerminalRemote sessionId={sessionId} onSwitch={() => { onActivate(); void continueInChat(sessionId); }} />
+            )}
             <button
               type="button"
               className={chatActive ? 'active' : ''}

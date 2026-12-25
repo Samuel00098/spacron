@@ -21,8 +21,9 @@ import './AutomationSettingsSection.css';
 
 function key(value: string) { return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''); }
 
-function Row({ title, detail, children }: { title: string; detail?: string; children: React.ReactNode }) {
-  return <div className="settings-control-row" data-settings-key={key(title)}>
+/** `userOnly`: computer use may not change it (docs/computer-use.md). */
+function Row({ title, detail, userOnly, children }: { title: string; detail?: string; userOnly?: boolean; children: React.ReactNode }) {
+  return <div className={`settings-control-row${userOnly ? ' user-only' : ''}`} {...(userOnly ? { role: 'group', 'aria-label': title } : {})} data-settings-key={key(title)}>
     <div className="settings-control-copy"><span>{title}</span>{detail && <small>{detail}</small>}</div>
     <div className="settings-control">{children}</div>
   </div>;
@@ -71,11 +72,11 @@ export default function BotSettingsSection({ onOpenBots }: { onOpenBots?: () => 
     </Section>
 
     <Section title="Permissions and tools">
-      <Row title="New bots start with" detail={ACCESS_OPTIONS.find((o) => o.value === settings.defaultAccess)?.detail}>
-        <Dropdown ariaLabel="Default bot access" value={settings.defaultAccess} onChange={(v) => updateBotSettings({ defaultAccess: v as BotAccess })}
+      <Row userOnly title="New bots start with" detail={ACCESS_OPTIONS.find((o) => o.value === settings.defaultAccess)?.detail}>
+        <Dropdown menuClassName="user-only" ariaLabel="Default bot access" value={settings.defaultAccess} onChange={(v) => updateBotSettings({ defaultAccess: v as BotAccess })}
           options={ACCESS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
       </Row>
-      <Row title="Spacron tools for bots on this PC" detail="Gives bots on this PC Spacron's own MCP server (spacron-mcp) next to your connectors. Bots on a box don't get it: it's served by this app, which isn't there while the laptop is closed.">
+      <Row userOnly title="Spacron tools for bots on this PC" detail="Gives bots on this PC Spacron's own MCP server (spacron-mcp) next to your connectors. Bots on a box don't get it: it's served by this app, which isn't there while the laptop is closed.">
         <Toggle label="Spacron tools for bots on this PC" checked={settings.spacronTools} onChange={(spacronTools) => updateBotSettings({ spacronTools })} />
       </Row>
       <Row title="Connectors" detail="Bots use the MCP servers from Settings > MCP & plugins. On a box, connectors you signed in to through Spacron are left out, because their sign-in lives in this app.">

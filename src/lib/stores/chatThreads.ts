@@ -1,5 +1,6 @@
 import { deleteAgentCheckpoint } from '$lib/services/orchestrator/agent-checkpoints';
 import { forkClaudeSession } from '$lib/services/claude-agent-sdk';
+import { APP_PAGE } from '$lib/platform/page';
 import { derived, get, writable } from '$lib/stores/storeCompat';
 import { chatAutoSettleEnabled, chatAutoSettleMs } from '$lib/stores/chatViewSettings';
 import { loadJson } from '$lib/utils/storage';
@@ -773,16 +774,18 @@ async function hydrateFromIdb(): Promise<void> {
   }
 }
 
-claimStoreInstance();
-chatThreadState.subscribe(schedulePersist);
-void hydrateFromIdb();
-if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('pagehide', flushChatThreadPersistence);
-}
-if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushChatThreadPersistence();
-  });
+if (APP_PAGE !== 'dash') {
+  claimStoreInstance();
+  chatThreadState.subscribe(schedulePersist);
+  void hydrateFromIdb();
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', flushChatThreadPersistence);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushChatThreadPersistence();
+    });
+  }
 }
 
 // ── Live turn to-do ticker (ephemeral, never persisted) ───────────────────────
@@ -816,7 +819,7 @@ export function clearChatTurnTicker(threadId?: string): void {
 // Back-fill AI summaries for threads that were created before, or without, the
 // AI title generator (their title is still the 'New thread'/'General' placeholder
 // or a first-line snippet from the old behavior).
-void repairThreadSummaries();
+if (APP_PAGE !== 'dash') void repairThreadSummaries();
 
 export function getProjectThreads(projectId: string) {
   return derived(chatThreadState, (state) => state.threadsByProject[projectId] ?? []);

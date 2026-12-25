@@ -3,6 +3,9 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 type EventCallback = (payload: unknown) => void;
 type ChannelCallback = (payload: unknown) => void;
 
+/** Replies find their page by this name (native/appPages.ts). */
+const PAGE = location.pathname.endsWith('/dash.html') ? 'dash' : 'main';
+
 const eventListeners = new Map<string, Set<EventCallback>>();
 const channelListeners = new Map<string, ChannelCallback>();
 
@@ -54,6 +57,8 @@ function computerName(): string {
   try { return decodeURIComponent(value); } catch { return ''; }
 }
 
+const separateDashEngine = !process.argv.includes('--spacron-dash-in-main');
+
 const bridge = {
   runtime: 'electron' as const,
   platform: process.platform,
@@ -90,7 +95,7 @@ const bridge = {
   },
 
   registerChannel(cb: ChannelCallback): { id: string; dispose: () => void } {
-    const id = `ch_${Date.now()}_${nextChannelSeq++}`;
+    const id = `ch_${PAGE}_${Date.now()}_${nextChannelSeq++}`;
     channelListeners.set(id, cb);
     return {
       id,
@@ -124,6 +129,7 @@ const bridge = {
     isVisible: () => ipcRenderer.invoke('spacron:window:isVisible') as Promise<boolean>,
     show: () => ipcRenderer.invoke('spacron:window:show'),
     hide: () => ipcRenderer.invoke('spacron:window:hide'),
+    hideToBackground: () => ipcRenderer.invoke('spacron:window:hideToBackground') as Promise<boolean>,
     close: () => ipcRenderer.invoke('spacron:window:close'),
     destroy: () => ipcRenderer.invoke('spacron:window:destroy'),
     setCloseInterceptor: (enabled: boolean) =>
@@ -186,6 +192,36 @@ const bridge = {
     setSnapshot: (accelerator: string | null) =>
       ipcRenderer.invoke('spacron:shortcuts:setSnapshot', accelerator) as Promise<{ ok: boolean; error?: string }>,
   },
+
+  pill: {
+    update: (state: Record<string, unknown> | null) =>
+      ipcRenderer.invoke('spacron:pill:update', state) as Promise<{ shortcut: string | null }>,
+    level: (level: number) => ipcRenderer.send('spacron:pill:level', level),
+    focus: () => ipcRenderer.send('spacron:pill:focus'),
+  },
+
+  ...(separateDashEngine ? {
+    dash: {
+      attachMain: () => ipcRenderer.invoke('spacron:dash:attachMain') as Promise<{ enabled: boolean; shortcut: string | null; busy: boolean }>,
+      toggle: () => ipcRenderer.invoke('spacron:dash:toggle') as Promise<void>,
+      setEnabled: (enabled: boolean, focus?: boolean) =>
+        ipcRenderer.invoke('spacron:dash:setEnabled', Boolean(enabled), Boolean(focus)) as Promise<void>,
+      setTheme: (theme: { bg: string; fg: string; accent?: string } | null) =>
+        ipcRenderer.send('spacron:dash:setTheme', theme),
+      syncSettings: (kind: string) =>
+        ipcRenderer.send('spacron:dash:syncSettings', kind),
+      ready: () => ipcRenderer.invoke('spacron:dash:ready') as Promise<{
+        enabled: boolean;
+        focus: boolean;
+        recover: boolean;
+        theme: { bg: string; fg: string; accent?: string } | null;
+      }>,
+      reportState: (state: { enabled: boolean; shortcut: string | null; busy: boolean }) =>
+        ipcRenderer.send('spacron:dash:reportState', state),
+      hostRequest: (request: { kind: 'openChat' | 'openSettings' | 'showError' | 'voiceHistory'; payload: Record<string, unknown> }) =>
+        ipcRenderer.invoke('spacron:dash:hostRequest', request) as Promise<void>,
+    },
+  } : {}),
 
   snapshot: {
     capture: (mode: 'area' | 'screen') =>

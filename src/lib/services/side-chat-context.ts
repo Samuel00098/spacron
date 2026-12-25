@@ -12,7 +12,7 @@ import { visibleAgentPrompt } from './orchestrator/agent-charter';
 
 const OPEN = '<spacron-side-chat-context>';
 const CLOSE = '</spacron-side-chat-context>';
-const BLOCK = new RegExp(`^${OPEN}[\\s\\S]*?${CLOSE}\\s*`);
+const BLOCK = new RegExp(`^(?:${OPEN}[\\s\\S]*?${CLOSE}\\s*)+`);
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 4_000;
 const MAX_TOTAL_CHARS = 24_000;
@@ -103,6 +103,43 @@ export function clearPaneContext(paneId: number): void {
 }
 
 /**
+ * Side chats are for questions. One opened with a question is locked while it
+ * answers: adapters refuse every action that is not a read. The next message
+ * the user types in it lifts the lock, so they can still ask for work there.
+ * Subagent chats shown in the sidebar are never registered here.
+ */
+interface SideMode { locked: boolean; asked: boolean; told: boolean }
+const sideModes = new Map<number, SideMode>();
+
+const QUESTION_RULES = wrapContextBlock('This is a side chat opened to ask one question. Only answer that question, using the conversation so far; you may read files or search if you need to. Do not carry out any task: change nothing, run no commands, start no agents, and do not continue any earlier work.');
+const SIDE_RULES = wrapContextBlock('This is a side chat, mainly for questions and information. Answer what the user asks. Do not continue earlier work or start any task by yourself; act only when a message from the user here clearly tells you to do something. If an earlier message limited you to answering one question, that limit has ended.');
+
+export function beginSideChat(paneId: number, question: boolean): void {
+  sideModes.set(paneId, { locked: question, asked: false, told: false });
+}
+
+export function endSideChat(paneId: number): void {
+  sideModes.delete(paneId);
+}
+
+/** This pane may only answer: adapters must refuse anything but reads. */
+export function sideQuestionLocked(paneId: number): boolean {
+  return sideModes.get(paneId)?.locked === true;
+}
+
+/** A message is going to this pane. True when it is the locked question itself. */
+export function noteSideMessage(paneId: number): boolean {
+  const mode = sideModes.get(paneId);
+  if (!mode?.locked) return false;
+  if (!mode.asked) {
+    mode.asked = true;
+    return true;
+  }
+  sideModes.set(paneId, { locked: false, asked: true, told: false });
+  return false;
+}
+
+/**
  * What an adapter should put on the wire. Call `sent` once the agent has
  * accepted it; until then the next prompt carries the block again. A slash
  * command is left alone, since a prefix would stop the CLI reading it.
@@ -110,10 +147,16 @@ export function clearPaneContext(paneId: number): void {
 export function paneWireText(paneId: number, text: string): { text: string; sent: () => void } {
   const waiting = pending.get(paneId);
   if (!text.startsWith('/') && get(chatFollowUpSuggestions) && !get(tokenSaver)) text += FOLLOW_UP_INSTRUCTION;
-  if (!waiting || text.startsWith('/')) return { text, sent: () => {} };
+  if (text.startsWith('/')) return { text, sent: () => {} };
+  const side = sideModes.get(paneId);
+  const rules = side && !side.told ? (side.locked ? QUESTION_RULES : SIDE_RULES) : null;
+  if (!waiting && !rules) return { text, sent: () => {} };
+  const block = [rules, waiting?.block].filter(Boolean).join('\n\n');
   return {
-    text: text.trim() ? withContext(waiting.block, text) : waiting.block,
+    text: text.trim() ? withContext(block, text) : block,
     sent: () => {
+      if (side && rules) side.told = true;
+      if (!waiting) return;
       if (pending.get(paneId) !== waiting) return;
       pending.delete(paneId);
       waiting.onSent();

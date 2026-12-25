@@ -3,6 +3,7 @@ use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, Mutex, Arc};
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 use serde::{Serialize, Deserialize};
 use crate::rpc::HostHandle;
 use futures_util::StreamExt;
@@ -61,24 +62,29 @@ pub(crate) fn get_models_dir() -> PathBuf {
 // mel preprocessor) rather than a single weight file. The first entry is the
 // "main" file used by the generic single-file plumbing; the rest are fetched
 // alongside it. (url, local filename, progress phase).
+//
+// The URLs name a fixed commit, never `main`: the author re-exports these files
+// in place, and a new export can't match the digests in `MODEL_SHA256`, so every
+// download would run to the end and then be thrown away. Move the commit and the
+// digests together, after checking the new files still transcribe.
 const PARAKEET_FILES: &[(&str, &str, &str)] = &[
     (
-        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main/encoder-model.int8.onnx",
+        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/96a516af41686ac16739edcdf3f3292d8cab5789/encoder-model.int8.onnx",
         "parakeet-encoder.int8.onnx",
         "main",
     ),
     (
-        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main/decoder_joint-model.int8.onnx",
+        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/96a516af41686ac16739edcdf3f3292d8cab5789/decoder_joint-model.int8.onnx",
         "parakeet-decoder.int8.onnx",
         "decoder",
     ),
     (
-        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main/vocab.txt",
+        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/96a516af41686ac16739edcdf3f3292d8cab5789/vocab.txt",
         "parakeet-vocab.txt",
         "tokenizer",
     ),
     (
-        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main/nemo128.onnx",
+        "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/96a516af41686ac16739edcdf3f3292d8cab5789/nemo128.onnx",
         "parakeet-preprocessor.onnx",
         "preprocessor",
     ),
@@ -475,6 +481,187 @@ pub async fn download_model(app_handle: HostHandle, model_id: String) -> Result<
     Ok(())
 }
 
+/// How long the server may go without sending anything before the connection is
+/// treated as dropped.
+const STALL_LIMIT: Duration = Duration::from_secs(30);
+/// Dropped connections in a row, with no new bytes, before giving up.
+const MAX_FAILED_ATTEMPTS: u32 = 6;
+
+/// Why one connection ended before the file was complete.
+enum FetchError {
+    /// Worth reconnecting: a drop, a stall, or a busy server.
+    Dropped(String),
+    /// Reconnecting cannot help.
+    Fatal(String),
+}
+
+/// A partly downloaded file, carried across reconnects.
+struct PartialFile {
+    file: fs::File,
+    hasher: sha2::Sha256,
+    downloaded: u64,
+    total: Option<u64>,
+    etag: Option<reqwest::header::HeaderValue>,
+}
+
+impl PartialFile {
+    fn create(path: &Path) -> Result<Self, String> {
+        Ok(Self {
+            file: fs::File::create(path)
+                .map_err(|e| format!("Failed to create temporary file: {}", e))?,
+            hasher: sha2::Digest::new(),
+            downloaded: 0,
+            total: None,
+            etag: None,
+        })
+    }
+
+    fn restart(&mut self) -> Result<(), String> {
+        self.file
+            .set_len(0)
+            .and_then(|_| std::io::Seek::rewind(&mut self.file))
+            .map_err(|e| format!("Failed to restart temporary file: {}", e))?;
+        self.hasher = sha2::Digest::new();
+        self.downloaded = 0;
+        self.total = None;
+        self.etag = None;
+        Ok(())
+    }
+}
+
+/// Makes one connection and appends what it delivers, continuing from
+/// `part.downloaded`.
+async fn fetch_once(
+    client: &reqwest::Client,
+    url: &str,
+    part: &mut PartialFile,
+    cancel_token: &AtomicBool,
+    on_progress: &mut (dyn FnMut(u64, Option<u64>) + Send),
+) -> Result<(), FetchError> {
+    use reqwest::{header, StatusCode};
+
+    // Unencoded, so byte offsets and the total mean the file's own bytes.
+    let mut request = client.get(url).header(header::ACCEPT_ENCODING, "identity");
+    if part.downloaded > 0 {
+        request = request.header(header::RANGE, format!("bytes={}-", part.downloaded));
+    }
+    let response = tokio::time::timeout(STALL_LIMIT, request.send())
+        .await
+        .map_err(|_| FetchError::Dropped("The download server did not answer".to_string()))?
+        .map_err(|e| FetchError::Dropped(format!("Failed to connect to download server: {}", e)))?;
+
+    let status = response.status();
+    if status == StatusCode::RANGE_NOT_SATISFIABLE {
+        part.restart().map_err(FetchError::Fatal)?;
+        return Err(FetchError::Dropped("The server could not resume the download".to_string()));
+    }
+    if !status.is_success() {
+        let message = format!("Server returned error code: {}", status);
+        let busy = status.is_server_error()
+            || status == StatusCode::TOO_MANY_REQUESTS
+            || status == StatusCode::REQUEST_TIMEOUT;
+        return Err(if busy { FetchError::Dropped(message) } else { FetchError::Fatal(message) });
+    }
+
+    let etag = response.headers().get(header::ETAG).cloned();
+    if part.downloaded > 0 {
+        let resumes_here = status == StatusCode::PARTIAL_CONTENT
+            && response
+                .headers()
+                .get(header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.starts_with(&format!("bytes {}-", part.downloaded)));
+        if !resumes_here || etag != part.etag {
+            part.restart().map_err(FetchError::Fatal)?;
+            // A plain 200 is the whole file again, so it can be used as it is.
+            if status == StatusCode::PARTIAL_CONTENT {
+                return Err(FetchError::Dropped("The file changed during the download".to_string()));
+            }
+        }
+    }
+    if part.downloaded == 0 {
+        part.total = response.content_length();
+        part.etag = etag;
+    }
+
+    let mut stream = response.bytes_stream();
+    let mut last_data = std::time::Instant::now();
+    loop {
+        if cancel_token.load(Ordering::Relaxed) {
+            return Err(FetchError::Fatal("Download cancelled".to_string()));
+        }
+        // Short waits, so Cancel also works while the connection is silent.
+        let chunk = match tokio::time::timeout(Duration::from_millis(500), stream.next()).await {
+            Err(_) if last_data.elapsed() >= STALL_LIMIT => {
+                return Err(FetchError::Dropped("The download stopped receiving data".to_string()));
+            }
+            Err(_) => continue,
+            Ok(None) => break,
+            Ok(Some(chunk)) => chunk
+                .map_err(|e| FetchError::Dropped(format!("Error while downloading stream: {}", e)))?,
+        };
+        last_data = std::time::Instant::now();
+        std::io::Write::write_all(&mut part.file, &chunk)
+            .map_err(|e| FetchError::Fatal(format!("Failed to write chunk to disk: {}", e)))?;
+        sha2::Digest::update(&mut part.hasher, &chunk);
+        part.downloaded += chunk.len() as u64;
+        on_progress(part.downloaded, part.total);
+    }
+
+    match part.total {
+        Some(total) if part.downloaded < total => {
+            Err(FetchError::Dropped("The connection closed early".to_string()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Downloads `url` to `temp_path`, reconnecting and resuming after a drop, and
+/// returns the file's SHA-256 as hex.
+async fn fetch_resuming(
+    url: &str,
+    temp_path: &Path,
+    cancel_token: &AtomicBool,
+    retry_delay: Duration,
+    on_progress: &mut (dyn FnMut(u64, Option<u64>) + Send),
+) -> Result<String, String> {
+    let client = reqwest::Client::new();
+    let mut part = PartialFile::create(temp_path)?;
+    let mut furthest = 0;
+    let mut failures = 0;
+
+    loop {
+        match fetch_once(&client, url, &mut part, cancel_token, on_progress).await {
+            Ok(()) => break,
+            Err(FetchError::Fatal(e)) => return Err(e),
+            Err(FetchError::Dropped(e)) => {
+                // Only new ground counts, so a server that cannot resume and
+                // keeps dropping still ends in an error.
+                if part.downloaded > furthest {
+                    furthest = part.downloaded;
+                    failures = 0;
+                }
+                failures += 1;
+                if failures >= MAX_FAILED_ATTEMPTS {
+                    return Err(format!("{e}. Check your internet connection and try again."));
+                }
+                eprintln!("[models] {e}; reconnecting at byte {}", part.downloaded);
+                let resume_at = std::time::Instant::now() + retry_delay * failures;
+                while std::time::Instant::now() < resume_at {
+                    if cancel_token.load(Ordering::Relaxed) {
+                        return Err("Download cancelled".to_string());
+                    }
+                    tokio::time::sleep(retry_delay.min(Duration::from_millis(250))).await;
+                }
+            }
+        }
+    }
+
+    std::io::Write::flush(&mut part.file).map_err(|e| format!("Failed to flush file: {}", e))?;
+    let digest = sha2::Digest::finalize(part.hasher);
+    Ok(digest.iter().map(|b| format!("{:02x}", b)).collect())
+}
+
 async fn download_file_inner(
     app_handle: &HostHandle,
     model_id: &str,
@@ -483,92 +670,36 @@ async fn download_file_inner(
     dest_path: &Path,
     phase: &str,
 ) -> Result<(), String> {
-    let client = reqwest::Client::new();
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to connect to download server: {}", e))?;
-
-    if !response.status().is_success() {
-        return Err(format!("Server returned error code: {}", response.status()));
-    }
-
-    let total_size = response.content_length();
-
-    // If this file has a pinned digest, hash it incrementally as it streams in
-    // (no second pass over multi-GB files) and verify before we move it into
-    // place. `None` means the file isn't integrity-pinned and is accepted as-is.
-    let expected_hash = dest_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .and_then(expected_sha256);
-    let mut hasher = expected_hash.map(|_| <sha2::Sha256 as sha2::Digest>::new());
-
     // Download to a temporary file, then rename to prevent partial/corrupt files
     let temp_path = dest_path.with_extension("downloading");
-    let mut file = fs::File::create(&temp_path)
-        .map_err(|e| format!("Failed to create temporary file: {}", e))?;
-
-    let mut stream = response.bytes_stream();
-    let mut downloaded: u64 = 0;
     let mut last_progress_emit = std::time::Instant::now();
-
-    while let Some(chunk_result) = stream.next().await {
-        // Check cancellation before processing each chunk
-        if cancel_token.load(Ordering::Relaxed) {
-            drop(file);
-            let _ = fs::remove_file(&temp_path);
-            return Err("Download cancelled".to_string());
-        }
-
-        let chunk = chunk_result.map_err(|e| format!("Error while downloading stream: {}", e))?;
-        std::io::Write::write_all(&mut file, &chunk)
-            .map_err(|e| format!("Failed to write chunk to disk: {}", e))?;
-        if let Some(h) = hasher.as_mut() {
-            sha2::Digest::update(h, &chunk);
-        }
-        downloaded += chunk.len() as u64;
-
+    let mut on_progress = |downloaded: u64, total: Option<u64>| {
         // Throttle progress updates to avoid flooding the IPC channel
-        if last_progress_emit.elapsed().as_millis() > 100 {
-            let progress = if let Some(total) = total_size {
-                (downloaded as f64 / total as f64) * 100.0
-            } else {
-                0.0
-            };
-
-            let _ = app_handle.emit("download-progress", DownloadProgressPayload {
-                model_id: model_id.to_string(),
-                progress,
-                bytes_downloaded: downloaded,
-                total_bytes: total_size,
-                phase: phase.to_string(),
-            });
-            last_progress_emit = std::time::Instant::now();
+        if last_progress_emit.elapsed().as_millis() <= 100 {
+            return;
         }
-    }
-
-    // Flush and rename
-    std::io::Write::flush(&mut file).map_err(|e| format!("Failed to flush file: {}", e))?;
-    drop(file);
+        let _ = app_handle.emit("download-progress", DownloadProgressPayload {
+            model_id: model_id.to_string(),
+            progress: total.map_or(0.0, |t| (downloaded as f64 / t as f64) * 100.0),
+            bytes_downloaded: downloaded,
+            total_bytes: total,
+            phase: phase.to_string(),
+        });
+        last_progress_emit = std::time::Instant::now();
+    };
+    let actual_hex =
+        fetch_resuming(url, &temp_path, cancel_token, Duration::from_secs(2), &mut on_progress).await?;
 
     // Integrity gate: reject a file whose SHA-256 doesn't match the pinned value
     // and discard it, so a tampered download never reaches its final path (and is
-    // never loaded by the ONNX / whisper runtimes).
-    if let (Some(expected_hex), Some(h)) = (expected_hash, hasher) {
-        let digest = sha2::Digest::finalize(h);
-        let actual_hex: String = digest.iter().map(|b| format!("{:02x}", b)).collect();
-        if !actual_hex.eq_ignore_ascii_case(expected_hex) {
-            let _ = fs::remove_file(&temp_path);
-            let name = dest_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("file");
-            return Err(format!(
-                "Integrity check failed for {name}: the downloaded file's SHA-256 did not match the expected value. The file was discarded. Please try again."
-            ));
-        }
+    // never loaded by the ONNX / whisper runtimes). A file with no pinned digest
+    // is accepted as-is.
+    let name = dest_path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    if expected_sha256(name).is_some_and(|expected| !actual_hex.eq_ignore_ascii_case(expected)) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!(
+            "{name} did not match the version Spacron expects, so it was discarded. If this happens again, update Spacron."
+        ));
     }
 
     if dest_path.exists() {
@@ -840,6 +971,104 @@ mod tests {
                 hash.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
                 "{name} digest is not lowercase hex"
             );
+        }
+    }
+
+    /// A moving branch can stop matching the pinned digests at any time.
+    #[test]
+    fn parakeet_urls_name_a_fixed_commit() {
+        for (url, _, _) in PARAKEET_FILES.iter() {
+            let rev = url.split("/resolve/").nth(1).and_then(|r| r.split('/').next()).unwrap();
+            assert!(rev.len() == 40 && rev.bytes().all(|b| b.is_ascii_hexdigit()), "{url}");
+        }
+    }
+
+    /// Serves `body`, sending at most `per_connection` bytes before hanging up.
+    /// Returns the URL and the `Range` start of each request.
+    async fn flaky_server(
+        body: Vec<u8>,
+        per_connection: usize,
+        ranges: bool,
+    ) -> (String, Arc<Mutex<Vec<usize>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/model", listener.local_addr().unwrap());
+        let starts = Arc::new(Mutex::new(Vec::new()));
+        let seen = starts.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(socket.read_u8().await.unwrap());
+                }
+                let request = String::from_utf8(request).unwrap().to_lowercase();
+                let start = request
+                    .split("range: bytes=")
+                    .nth(1)
+                    .and_then(|r| r.split('-').next())
+                    .map_or(0, |n| n.parse::<usize>().unwrap());
+                seen.lock().unwrap().push(start);
+                let (from, status) = if ranges && start > 0 {
+                    let range = format!("bytes {start}-{}/{}", body.len() - 1, body.len());
+                    (start, format!("206 Partial Content\r\nContent-Range: {range}"))
+                } else {
+                    (0, "200 OK".to_string())
+                };
+                let left = &body[from..];
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nETag: \"a\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    left.len()
+                );
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(&left[..left.len().min(per_connection)]).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+        (url, starts)
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        <sha2::Sha256 as sha2::Digest>::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[tokio::test]
+    async fn a_dropped_download_resumes_where_it_stopped() {
+        let body: Vec<u8> = (0..100_000u32).map(|n| (n % 251) as u8).collect();
+        // More drops than MAX_FAILED_ATTEMPTS: progress must keep it going.
+        let (url, starts) = flaky_server(body.clone(), 10_000, true).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.downloading");
+        let hash = fetch_resuming(&url, &path, &AtomicBool::new(false), Duration::from_millis(1), &mut |_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(hash, sha256_hex(&body));
+        assert_eq!(fs::read(&path).unwrap(), body);
+        let starts = starts.lock().unwrap();
+        assert!(starts.len() > MAX_FAILED_ATTEMPTS as usize);
+        assert!(starts.windows(2).all(|w| w[0] < w[1]), "{starts:?}");
+    }
+
+    #[tokio::test]
+    async fn a_server_that_cannot_resume_ends_in_an_error() {
+        let (url, starts) = flaky_server(vec![7; 50_000], 10_000, false).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.downloading");
+        let result =
+            fetch_resuming(&url, &path, &AtomicBool::new(false), Duration::from_millis(1), &mut |_, _| {}).await;
+        assert!(result.is_err());
+        assert!(starts.lock().unwrap().len() <= 2 * MAX_FAILED_ATTEMPTS as usize);
+    }
+
+    /// Fetches the real Parakeet files into `SPACRON_MODEL_TEST_DIR`.
+    #[tokio::test]
+    #[ignore = "downloads 670 MB"]
+    async fn the_real_parakeet_files_match_their_digests() {
+        let dir = PathBuf::from(std::env::var("SPACRON_MODEL_TEST_DIR").unwrap());
+        for (url, name, _) in PARAKEET_FILES.iter().rev() {
+            let hash = fetch_resuming(url, &dir.join(name), &AtomicBool::new(false), Duration::from_secs(2), &mut |_, _| {})
+                .await
+                .unwrap();
+            assert_eq!(Some(hash.as_str()), expected_sha256(name), "{name}");
         }
     }
 

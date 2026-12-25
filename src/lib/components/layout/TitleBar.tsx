@@ -10,6 +10,7 @@ import {
 } from '$lib/stores/layout';
 import { useLayoutStore } from '$lib/stores/zustand/layout';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
+import { keepRunningInBackground } from '$lib/services/background-run';
 import { findShortcutKeys } from '$lib/stores/settings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { isTauriRuntime, restoreWindowToRelativeSize } from '$lib/utils/tauri';
@@ -22,6 +23,7 @@ import UpdateCenter from '$lib/components/layout/UpdateCenter';
 import { useAppIcon } from '$lib/react/useAppIcon';
 import './TitleBar.css';
 import { useTitleBarSlots } from '$lib/components/layout/titleBarSlots';
+import ComputerAgent from '$lib/components/layout/ComputerAgent';
 import Automations from '$lib/components/automations/Automations';
 import { HolidaySnowToggle } from '$lib/components/shared/HolidaySnow';
 
@@ -62,7 +64,9 @@ export default function TitleBar() {
     const currProjectId = useWorkspaceStore.getState().activeProjectId;
     if (currProjectId) saveProjectState(currProjectId);
     if (!win) return;
-    if (useSettingsStore.getState().closeBehavior === 'minimize') {
+    const { closeBehavior } = useSettingsStore.getState();
+    if (closeBehavior === 'background' && await keepRunningInBackground()) return;
+    if (closeBehavior === 'minimize') {
       await win.minimize();
     } else {
       await win.destroy();
@@ -223,6 +227,9 @@ export default function TitleBar() {
 
         {/* Dictation mic and its drop-down, portaled in by AppShell. */}
         <div className="titlebar-voice-slot" ref={setVoice} />
+
+        {/* Give any agent a task to do in the user's apps, or talk to Gemini. */}
+        {win && <ComputerAgent />}
 
         {/* Passive remote indicator: hidden in Local mode; when connected to a
             remote box, clicking it opens Settings -> Environments & access. */}

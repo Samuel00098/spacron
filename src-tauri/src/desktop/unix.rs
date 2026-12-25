@@ -17,12 +17,15 @@
 //! verifies it really is in front before anything is sent, and the same keys
 //! are refused (switching away, closing, locking, the stop shortcut, pasting).
 //! What differs: there is no UI-element tree here, so actions take normalized
-//! coordinates read off a screenshot rather than element refs.
+//! coordinates read off a screenshot rather than element refs. Only the one
+//! control an action lands on is read (`read_control`: the Accessibility API on
+//! macOS, AT-SPI on Linux), to stop at payments and to keep out of password boxes.
 
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use super::payments::{self, PageField, Reading, TargetInfo};
 use super::{Act, Bounds, MouseButton, Point, WindowInfo};
 
 /// Processes never listed or targeted, lower-cased, without any `.exe`.
@@ -57,6 +60,12 @@ fn plain_name(name: &str) -> String {
 fn own_name() -> Option<String> {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     NAME.get_or_init(|| std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| plain_name(&n.to_string_lossy())))).clone()
+}
+
+/// Program names of the apps agents never see.
+pub fn blocked_names() -> Vec<String> {
+    let user = USER_DENYLIST.read().map(|l| l.clone()).unwrap_or_default();
+    NEVER_TARGETABLE.iter().map(|n| n.to_string()).chain(user).collect()
 }
 
 pub(crate) fn never_targetable(process: &str) -> bool {
@@ -304,11 +313,61 @@ fn describe_point(p: &Point) -> String {
     match p { Point::At(x, y) => format!("({x:.2}, {y:.2}) of the window"), Point::Centre => "the window's centre".into(), Point::Ref(r) => r.clone() }
 }
 
+// ── the control an action lands on ──────────────────────────────────────────
+
+/// One reading of a control, before it is judged.
+struct Control {
+    reading: Reading,
+    password: bool,
+}
+
+/// The control under `action`, or the one with the keyboard focus for keys and
+/// typing. A control that cannot be read comes back as `unreadable`, so that a
+/// payment is never passed over in silence.
+pub fn inspect_action_target(info: &WindowInfo, action: &Act) -> Option<TargetInfo> {
+    let fresh = window(&info.id).ok().filter(|f| f.pid == info.pid)?;
+    let at = match action {
+        Act::Click { at, .. } => Some(resolve_point(&fresh, at).ok()?),
+        Act::Key { keys } if payments::acts_on_focus(keys) => None,
+        Act::Type { .. } => None,
+        _ => return None,
+    };
+    // Only the window in front has a control with the focus.
+    if at.is_none() && !platform::in_front(&fresh) {
+        platform::bring_to_front(&fresh).ok()?;
+    }
+    let control = platform::read_control(&fresh, at).ok().flatten();
+    Some(payments::target_from(&fresh, control.map(|c| c.reading)))
+}
+
+/// Agents may not type into password boxes. A box that cannot be read is let
+/// through: many Linux apps cannot be read at all.
+fn refuse_password_box(info: &WindowInfo) -> Result<(), String> {
+    match platform::read_control(info, None) {
+        Ok(Some(c)) if c.password => Err("Keyboard focus is in a password field. Agents may not type into password fields.".into()),
+        _ => Ok(()),
+    }
+}
+
 // ── actions (shared shape, platform calls below) ────────────────────────────
+
+/// Letters typed between two checks that typing may go on.
+const TYPE_RUN: usize = 24;
+
+/// Desktop docks, panels and search launchers that sit always-on-top and often
+/// refuse `bring_to_front` (same as the Windows Taskbar).
+fn is_shell_panel(info: &WindowInfo) -> bool {
+    const PANELS: &[&str] = &[
+        "dock", "spotlight",
+        "gnome-shell", "plasmashell", "xfce4-panel", "mate-panel", "lxpanel",
+        "tint2", "plank", "cairo-dock", "polybar", "rofi", "ulauncher", "albert",
+    ];
+    PANELS.contains(&info.process.to_ascii_lowercase().as_str())
+}
 
 /// Every action re-describes the window, refuses if it changed hands, brings it
 /// to the front and checks it really is in front before sending anything.
-pub fn act(_caller: &str, info: &WindowInfo, action: &Act) -> Result<String, String> {
+pub fn act(_caller: &str, info: &WindowInfo, action: &Act, allowed: &dyn Fn() -> bool) -> Result<String, String> {
     let fresh = window(&info.id)?;
     if fresh.pid != info.pid {
         return Err("The window now belongs to a different process; nothing was sent.".into());
@@ -321,7 +380,9 @@ pub fn act(_caller: &str, info: &WindowInfo, action: &Act) -> Result<String, Str
         }
         Act::Click { at, button, double } => {
             let (x, y) = resolve_point(info, at)?;
-            platform::bring_to_front(info)?;
+            if !is_shell_panel(info) {
+                platform::bring_to_front(info)?;
+            }
             platform::check_hit(info, x, y)?;
             platform::click(x, y, *button, *double)?;
             mark_injected();
@@ -332,16 +393,35 @@ pub fn act(_caller: &str, info: &WindowInfo, action: &Act) -> Result<String, Str
                 return Err(NO_REFS.into());
             }
             platform::bring_to_front(info)?;
+            refuse_password_box(info)?;
             if *replace {
                 platform::select_all()?;
             }
-            platform::type_text(text)?;
-            mark_injected();
+            // Letter by letter, in short runs so it can be stopped in between.
+            let letters: Vec<char> = text.chars().collect();
+            let (_, pace_ms) = super::typing_pace(letters.len());
+            for (i, run) in letters.chunks(TYPE_RUN).enumerate() {
+                if i > 0 {
+                    let stopped = |why: &str| format!("Stopped after typing {} of {} characters: {why}", i * TYPE_RUN, letters.len());
+                    if !allowed() {
+                        return Err(stopped("permission to control this window was withdrawn."));
+                    }
+                    if !platform::in_front(info) {
+                        return Err(stopped("the window lost the foreground."));
+                    }
+                }
+                platform::type_text(&run.iter().collect::<String>(), pace_ms)?;
+                mark_injected();
+            }
             Ok(format!("Typed {} characters.", text.chars().count()))
         }
         Act::Key { keys } => {
             let combo = parse_combo(keys, cfg!(target_os = "macos"))?;
             platform::bring_to_front(info)?;
+            // One letter at a time is typing too.
+            if keys.chars().count() == 1 {
+                refuse_password_box(info)?;
+            }
             platform::key(&combo)?;
             mark_injected();
             Ok(format!("Pressed {keys}."))
@@ -413,6 +493,71 @@ fn capture_described(info: WindowInfo) -> Result<(WindowInfo, image::RgbaImage),
     Ok((info, img))
 }
 
+/// macOS accessibility roles as the Windows ones the checks are written in.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn ax_role(role: &str) -> &'static str {
+    match role {
+        "AXButton" => "Button",
+        "AXPopUpButton" | "AXMenuButton" => "SplitButton",
+        "AXLink" => "Hyperlink",
+        "AXTextField" | "AXTextArea" | "AXSearchField" => "Edit",
+        "AXComboBox" => "ComboBox",
+        "AXCheckBox" => "CheckBox",
+        "AXRadioButton" => "RadioButton",
+        "AXMenuItem" | "AXMenuBarItem" => "MenuItem",
+        "AXStaticText" | "AXHeading" => "Text",
+        "AXImage" => "Image",
+        "AXGroup" | "AXUnknown" => "Group",
+        "AXWebArea" => "Document",
+        "AXWindow" | "AXSheet" => "Window",
+        "AXRow" | "AXCell" => "ListItem",
+        _ => "Element",
+    }
+}
+
+/// The same for AT-SPI role names (Linux).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn atspi_role(role: &str) -> &'static str {
+    match role {
+        "push button" | "button" | "toggle button" => "Button",
+        "push button menu" | "split button" => "SplitButton",
+        "link" => "Hyperlink",
+        "entry" | "password text" | "text" | "spin button" => "Edit",
+        "combo box" => "ComboBox",
+        "check box" => "CheckBox",
+        "radio button" => "RadioButton",
+        "menu item" | "check menu item" | "radio menu item" => "MenuItem",
+        "page tab" => "TabItem",
+        "list item" | "table cell" | "table row" => "ListItem",
+        "tree item" => "TreeItem",
+        "label" | "static" | "heading" | "paragraph" => "Text",
+        "image" | "icon" => "Image",
+        "panel" | "section" | "form" | "filler" | "grouping" | "unknown" => "Group",
+        "document web" | "document frame" => "Document",
+        "frame" | "window" | "dialog" => "Window",
+        _ => "Element",
+    }
+}
+
+/// What `atspi_read.py` printed.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn parse_atspi(out: &str, browser: bool) -> Option<Control> {
+    let v: serde_json::Value = serde_json::from_str(out.trim()).ok()?;
+    let text = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let chain: Vec<_> = v["chain"].as_array()?.iter().map(|c| (atspi_role(&text(c, "role")).to_string(), text(c, "name"), text(c, "id"))).collect();
+    // A bare window or area of a browser is a page that was not described.
+    let known = !browser || v["web"].as_bool() == Some(true) || !matches!(chain.first()?.0.as_str(), "Window" | "Group" | "Element");
+    Some(Control {
+        reading: Reading {
+            chain,
+            known,
+            url: v["url"].as_str().map(str::to_string),
+            fields: v["fields"].as_array().into_iter().flatten().map(|f| PageField { name: text(f, "name"), id: text(f, "id") }).collect(),
+        },
+        password: v["password"].as_bool() == Some(true),
+    })
+}
+
 #[cfg(target_os = "macos")]
 mod platform {
     //! macOS: CoreGraphics and System Events, built in.
@@ -434,7 +579,7 @@ mod platform {
         let out = jxa("ObjC.import('CoreGraphics'); ObjC.import('AppKit'); \
 var list = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo(1 | 16, 0)) || []; \
 var front = $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier; var seenFront = false; \
-JSON.stringify(list.filter(function (w) { return w.kCGWindowLayer === 0 && w.kCGWindowBounds && w.kCGWindowBounds.Width > 40; }).map(function (w) { \
+JSON.stringify(list.filter(function (w) { return (w.kCGWindowLayer === 0 || w.kCGWindowOwnerName === 'Dock' || w.kCGWindowOwnerName === 'Spotlight') && w.kCGWindowBounds && w.kCGWindowBounds.Width > 40; }).map(function (w) { \
   var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID); \
   var path = app && app.executableURL ? app.executableURL.path.js : ''; \
   var focused = !seenFront && w.kCGWindowOwnerPID === front; if (focused) seenFront = true; \
@@ -458,12 +603,16 @@ JSON.stringify(list.filter(function (w) { return w.kCGWindowLayer === 0 && w.kCG
         jxa(&format!("ObjC.import('AppKit'); var a = $.NSRunningApplication.runningApplicationWithProcessIdentifier({}); if (a) a.activateWithOptions(2);", info.pid))?;
         let _ = osascript(&["-e", "on run argv", "-e", "tell application \"System Events\" to tell (first process whose unix id is (item 1 of argv as integer)) to perform action \"AXRaise\" of (first window whose name is (item 2 of argv))", "-e", "end run", "--", &info.pid.to_string(), &info.title]);
         for _ in 0..15 {
-            if all_windows()?.first().is_some_and(|w| w.id == info.id) {
+            if in_front(info) {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(100));
         }
         Err("Could not bring the window to the front, so nothing was sent.".into())
+    }
+
+    pub fn in_front(info: &WindowInfo) -> bool {
+        all_windows().is_ok_and(|all| all.first().is_some_and(|w| w.id == info.id))
     }
 
     /// The top-most app window under the point must be the target.
@@ -477,26 +626,50 @@ JSON.stringify(list.filter(function (w) { return w.kCGWindowLayer === 0 && w.kCG
     }
 
     fn mouse_script(events: &str) -> String {
-        format!("ObjC.import('CoreGraphics'); function ev(t, x, y, b, n) {{ var e = $.CGEventCreateMouseEvent(null, t, $.CGPointMake(x, y), b); if (n) $.CGEventSetIntegerValueField(e, 1, n); $.CGEventPost(0, e); }} {events}")
+        format!(
+            "ObjC.import('CoreGraphics'); \
+             function ev(t, x, y, b, n) {{ var e = $.CGEventCreateMouseEvent(null, t, $.CGPointMake(x, y), b); if (n) $.CGEventSetIntegerValueField(e, 1, n); $.CGEventPost(0, e); }} \
+             function glide(tx, ty, t) {{ \
+               var cur = $.CGEventGetLocation($.CGEventCreate(null)); \
+               var dx = tx - cur.x, dy = ty - cur.y, dist = Math.hypot(dx, dy); \
+               if (dist < 4) {{ ev(t, tx, ty, 0, 0); return; }} \
+               var steps = Math.max(5, Math.min(12, Math.round(dist / 90))); \
+               for (var i = 1; i <= steps; i++) {{ \
+                 var p = i / steps, ease = 1 - Math.pow(1 - p, 3); \
+                 ev(t, Math.round(cur.x + dx * ease), Math.round(cur.y + dy * ease), 0, 0); \
+                 if (i < steps) delay(0.012); \
+               }} \
+             }} {events}"
+        )
     }
 
     pub fn click(x: i32, y: i32, button: MouseButton, double: bool) -> Result<(), String> {
         let (down, up, b) = match button { MouseButton::Right => (3, 4, 1), MouseButton::Middle => (25, 26, 2), MouseButton::Left => (1, 2, 0) };
         let clicks = if double { 2 } else { 1 };
-        jxa(&mouse_script(&format!("ev(5, {x}, {y}, {b}, 0); for (var i = 1; i <= {clicks}; i++) {{ ev({down}, {x}, {y}, {b}, i); ev({up}, {x}, {y}, {b}, i); }}"))).map(|_| ())
+        jxa(&mouse_script(&format!("glide({x}, {y}, 5); for (var i = 1; i <= {clicks}; i++) {{ ev({down}, {x}, {y}, {b}, i); ev({up}, {x}, {y}, {b}, i); }}"))).map(|_| ())
     }
 
     pub fn drag(fx: i32, fy: i32, tx: i32, ty: i32) -> Result<(), String> {
-        jxa(&mouse_script(&format!("ev(5, {fx}, {fy}, 0, 0); ev(1, {fx}, {fy}, 0, 1); for (var i = 1; i <= 10; i++) ev(6, {fx} + ({tx} - {fx}) * i / 10, {fy} + ({ty} - {fy}) * i / 10, 0, 0); ev(2, {tx}, {ty}, 0, 1);"))).map(|_| ())
+        jxa(&mouse_script(&format!("glide({fx}, {fy}, 5); ev(1, {fx}, {fy}, 0, 1); glide({tx}, {ty}, 6); ev(2, {tx}, {ty}, 0, 1);"))).map(|_| ())
     }
 
     pub fn scroll(x: i32, y: i32, dx: i32, dy: i32) -> Result<(), String> {
-        jxa(&mouse_script(&format!("ev(5, {x}, {y}, 0, 0); $.CGEventPost(0, $.CGEventCreateScrollWheelEvent(null, 1, 2, {}, {}));", -dy * 3, -dx * 3))).map(|_| ())
+        jxa(&mouse_script(&format!("glide({x}, {y}, 5); $.CGEventPost(0, $.CGEventCreateScrollWheelEvent(null, 1, 2, {}, {}));", -dy * 3, -dx * 3))).map(|_| ())
     }
 
-    pub fn type_text(text: &str) -> Result<(), String> {
+    pub fn type_text(text: &str, pace_ms: u64) -> Result<(), String> {
         // The text goes in as an argument, never into the script.
-        osascript(&["-e", "on run argv", "-e", "tell application \"System Events\" to keystroke (item 1 of argv)", "-e", "end run", "--", text]).map(|_| ())
+        let pause = format!("delay {:.3}", pace_ms as f64 / 1000.0);
+        osascript(&[
+            "-e", "on run argv",
+            "-e", "repeat with letter in (characters of (item 1 of argv))",
+            "-e", "tell application \"System Events\" to keystroke (contents of letter)",
+            "-e", &pause,
+            "-e", "end repeat",
+            "-e", "end run",
+            "--", text,
+        ])
+        .map(|_| ())
     }
 
     pub fn select_all() -> Result<(), String> {
@@ -515,6 +688,168 @@ JSON.stringify(list.filter(function (w) { return w.kCGWindowLayer === 0 && w.kCG
         let _ = std::fs::remove_file(&file);
         Ok(png)
     }
+
+    // ── reading a control (Accessibility API) ───────────────────────────────
+
+    type CfRef = *const std::ffi::c_void;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXUIElementCreateApplication(pid: i32) -> CfRef;
+        fn AXUIElementCopyElementAtPosition(app: CfRef, x: f32, y: f32, out: *mut CfRef) -> i32;
+        fn AXUIElementCopyAttributeValue(el: CfRef, name: CfRef, out: *mut CfRef) -> i32;
+        fn AXUIElementSetAttributeValue(el: CfRef, name: CfRef, value: CfRef) -> i32;
+        fn AXUIElementSetMessagingTimeout(el: CfRef, seconds: f32) -> i32;
+        fn AXUIElementGetTypeID() -> usize;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFBooleanTrue: CfRef;
+        fn CFRetain(v: CfRef) -> CfRef;
+        fn CFRelease(v: CfRef);
+        fn CFEqual(a: CfRef, b: CfRef) -> u8;
+        fn CFGetTypeID(v: CfRef) -> usize;
+        fn CFStringGetTypeID() -> usize;
+        fn CFURLGetTypeID() -> usize;
+        fn CFArrayGetTypeID() -> usize;
+        fn CFURLGetString(url: CfRef) -> CfRef;
+        fn CFStringCreateWithBytes(alloc: CfRef, bytes: *const u8, len: isize, encoding: u32, external: u8) -> CfRef;
+        fn CFStringGetLength(s: CfRef) -> isize;
+        fn CFStringGetCString(s: CfRef, buffer: *mut std::ffi::c_char, size: isize, encoding: u32) -> u8;
+        fn CFArrayGetCount(a: CfRef) -> isize;
+        fn CFArrayGetValueAtIndex(a: CfRef, i: isize) -> CfRef;
+    }
+
+    const UTF8: u32 = 0x0800_0100;
+
+    /// An owned CoreFoundation object. Never null.
+    struct Cf(CfRef);
+
+    impl Drop for Cf {
+        fn drop(&mut self) {
+            unsafe { CFRelease(self.0) }
+        }
+    }
+
+    impl Cf {
+        fn owned(v: CfRef) -> Option<Cf> {
+            (!v.is_null()).then_some(Cf(v))
+        }
+        fn is(&self, kind: usize) -> bool {
+            unsafe { CFGetTypeID(self.0) == kind }
+        }
+        fn string(s: &str) -> Option<Cf> {
+            Cf::owned(unsafe { CFStringCreateWithBytes(std::ptr::null(), s.as_ptr(), s.len() as isize, UTF8, 0) })
+        }
+        fn attribute(&self, name: &str) -> Option<Cf> {
+            let key = Cf::string(name)?;
+            let mut out: CfRef = std::ptr::null();
+            let code = unsafe { AXUIElementCopyAttributeValue(self.0, key.0, &mut out) };
+            Cf::owned(out).filter(|_| code == 0)
+        }
+        fn element(&self, name: &str) -> Option<Cf> {
+            self.attribute(name).filter(|v| v.is(unsafe { AXUIElementGetTypeID() }))
+        }
+        fn text(&self, name: &str) -> String {
+            self.attribute(name).and_then(|v| v.to_text()).unwrap_or_default()
+        }
+        fn to_text(&self) -> Option<String> {
+            unsafe {
+                let s = if self.is(CFURLGetTypeID()) { CFURLGetString(self.0) } else { self.0 };
+                if s.is_null() || CFGetTypeID(s) != CFStringGetTypeID() {
+                    return None;
+                }
+                // At most four bytes a character, and the closing zero.
+                let mut buffer = vec![0u8; CFStringGetLength(s).max(0) as usize * 4 + 1];
+                if CFStringGetCString(s, buffer.as_mut_ptr().cast(), buffer.len() as isize, UTF8) == 0 {
+                    return None;
+                }
+                let end = buffer.iter().position(|b| *b == 0).unwrap_or(0);
+                Some(String::from_utf8_lossy(&buffer[..end]).chars().take(400).collect())
+            }
+        }
+        fn children(&self) -> Vec<Cf> {
+            let Some(list) = self.attribute("AXChildren").filter(|v| v.is(unsafe { CFArrayGetTypeID() })) else { return Vec::new() };
+            unsafe { (0..CFArrayGetCount(list.0).min(400)).filter_map(|i| Cf::owned(CFArrayGetValueAtIndex(list.0, i)).map(|v| { CFRetain(v.0); v })).collect() }
+        }
+        fn label(&self) -> String {
+            ["AXTitle", "AXDescription", "AXPlaceholderValue"].iter().map(|a| self.text(a)).filter(|t| !t.trim().is_empty())
+                .chain(self.element("AXTitleUIElement").map(|l| l.text("AXValue")))
+                .collect::<Vec<_>>().join(" ")
+        }
+    }
+
+    const SCAN_LIMIT: Duration = Duration::from_millis(600);
+
+    pub fn read_control(info: &WindowInfo, at: Option<(i32, i32)>) -> Result<Option<Control>, String> {
+        let app = Cf::owned(unsafe { AXUIElementCreateApplication(info.pid as i32) }).ok_or(PERMISSION)?;
+        unsafe { AXUIElementSetMessagingTimeout(app.0, 1.0) };
+        let first = read_once(&app, info, at);
+        if !payments::is_browser(info) || first.as_ref().is_some_and(|c| c.reading.known) {
+            return Ok(first);
+        }
+        // Chrome and its relatives describe a page only once asked to.
+        for name in ["AXEnhancedUserInterface", "AXManualAccessibility"] {
+            if let Some(key) = Cf::string(name) {
+                unsafe { AXUIElementSetAttributeValue(app.0, key.0, kCFBooleanTrue) };
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        Ok(read_once(&app, info, at))
+    }
+
+    fn read_once(app: &Cf, info: &WindowInfo, at: Option<(i32, i32)>) -> Option<Control> {
+        let hit = match at {
+            Some((x, y)) => {
+                let mut out: CfRef = std::ptr::null();
+                let code = unsafe { AXUIElementCopyElementAtPosition(app.0, x as f32, y as f32, &mut out) };
+                Cf::owned(out).filter(|_| code == 0)?
+            }
+            None => app.element("AXFocusedUIElement")?,
+        };
+        let password = hit.text("AXSubrole") == "AXSecureTextField";
+        let mut line = vec![hit];
+        while line.len() < 80 {
+            let Some(parent) = line.last().and_then(|el| el.element("AXParent")) else { break };
+            line.push(parent);
+        }
+        let roles: Vec<String> = line.iter().map(|el| el.text("AXRole")).collect();
+        let page = roles.iter().rposition(|r| r == "AXWebArea");
+        let chain: Vec<_> = line.iter().zip(&roles).take(6).map(|(el, r)| {
+            let own = el.label();
+            let name = if own.is_empty() && r == "AXStaticText" { el.text("AXValue") } else { own };
+            (ax_role(r).to_string(), name, el.text("AXDOMIdentifier"))
+        }).collect();
+        // A bare window or area of a browser is a page that was not described.
+        let known = !payments::is_browser(info) || page.is_some() || !matches!(roles[0].as_str(), "AXWindow" | "AXGroup" | "AXScrollArea" | "AXSplitGroup" | "AXUnknown" | "AXApplication" | "");
+        let mut reading = Reading { chain, known, ..Default::default() };
+        if let Some(page) = page.filter(|_| payments::is_browser(info)) {
+            reading.url = line[page].attribute("AXURL").and_then(|v| v.to_text());
+            reading.fields = scan(&line[..=page]);
+        }
+        Some(Control { reading, password })
+    }
+
+    /// The text boxes around a control, outward from it: card boxes are near
+    /// the button that uses them.
+    fn scan(line: &[Cf]) -> Vec<PageField> {
+        let started = Instant::now();
+        let mut fields = Vec::new();
+        for pair in line.windows(2) {
+            let mut queue: std::collections::VecDeque<Cf> = pair[1].children().into_iter().filter(|c| unsafe { CFEqual(c.0, pair[0].0) } == 0).collect();
+            while let Some(el) = queue.pop_front() {
+                if started.elapsed() > SCAN_LIMIT {
+                    return fields;
+                }
+                if ax_role(&el.text("AXRole")) == "Edit" {
+                    fields.push(PageField { name: el.label(), id: el.text("AXDOMIdentifier") });
+                }
+                queue.extend(el.children());
+            }
+        }
+        fields
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -532,6 +867,19 @@ mod platform {
         let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|s| s.trim().to_string()).unwrap_or_default();
         let path = std::fs::read_link(format!("/proc/{pid}/exe")).map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
         (name, path)
+    }
+
+    /// Read through AT-SPI, the desktop's accessibility service.
+    pub fn read_control(info: &WindowInfo, at: Option<(i32, i32)>) -> Result<Option<Control>, String> {
+        let kind = if payments::is_browser(info) { "browser" } else { "app" };
+        let pid = info.pid.to_string();
+        let mut args = vec!["-I", "-c", include_str!("atspi_read.py"), &pid, &info.title, kind];
+        let spot = at.map(|(x, y)| (x.to_string(), y.to_string()));
+        if let Some((x, y)) = &spot {
+            args.extend([x.as_str(), y.as_str()]);
+        }
+        let out = run("python3", &args, "Reading controls needs python3 and AT-SPI, e.g. sudo apt-get install -y python3-gi gir1.2-atspi-2.0")?;
+        Ok(parse_atspi(&String::from_utf8_lossy(&out), payments::is_browser(info)))
     }
 
     pub fn all_windows() -> Result<Vec<WindowInfo>, String> {
@@ -556,7 +904,7 @@ mod platform {
     /// Whether `id` is in front: the window manager's active window, or (with
     /// no window manager reporting one) the window that has keyboard focus,
     /// counting the target's own child windows.
-    fn in_front(info: &WindowInfo) -> bool {
+    pub fn in_front(info: &WindowInfo) -> bool {
         if xdotool(&["getactivewindow"]).is_ok_and(|a| a == info.id) {
             return true;
         }
@@ -626,11 +974,32 @@ mod platform {
         }
     }
 
-    /// Move the pointer. Never `--sync`: it waits for the pointer to move, and
-    /// forever when it is already there. A short pause lets the move land.
+    /// Smoothly glide the real X11 pointer from its current location to `(x, y)`
+    /// along an eased path. Never `--sync`: it waits forever when already there.
     fn move_pointer(x: i32, y: i32) -> Result<(), String> {
+        let cur = xdotool(&["getmouselocation", "--shell"]).ok().and_then(|loc| {
+            let cx = loc.lines().find_map(|l| l.strip_prefix("X="))?.parse::<i32>().ok()?;
+            let cy = loc.lines().find_map(|l| l.strip_prefix("Y="))?.parse::<i32>().ok()?;
+            Some((cx, cy))
+        });
+        if let Some((cx, cy)) = cur {
+            let dx = (x - cx) as f64;
+            let dy = (y - cy) as f64;
+            let dist = dx.hypot(dy);
+            if dist >= 8.0 {
+                let steps = ((dist / 100.0).round() as usize).clamp(4, 10);
+                for i in 1..steps {
+                    let t = i as f64 / steps as f64;
+                    let ease = 1.0 - (1.0 - t).powi(3);
+                    let px = (cx as f64 + dx * ease).round() as i32;
+                    let py = (cy as f64 + dy * ease).round() as i32;
+                    let _ = xdotool(&["mousemove", &px.to_string(), &py.to_string()]);
+                    std::thread::sleep(Duration::from_millis(12));
+                }
+            }
+        }
         xdotool(&["mousemove", &x.to_string(), &y.to_string()])?;
-        std::thread::sleep(Duration::from_millis(40));
+        std::thread::sleep(Duration::from_millis(20));
         Ok(())
     }
 
@@ -664,8 +1033,8 @@ mod platform {
         Ok(())
     }
 
-    pub fn type_text(text: &str) -> Result<(), String> {
-        xdotool(&["type", "--delay", "8", "--", text]).map(|_| ())
+    pub fn type_text(text: &str, pace_ms: u64) -> Result<(), String> {
+        xdotool(&["type", "--delay", &pace_ms.to_string(), "--", text]).map(|_| ())
     }
 
     pub fn select_all() -> Result<(), String> {
@@ -762,6 +1131,20 @@ mod tests {
         assert!(window(&win.id).is_err());
         set_user_denylist(vec![]);
         drop(term);
+    }
+
+    #[test]
+    fn linux_readings_are_parsed() {
+        let shop = r#"{"chain":[{"role":"static","name":"Pay","id":""},{"role":"push button","name":"Pay","id":"go"}],"web":true,"password":false,"url":"https://a.example/x","fields":[{"name":"Card number","id":""}]}"#;
+        let c = parse_atspi(shop, true).unwrap();
+        assert!(c.reading.known && !c.password && c.reading.fields[0].name == "Card number");
+        assert_eq!(c.reading.chain[1], ("Button".to_string(), "Pay".to_string(), "go".to_string()));
+        // A browser that shows only its window has not described the page.
+        let bare = r#"{"chain":[{"role":"frame","name":"Shop","id":""}],"web":false,"password":false,"url":null,"fields":[]}"#;
+        assert!(!parse_atspi(bare, true).unwrap().reading.known && parse_atspi(bare, false).unwrap().reading.known);
+        assert!(parse_atspi(r#"{"chain":[{"role":"password text"}],"password":true}"#, false).unwrap().password);
+        assert!(parse_atspi("{}", true).is_none() && parse_atspi("", true).is_none());
+        assert_eq!((ax_role("AXButton"), ax_role("AXLink"), ax_role("AXTextField")), ("Button", "Hyperlink", "Edit"));
     }
 
     #[test]

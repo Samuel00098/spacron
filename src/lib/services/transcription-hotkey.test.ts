@@ -33,7 +33,7 @@ const h = vi.hoisted(() => {
     makeWritable,
     activeSessionId: makeWritable<number | null>(7),
     devActiveSessionId: makeWritable<number | null>(null),
-    sessions: makeWritable<{ id: number; lastActivatedAt?: number }[]>([]),
+    sessions: makeWritable<{ id: number; lastActivatedAt?: number; agentPreset?: string }[]>([]),
     devSessions: makeWritable<{ id: number; lastActivatedAt?: number }[]>([]),
     sendAgentPromptDirect: vi.fn<(text?: unknown, sessionId?: number) => Promise<boolean>>(),
     requestTerminalInput: vi.fn(),
@@ -56,6 +56,7 @@ const h = vi.hoisted(() => {
 type CapturedCallbacks = {
   onInterim?: (text: string) => void;
   onStart?: () => void;
+  onSpeechStart?: () => void;
   onResult: (transcript: string) => void;
   onError?: (message: string) => void;
   onEnd?: () => void;
@@ -516,8 +517,8 @@ describe('transcription-hotkey', () => {
     expect(h.sendAgentPromptDirect).not.toHaveBeenCalled();
   });
 
-  /** Terminals get mechanical cleanup only — never the AI polish pass. */
-  it('never runs AI polish for terminal delivery even when enabled', async () => {
+  /** Shells get mechanical cleanup only — never the AI polish pass. */
+  it('never runs AI polish for shell delivery even when enabled', async () => {
     h.voiceRefinementEnabled.set(true);
 
     toggleTerminalTranscription();
@@ -528,5 +529,53 @@ describe('transcription-hotkey', () => {
 
     expect(h.refineVoicePrompt).not.toHaveBeenCalled();
     expect(h.sendAgentPromptDirect).toHaveBeenCalledWith(7, 'git commit dash m now');
+  });
+
+  it('polishes a prompt for an agent terminal, on one line', async () => {
+    h.voiceRefinementEnabled.set(true);
+    h.sessions.set([{ id: 7, agentPreset: 'claude' }]);
+    h.refineVoicePrompt.mockResolvedValueOnce({ text: 'First:\n1. Fix the cache.', aiRefined: true });
+
+    toggleTerminalTranscription();
+    await flush();
+    capturedCallbacks!.onResult('first fix the cash');
+    await finish();
+
+    expect(h.sendAgentPromptDirect).toHaveBeenCalledWith(7, 'First: 1. Fix the cache.');
+    h.sessions.set([]);
+  });
+
+  describe('polishing ahead during a pause', () => {
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 200));
+
+    beforeEach(async () => {
+      h.voiceRefinementEnabled.set(true);
+      h.sessions.set([{ id: 7, agentPreset: 'claude' }]);
+      toggleTerminalTranscription();
+      await flush();
+      capturedCallbacks!.onResult('fix the redis cache');
+    });
+
+    it('reuses the result when nothing more is said', async () => {
+      await pause();
+      expect(h.refineVoicePrompt).toHaveBeenCalledTimes(1);
+      await finish();
+      expect(h.refineVoicePrompt).toHaveBeenCalledTimes(1);
+      expect(h.sendAgentPromptDirect).toHaveBeenCalledTimes(1);
+    });
+
+    it('polishes the full text again when more was said', async () => {
+      await pause();
+      capturedCallbacks!.onResult('and the queue');
+      await finish();
+      expect(h.refineVoicePrompt).toHaveBeenLastCalledWith('fix the redis cache and the queue', expect.anything());
+    });
+
+    it('does not start while the speaker is already talking again', async () => {
+      capturedCallbacks!.onSpeechStart?.();
+      await pause();
+      expect(h.refineVoicePrompt).not.toHaveBeenCalled();
+      await finish();
+    });
   });
 });

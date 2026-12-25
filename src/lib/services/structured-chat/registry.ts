@@ -1,5 +1,6 @@
 import { prepareSessionBrief } from '$lib/stores/terminal';
 import { buildAgentCharter, buildProjectBriefMessage } from '$lib/services/orchestrator/agent-charter';
+import { noteSideMessage } from '$lib/services/side-chat-context';
 import { preferredStructuredModel, rememberStructuredModel } from './model-preference';
 import type { StructuredAccess, StructuredChatState } from './codex-session';
 import { codexProvider } from './codex-session';
@@ -79,6 +80,8 @@ function configureProvider(provider: StructuredChatProvider): void {
     }
   };
   provider.send = async (sessionId, text, images) => {
+    // The brief tells an agent to start working, which a question must not do.
+    if (noteSideMessage(sessionId)) return send(sessionId, text, images);
     const pending = pendingBriefs.get(sessionId);
     if (!pending || text === '/compact') return send(sessionId, text, images);
     if (pending.delivery) {

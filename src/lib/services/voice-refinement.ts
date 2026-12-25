@@ -6,6 +6,7 @@ import {
   voiceInputUsesModelTranscription,
   voiceAiProvider,
   voiceAiModelByProvider,
+  fastVoiceAiModels,
   getProviderDef,
   isLocalProvider,
   getProviderBaseUrl,
@@ -48,12 +49,19 @@ export function buildVoiceProviderOrder(
   );
 }
 
+/** Models to try per provider. More than this only delays the next provider. */
+const MAX_MODELS_PER_PROVIDER = 3;
+
 function getCandidateModels(provider: AiProviderId, rememberedModels: Record<string, string>) {
   const def = getProviderDef(provider);
-  const primary = rememberedModels[provider]?.trim() || def.defaultModel;
-  const curated = def.models.map((m) => m.id).filter((id) => id !== primary);
-  return [primary, ...curated];
+  return [...new Set([
+    rememberedModels[provider]?.trim(),
+    ...fastVoiceAiModels(provider),
+    def.defaultModel,
+    ...def.models.map((m) => m.id),
+  ])].filter((id): id is string => Boolean(id)).slice(0, MAX_MODELS_PER_PROVIDER);
 }
+
 function normalizeModelOutput(text: string, preserveNewLines: boolean) {
   const trimmed = text.trim();
   if (!trimmed) return '';
@@ -97,6 +105,23 @@ const REFINE_ATTEMPT_TIMEOUT_MS = 5_000;
  * "Transcribing…" over text that was ready the entire time.
  */
 const REFINE_TOTAL_BUDGET_MS = 9_000;
+
+/**
+ * How long a cloud model may stay silent before the next candidate is started
+ * alongside it. The first usable answer wins. Grows with the text, because a
+ * long rewrite is slow without being stuck.
+ */
+const REFINE_HEDGE_MS = 1_200;
+const REFINE_HEDGE_MS_PER_WORD = 5;
+const MAX_PARALLEL_ATTEMPTS = 2;
+
+/**
+ * Candidates that recently failed go to the back of the line, so a model the
+ * key cannot use does not cost a round trip on every dictation. They are never
+ * dropped: after an offline spell every candidate has failed.
+ */
+const FAILURE_MEMORY_MS = 10 * 60_000;
+const recentFailures = new Map<string, number>();
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -149,6 +174,8 @@ export function refinementKeptTheContent(original: string, refined: string): boo
   const before = wordCount(original);
   const after = wordCount(refined);
   if (after === 0) return false;
+  // Far longer than what was said means the model answered it instead.
+  if (after > before * 2 + 8) return false;
   if (before < 12) return true;
   return after >= before * 0.5;
 }
@@ -186,40 +213,94 @@ export async function refineVoicePrompt(
   const activeInputProvider = get(voiceInputProvider);
   const rememberedVoiceModels = get(voiceAiModelByProvider);
 
-  const deadline = Date.now() + REFINE_TOTAL_BUDGET_MS;
-
+  const candidates: Candidate[] = [];
   for (const provider of buildVoiceProviderOrder(preferredProvider, activeInputProvider)) {
     const local = isLocalProvider(provider);
-    const hasApiKey = isProviderApiKeyConfiguredLocal(provider);
     const baseUrl = local ? getProviderBaseUrl(provider) : '';
-
-    if (local ? !baseUrl : !hasApiKey) {
-      continue;
-    }
-
+    if (local ? !baseUrl : !isProviderApiKeyConfiguredLocal(provider)) continue;
     for (const model of getCandidateModels(provider, rememberedVoiceModels)) {
-      if (Date.now() >= deadline) return { text: locallyCleaned, aiRefined: false };
-      try {
-        const remaining = Math.max(0, deadline - Date.now());
-        const remoteText = await withTimeout(
-          requestRefinement(provider, model, baseUrl, locallyCleaned),
-          Math.min(REFINE_ATTEMPT_TIMEOUT_MS, remaining),
-        );
-        const normalized = normalizeModelOutput(remoteText, preserveNewLines);
-        if (!normalized) continue;
-        // A rewrite that dropped a third of the words is not a rewrite. Try
-        // the next candidate rather than handing the user a quietly truncated
-        // version of what they said.
-        if (!refinementKeptTheContent(locallyCleaned, normalized)) {
-          console.warn('Discarded a transcript refinement that lost most of the content.');
-          continue;
-        }
-        return { text: normalized, aiRefined: true };
-      } catch {
-        // Fall through to the next model/provider pair.
-      }
+      candidates.push({
+        provider,
+        model,
+        baseUrl,
+        // Someone who chose a local model must not have a cloud one raced
+        // against it merely because their machine is slow.
+        hedge: !(local && provider === preferredProvider),
+      });
     }
   }
+  const now = Date.now();
+  // A chosen local model keeps its place, or its text would start going out.
+  const failed = (c: Candidate) => c.hedge && (recentFailures.get(candidateKey(c)) ?? 0) > now;
+  const ordered = [...candidates.filter((c) => !failed(c)), ...candidates.filter(failed)];
 
-  return { text: locallyCleaned, aiRefined: false };
+  const refined = await firstUsableRefinement(ordered, locallyCleaned, preserveNewLines);
+  return refined
+    ? { text: refined, aiRefined: true }
+    : { text: locallyCleaned, aiRefined: false };
+}
+
+type Candidate = { provider: AiProviderId; model: string; baseUrl: string; hedge: boolean };
+
+function candidateKey({ provider, model }: Candidate) {
+  return `${provider}\n${model}`;
+}
+
+/** Try candidates in order, overlapping a slow one with the next. */
+function firstUsableRefinement(
+  candidates: Candidate[],
+  text: string,
+  preserveNewLines: boolean,
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + REFINE_TOTAL_BUDGET_MS;
+    const hedgeMs = REFINE_HEDGE_MS + wordCount(text) * REFINE_HEDGE_MS_PER_WORD;
+    let next = 0;
+    let running = 0;
+    let settled = false;
+    let hedgeTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (result: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hedgeTimer);
+      resolve(result);
+    };
+
+    const startNext = () => {
+      if (settled || running >= MAX_PARALLEL_ATTEMPTS) return;
+      const remaining = deadline - Date.now();
+      if (next >= candidates.length || remaining <= 0) {
+        if (running === 0) finish(null);
+        return;
+      }
+      const candidate = candidates[next];
+      next += 1;
+      running += 1;
+      clearTimeout(hedgeTimer);
+      if (candidate.hedge) hedgeTimer = setTimeout(startNext, hedgeMs);
+
+      void withTimeout(
+        requestRefinement(candidate.provider, candidate.model, candidate.baseUrl, text),
+        Math.min(REFINE_ATTEMPT_TIMEOUT_MS, remaining),
+      ).then(
+        (remoteText) => {
+          recentFailures.delete(candidateKey(candidate));
+          const normalized = normalizeModelOutput(remoteText, preserveNewLines);
+          // Try the next candidate rather than handing over a rewrite that
+          // quietly lost, or invented, part of what was said.
+          if (normalized && refinementKeptTheContent(text, normalized)) finish(normalized);
+          else if (normalized) console.warn('Discarded a transcript refinement that changed the content.');
+        },
+        () => {
+          recentFailures.set(candidateKey(candidate), Date.now() + FAILURE_MEMORY_MS);
+        },
+      ).finally(() => {
+        running -= 1;
+        startNext();
+      });
+    };
+
+    startNext();
+  });
 }

@@ -36,7 +36,7 @@ it('collapses the preview and opens recorded patches in the diff reviewer', () =
   render(<Fixture />);
 
   expect(screen.queryByRole('button', { name: /four.txt/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Show 1 more file' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
   // Clicking a file row opens its inline diff dropdown instead of the diff sidebar.
   fireEvent.click(screen.getByRole('button', { name: /four.txt/ }));
   expect(screen.getByText('Added to four.txt')).toBeTruthy();
@@ -54,8 +54,34 @@ it('collapses the preview and opens recorded patches in the diff reviewer', () =
   expect(within(sidebar).getByText('Added to two.txt')).toBeTruthy();
   fireEvent.click(within(sidebar).getByRole('button', { name: 'Close sidebar' }));
   expect(screen.getByRole('complementary', { name: 'Chat context' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: /Changed 4 files/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Edited 4 files/ }));
   expect(screen.queryByRole('button', { name: /one.txt/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'View changes' }));
   expect(within(screen.getByRole('complementary', { name: 'Right sidebar' })).getByText('Added to one.txt')).toBeTruthy();
+});
+
+it('labels files changed by a command, and keeps unclear ones out of the edited count', () => {
+  const file = (path: string, extra = {}) => ({ path, added: 2, removed: 0, created: false, deleted: false, ...extra });
+  const { rerender } = render(<TurnChanges files={[file('one.txt'), file('two.txt', { byCommand: true })]} unclear={[file('lock.json')]}
+    changesFor={() => []} onOpen={vi.fn()} />);
+  expect(screen.getByRole('button', { name: /Edited 2 files/ })).toBeTruthy();
+  expect(screen.getAllByText('by command')).toHaveLength(1);
+  const unclear = screen.getByRole('group', { name: 'Not sure who changed these' });
+  expect(within(unclear).getByText(/1 more file changed, not sure who/)).toBeTruthy();
+  expect(within(unclear).getByRole('button', { name: /lock.json/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'View changes' }));
+  let review: unknown;
+  chatDiffReview.subscribe((value) => { review = value; })();
+  expect((review as { files: { path: string; unclear?: boolean }[] }).files.filter((entry) => entry.unclear).map((entry) => entry.path)).toEqual(['lock.json']);
+
+  rerender(<TurnChanges past files={[file('one.txt', { byCommand: true }), file('node_modules/', { byCommand: true, count: 900 })]} changesFor={() => []} onOpen={vi.fn()} />);
+  expect(screen.getByRole('button', { name: /Edited 1 file and 1 folder/ })).toBeTruthy();
+  expect(screen.getByText(/worked out from the commands/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /node_modules.*900 files/ }));
+  expect(screen.getByText(/only the number of changed files/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
+
+  rerender(<TurnChanges files={[]} unclear={[file('lock.json')]} changesFor={() => []} onOpen={vi.fn()} />);
+  expect(screen.getByRole('button', { name: /1 file changed, not sure who/ })).toBeTruthy();
+  expect(screen.queryByText(/Edited/)).toBeNull();
 });

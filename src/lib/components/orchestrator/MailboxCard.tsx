@@ -110,11 +110,11 @@ export default function MailboxCardView({
       ) : (
         <div className="orc-mb-actions">
           {hasWorktree && onMergeApprove ? (
-            <button className="orc-mb-btn primary" onClick={onMergeApprove} title="Merge the worktree branch into main, then tell the agent to proceed">
+            <button className="orc-mb-btn primary user-only" onClick={onMergeApprove} title="Merge the worktree branch into main, then tell the agent to proceed">
               Merge & Approve
             </button>
           ) : (
-            <button className="orc-mb-btn primary" onClick={onApprove} title="Tell the agent to proceed">Approve</button>
+            <button className="orc-mb-btn primary user-only" onClick={onApprove} title="Tell the agent to proceed">Approve</button>
           )}
           <button className="orc-mb-btn" onClick={onStartReply} title="Send the agent a follow-up">Reply</button>
           <button className="orc-mb-btn ghost" onClick={onDismiss} title="Clear this card">Dismiss</button>

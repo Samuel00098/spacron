@@ -212,7 +212,7 @@ export default function BotsSidebar() {
     : null;
 
   return (
-    <section className="bots-sidebar" aria-label="Bots">
+    <section className={`bots-sidebar${collapsed ? '' : ' is-open'}`} aria-label="Bots">
       <div className="bots-sidebar-heading">
         <button
           type="button"

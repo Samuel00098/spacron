@@ -22,6 +22,9 @@ import { normalizeTechnicalTranscript } from '$lib/services/technical-transcript
 export type VoiceInputCallbacks = {
   onStart?: () => void;
   onSpeechStart?: () => void;
+  /** The mic re-armed for a new turn while the user was still mid-speech, so
+   *  `onSpeechStart` will not fire for it. */
+  onSpeechContinue?: () => void;
   onResult: (transcript: string) => void;
   /**
    * Live non-final words from streaming engines (e.g. Web Speech interim
@@ -77,6 +80,12 @@ export type VoiceInputSessionOptions = {
    */
   gapCapture?: 'pre-roll' | 'continuous';
   shouldPreview?: () => boolean;
+  /**
+   * Override how long of a silence (ms) ends a turn before transcribing.
+   * Used by the computer agent pill so natural thinking pauses never cut a
+   * spoken instruction off early.
+   */
+  silenceMs?: number;
   /**
    * Optional supplier of the already-transcribed text in the current dictation
    * session so each streamed chunk can condition on recent context for smooth
@@ -338,6 +347,22 @@ const SPOKEN_PUNCTUATION_REPLACEMENTS: Array<[RegExp, string]> = [
 // swept up too so "wait um , okay" doesn't leave a dangling comma behind (the
 // whitespace rules below clean up whatever spacing remains).
 const FILLER_WORD_RE = /\b(?:umm?|uhh?|uhm|erm|ahh?)\b[.,;:!?]?\s*/gi;
+
+/**
+ * Verbal padding, prose only, and only where the engine's own commas mark it as
+ * padding. "I mean" in mid-sentence stays: there it can announce a correction,
+ * which the AI rewrite needs to see.
+ */
+function stripVerbalPadding(text: string): string {
+  return text
+    .replace(/(^|[.!?]\s+|\n)(?:(?:you know|i mean),\s*)+/gi, '$1')
+    .replace(/,\s*you know,/gi, ',')
+    .replace(/,\s*you know(?=\s*(?:\.|$))/gi, '')
+    .replace(/\b(is|was|are|were|it's|just|really|and|but|so),\s*like,\s*/gi, '$1 ')
+    // Stammers. Words that legitimately double ("had had", "that that") are left.
+    .replace(/\b(the|an|i|we|to|and|of|for|with|my)(?:,?\s+\1\b)+/gi, '$1');
+}
+
 const TRANSCRIPT_CUE_RE = /[ \t]*(?:<\|speaker:\s*\d+\|>|\[(?:speaker\s+\d+|background music|music|background noise|applause|laughter|silence|blank_audio|no speech)\])[ \t]*/gi;
 
 function stripTranscriptCues(text: string): string {
@@ -391,6 +416,7 @@ export function refineVoiceTranscript(input: string, options: VoiceRefineOptions
 
   if (removeFillers) {
     text = text.replace(FILLER_WORD_RE, '');
+    if (spokenEdits) text = stripVerbalPadding(text);
   }
 
   if (spokenEdits && allowNewLines) text = applySpokenList(text);
@@ -588,6 +614,7 @@ function bytesToBase64(bytes: Uint8Array): string {
  * error to the user.
  */
 let daemonRequiresAudioBytes = false;
+let onnxRuntimeInstalled = false;
 
 async function invokeSttAudio(
   command: 'ai_transcribe_audio' | 'local_stt_transcribe',
@@ -944,13 +971,16 @@ export function createVoiceInputSession(
     if (provider === 'local') {
       const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
       // Parakeet runs on ONNX Runtime, which no build ships: fetch it once.
-      if (!preview && model.startsWith('parakeet')) {
+      if (!preview && !onnxRuntimeInstalled && model.startsWith('parakeet')) {
         const runtime = await invoke<{ installed: boolean; supported: boolean } | null>('onnx_runtime_status');
-        if (runtime && !runtime.installed && runtime.supported) {
+        if (runtime?.installed) {
+          onnxRuntimeInstalled = true;
+        } else if (runtime && !runtime.installed && runtime.supported) {
           callbacks.onProcessingStart?.('Downloading ONNX Runtime…');
           const { showToast } = await import('$lib/stores/notification');
           showToast('Downloading ONNX Runtime (about 160 MB, once). Your words will be typed when it finishes.', 'info', 10000);
           await invoke('onnx_runtime_download');
+          onnxRuntimeInstalled = true;
         }
       }
       if (!preview) callbacks.onProcessingStart?.('Transcribing locally…');
@@ -1197,6 +1227,7 @@ export function createVoiceInputSession(
           }
           listening = true;
           callbacks.onStart?.();
+          if (speechDetected) callbacks.onSpeechContinue?.();
           return;
         }
 
@@ -1377,8 +1408,8 @@ export function createVoiceInputSession(
               // Past the soft cap, stop extending — take the first real pause.
               const spokenMs = speechStartedAt ? Date.now() - speechStartedAt : 0;
               const overSoftCap = Date.now() - startTime >= VAD_MAX_UTTERANCE_MS;
-              const silenceMs = liveComposerPreview ? DICTATION_PAUSE_SILENCE_MS : VAD_SILENCE_MS;
-              const shortSilenceMs = liveComposerPreview ? DICTATION_PAUSE_SHORT_MS : VAD_SILENCE_SHORT_MS;
+              const silenceMs = options.silenceMs ?? (liveComposerPreview ? DICTATION_PAUSE_SILENCE_MS : VAD_SILENCE_MS);
+              const shortSilenceMs = options.silenceMs ?? (liveComposerPreview ? DICTATION_PAUSE_SHORT_MS : VAD_SILENCE_SHORT_MS);
               const wait = overSoftCap
                 ? silenceMs
                 : spokenMs < VAD_SHORT_UTTERANCE_MS

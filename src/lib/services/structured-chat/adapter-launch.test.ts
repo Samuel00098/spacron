@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cmdQuote, windowsShimCommandLine } from '$lib/services/acp-transport';
-import { chatItemsForClaude, claudeArgs, modelFrom } from './claude-session';
-import { advertisedModes, approvalOptions, autoApproves, permissionConfig, permissionModeFor, permissionOutcome } from './acp-session';
+import { chatItemsForClaude, claudeArgs, modelFrom, questionAllowsTool } from './claude-session';
+import { advertisedModes, approvalOptions, autoApproves, permissionConfig, permissionModeFor, permissionOutcome, questionAllowsKind } from './acp-session';
 import { piModelsFrom, piProvider } from './pi-session';
 
 describe('agent launch lines', () => {
@@ -20,6 +20,15 @@ describe('agent launch lines', () => {
     expect(claudeArgs({})).not.toContain('--permission-mode');
     expect(claudeArgs({ access: 'full-access' })).toEqual(expect.arrayContaining(['--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions']));
     expect(claudeArgs({ mcpConfigPath: '/tmp/spacron-mcp.json' })).toEqual(expect.arrayContaining(['--mcp-config', '/tmp/spacron-mcp.json']));
+  });
+});
+
+describe('side chat answering a question', () => {
+  it('may read and search, and nothing else', () => {
+    expect(['Read', 'Grep', 'WebSearch'].every(questionAllowsTool)).toBe(true);
+    expect(['Bash', 'Edit', 'Task', 'mcp__spacron-mcp__read_agent_output', 'TodoWrite'].some(questionAllowsTool)).toBe(false);
+    expect(['read', 'search', 'fetch'].every(questionAllowsKind)).toBe(true);
+    expect(['edit', 'execute', 'delete', 'other', null].some(questionAllowsKind)).toBe(false);
   });
 });
 
@@ -50,6 +59,8 @@ describe('Claude stream-json mapping', () => {
   it('maps tool results onto their call and failed results to a notice', () => {
     const [result] = chatItemsForClaude({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'a.txt', is_error: false }] } });
     expect(result).toMatchObject({ id: 'toolu_1', kind: 'tool', toolOutput: 'a.txt', toolStatus: 'done' });
+    const bashEditDiff = { files: [{ filePath: 'a.txt', hunks: [] }] };
+    expect(chatItemsForClaude({ type: 'user', tool_use_result: { bashEditDiff }, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: '' }] } })[0].toolData).toEqual({ bashEditDiff });
     expect(chatItemsForClaude({ type: 'user', message: { content: 'plain echo' } })).toEqual([]);
     expect(chatItemsForClaude({ type: 'result', subtype: 'success', is_error: false, result: 'pong' })).toEqual([]);
     expect(chatItemsForClaude({ type: 'result', subtype: 'error_during_execution', is_error: true, uuid: 'r', result: '' })[0]).toMatchObject({ kind: 'notice' });

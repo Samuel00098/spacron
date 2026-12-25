@@ -65,6 +65,8 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
   const agentName = getStructuredPaneAgentName(paneId);
   const isSystemAway = typeof shouldUseSystemNotification === 'function' ? shouldUseSystemNotification() : false;
   const record = recordForPane(paneId);
+  // The pill shows its own progress, questions and result.
+  if (record?.fromPill) return;
   // A project list chat or No Project chat has no grid pane: it is in view
   // only while its own layer is on top and uncovered by Bots / Agent Arena.
   const listChat = Boolean(record?.listChat && !record.side);

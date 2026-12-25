@@ -5,6 +5,7 @@
  * conversation is still in /history.
  */
 import { writable } from '$lib/stores/storeCompat';
+import { endSideChat } from '$lib/services/side-chat-context';
 
 export interface SideChat {
   /** A borrowed pane stays alive when its tab closes. */
@@ -56,6 +57,7 @@ export function sideChatOwner<R extends { listChat?: boolean; standalone?: boole
 }
 
 export function removeSideChat(paneId: number): void {
+  endSideChat(paneId);
   sideChats.update((state) => state.list.some((chat) => chat.paneId === paneId)
     ? { list: state.list.filter((chat) => chat.paneId !== paneId), show: state.show?.paneId === paneId ? null : state.show }
     : state);

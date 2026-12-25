@@ -108,9 +108,10 @@ function Card({ title, subtitle, children }: { title?: string; subtitle?: string
   );
 }
 
-function Row({ title, detail, children }: { title: string; detail?: React.ReactNode; children?: React.ReactNode }) {
+/** `userOnly`: computer use may not change it (docs/computer-use.md). */
+function Row({ title, detail, userOnly, children }: { title: string; detail?: React.ReactNode; userOnly?: boolean; children?: React.ReactNode }) {
   return (
-    <div className="settings-control-row" data-settings-key={searchKey(title)}>
+    <div className={`settings-control-row${userOnly ? ' user-only' : ''}`} {...(userOnly ? { role: 'group', 'aria-label': title } : {})} data-settings-key={searchKey(title)}>
       <div className="settings-control-copy">
         <span>{title}</span>
         {detail && <small>{detail}</small>}
@@ -926,7 +927,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
       </Card>
 
       <Card title="No-project chat">
-        <Row title="No-project chat access" detail="Default for new no-project chats. You can change access for an individual chat in its composer. Available modes depend on the agent.">
+        <Row userOnly title="No-project chat access" detail="Default for new no-project chats. You can change access for an individual chat in its composer. Available modes depend on the agent.">
           <Dropdown
             options={[
               { value: 'ask', label: 'Ask for approval' },
@@ -936,6 +937,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
             value={standaloneAccess}
             onChange={(value) => standaloneChatDefaultAccess.set(value === 'auto' || value === 'full-access' ? value : 'ask')}
             ariaLabel="No-project chat access"
+            menuClassName="user-only"
           />
         </Row>
         <Row title="Delete old no-project chats" detail="Permanently remove inactive conversations while keeping pinned chats, open chats, and files the agent created.">
@@ -954,6 +956,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
 
       <Card title="Behavior">
         <Row
+          userOnly
           title="Default access for new chats"
           detail="Applied when a chat starts. Inherit uses the per-agent permissions below."
         >
@@ -965,6 +968,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
               { value: 'auto', label: 'Auto' },
               { value: 'full-access', label: 'Full access' },
             ]}
+            menuClassName="user-only"
             value={defaultAccess}
             onChange={(value) => chatDefaultAccessMode.set(value as ChatAccessMode)}
             ariaLabel="Default access for new chats"

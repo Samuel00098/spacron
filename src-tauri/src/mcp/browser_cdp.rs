@@ -65,7 +65,7 @@ pub(super) fn tools() -> Vec<Value> {
     vec![
         json!({
             "name": "browser_navigate",
-            "description": "Navigate Spacron's in-app Chromium browser to a URL and return an accessibility snapshot.",
+            "description": "Navigate Spacron's in-app Chromium browser to a URL and return an accessibility snapshot. Use it to open a site. To search a site that is open (YouTube, Google, a shop), type in the search box on its page with browser_type and submit instead of opening a results URL.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -140,13 +140,14 @@ pub(super) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "browser_type",
-            "description": "Type text into an editable element by snapshot ref or CSS selector.",
+            "description": "Type text into an editable element by snapshot ref or CSS selector. For a search box, set submit to press Enter; what a search box already holds is replaced.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "target": { "type": "string" },
                     "text": { "type": "string" },
-                    "submit": { "type": "boolean" },
+                    "clear": { "type": "boolean", "description": "Empty the field first." },
+                    "submit": { "type": "boolean", "description": "Press Enter afterwards." },
                     "slowly": { "type": "boolean" }
                 },
                 "required": ["target", "text"]

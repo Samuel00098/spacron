@@ -97,7 +97,7 @@ describe('terminal chat rich helpers', () => {
   it('finds the latest to-do list from any CLI', () => {
     const items = [
       tool('TodoWrite', { todos: [{ content: 'Old', status: 'pending' }] }),
-      tool('update_plan', { plan: [{ step: 'Read', status: 'completed' }, { step: 'Write', status: 'in_progress' }] }),
+      tool('update_plan', { plan: [{ step: 'Read', status: 'completed' }, { step: 'Write', status: 'inProgress' }] }),
     ];
     expect(latestTodos(items)).toEqual([
       { text: 'Read', status: 'completed' },
@@ -284,5 +284,35 @@ describe('pictures in the activity line', () => {
     expect(paths(call('Bash', 'ffmpeg -i "C:/v/in.mp4" -vf scale=2 small.mp4'))).toEqual(['C:/v/in.mp4']);
     expect(paths(call('Glob', 'C:/a/one.png'))).toEqual([]);
     expect(paths(call('Read', 'gone.png', { toolStatus: 'error' }))).toEqual([]);
+  });
+});
+
+describe('edits that do not come from an edit tool', () => {
+  const tool = (more: Partial<TerminalChatItem>): TerminalChatItem => ({ id: 't', kind: 'tool', text: '', toolStatus: 'done', ...more });
+
+  it('counts the files a Claude shell command changed, and still reads as a command', () => {
+    const item = tool({ toolName: 'Bash', toolInput: 'python fix.py', toolData: { command: 'python fix.py', bashEditDiff: {
+      files: [
+        { filePath: 'a.ts', hunks: [{ lines: [' x', '-b\r', '+c\r', '+d'] }] },
+        { filePath: 'new.md', created: true, hunks: [{ lines: ['+one'] }], changedLines: { added: 90, removed: 0 } },
+        { filePath: 'old.ts', deleted: true, hunks: [{ lines: ['-gone'] }] },
+      ],
+      moreFiles: 1,
+      changedFiles: ['a.ts', 'new.md', 'old.ts', 'past-the-limit.ts'],
+    } } });
+    expect(rollupChanges([item])).toEqual([
+      { path: 'a.ts', added: 2, removed: 1, created: false, deleted: false },
+      { path: 'new.md', added: 90, removed: 0, created: true, deleted: false },
+      { path: 'old.ts', added: 0, removed: 1, created: false, deleted: true },
+      { path: 'past-the-limit.ts', added: 0, removed: 0, created: false, deleted: false },
+    ]);
+    expect(lineFor(item, false)).toMatchObject({ verb: 'Ran', target: 'python fix.py' });
+  });
+
+  it('reads a Codex patch kept only as text, and Pi edits', () => {
+    const patch = '*** Begin Patch\n*** Update File: a.ts\n@@\n-x\n+y\n+z\n*** End Patch';
+    expect(rollupChanges([tool({ toolName: 'apply_patch', toolInput: patch })])).toMatchObject([{ path: 'a.ts', added: 2, removed: 1 }]);
+    const edits = JSON.stringify({ path: 'b.ts', edits: [{ oldText: 'x', newText: 'y' }] });
+    expect(rollupChanges([tool({ toolName: 'edit', toolInput: edits })])).toMatchObject([{ path: 'b.ts', added: 1, removed: 1 }]);
   });
 });

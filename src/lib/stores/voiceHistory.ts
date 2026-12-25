@@ -1,4 +1,5 @@
 import { get, writable } from '$lib/stores/storeCompat';
+import { APP_PAGE } from '$lib/platform/page';
 import { loadJson } from '$lib/utils/storage';
 
 /**
@@ -150,34 +151,36 @@ export const conversationHistory = writable<ConversationEntry[]>(
   loadJson<ConversationEntry[]>(CONVERSATION_KEY, [])
 );
 
-transcriptionHistory.subscribe((entries) => {
-  if (typeof window === 'undefined') return;
-  try { localStorage.setItem(TRANSCRIPTION_KEY, JSON.stringify(entries)); } catch { /* quota */ }
-});
+if (APP_PAGE !== 'dash') {
+  transcriptionHistory.subscribe((entries) => {
+    if (typeof window === 'undefined') return;
+    try { localStorage.setItem(TRANSCRIPTION_KEY, JSON.stringify(entries)); } catch { /* quota */ }
+  });
 
-conversationHistory.subscribe((entries) => {
-  if (typeof window === 'undefined') return;
-  try { localStorage.setItem(CONVERSATION_KEY, JSON.stringify(entries)); } catch { /* quota */ }
-});
+  conversationHistory.subscribe((entries) => {
+    if (typeof window === 'undefined') return;
+    try { localStorage.setItem(CONVERSATION_KEY, JSON.stringify(entries)); } catch { /* quota */ }
+  });
 
-/**
- * Persist the retention choice and re-apply it. Subscribed HERE, below the two
- * logs, and not next to the store itself: a store's subscriber fires once
- * synchronously on subscribe, so from up there this would have reached
- * `transcriptionHistory` before its `const` was initialised (a TDZ crash on
- * import, in the browser only — under Node the persistence guard hid it).
- *
- * That first synchronous call is also what folds away whatever aged out while
- * the app was closed, so there is no separate load-time prune.
- */
-voiceHistoryRetention.subscribe((value) => {
-  if (typeof window !== 'undefined') {
-    try { localStorage.setItem(RETENTION_KEY, value); } catch { /* quota */ }
-  }
-  // Shortening the window (or switching to "Don't save") must take effect on
-  // what is already stored, not just on what is recorded next.
-  pruneVoiceHistory();
-});
+  /**
+   * Persist the retention choice and re-apply it. Subscribed HERE, below the two
+   * logs, and not next to the store itself: a store's subscriber fires once
+   * synchronously on subscribe, so from up there this would have reached
+   * `transcriptionHistory` before its `const` was initialised (a TDZ crash on
+   * import, in the browser only — under Node the persistence guard hid it).
+   *
+   * That first synchronous call is also what folds away whatever aged out while
+   * the app was closed, so there is no separate load-time prune.
+   */
+  voiceHistoryRetention.subscribe((value) => {
+    if (typeof window !== 'undefined') {
+      try { localStorage.setItem(RETENTION_KEY, value); } catch { /* quota */ }
+    }
+    // Shortening the window (or switching to "Don't save") must take effect on
+    // what is already stored, not just on what is recorded next.
+    pruneVoiceHistory();
+  });
+}
 
 // ── Pruning ──────────────────────────────────────────────────────────────────
 

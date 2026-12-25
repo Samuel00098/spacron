@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' file:" />
+    <title>Spacron agent</title>
+    <!-- The computer agent's pill (electron/native/agentPill.ts). Text from
+         agents is only ever set as textContent. -->
+    <style>
+      /* The app's theme replaces bg, fg and accent; every other colour comes from them. */
+      :root {
+        --bg: #18181b; --fg: #f5f5f7; --accent: #f59e0b;
+        --field: color-mix(in srgb, var(--fg) 5%, var(--bg));
+        --key: color-mix(in srgb, var(--fg) 9%, var(--bg));
+        --key-hover: color-mix(in srgb, var(--fg) 16%, var(--bg));
+        --line: color-mix(in srgb, var(--fg) 16%, var(--bg));
+        --bar: color-mix(in srgb, var(--fg) 24%, var(--bg));
+        --bar-hover: color-mix(in srgb, var(--fg) 36%, var(--bg));
+        --muted: color-mix(in srgb, var(--fg) 64%, var(--bg));
+        --body: color-mix(in srgb, var(--fg) 86%, var(--bg));
+        --strong-hover: color-mix(in srgb, var(--fg) 88%, var(--bg));
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; }
+      body { font: 500 13px/1.4 system-ui, 'Segoe UI', sans-serif; color: var(--fg); }
+      #pill { display: inline-flex; flex-direction: column; max-width: 500px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); }
+      #row { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 5px 6px; }
+      #title { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      [data-phase='ask'] #title, [data-phase='done'] #title { padding-left: 2px; }
+      #hint { margin-right: auto; }
+      /* A voice call is a strip of one steady length; what is said goes beside it. */
+      :is([data-phase='live'], [data-phase='listening'], [data-phase='transcribing'], [data-phase='working']) #row { width: 380px; }
+      :is([data-phase='listening'], [data-phase='transcribing'], [data-phase='working']) #title { flex: 0 1 auto; min-width: 0; max-width: none; }
+      [data-phase='listening'] #title { text-overflow: clip; }
+      /* At the bottom of the screen the strip stays put and the rest opens above it. */
+      [data-row='bottom'] { position: fixed; bottom: 0; left: 0; }
+      #pill[data-row='bottom']:is([data-phase='live'], [data-phase='working'], [data-phase='listening'], [data-phase='transcribing']) { flex-direction: column-reverse; }
+      #pill[data-row='bottom']:is([data-phase='live'], [data-phase='working'], [data-phase='listening'], [data-phase='transcribing']) #more { padding: 12px 14px 4px; }
+      /* Idle is one line: the box, then the close button. */
+      [data-phase='idle'] { flex-direction: row !important; align-items: flex-end; }
+      [data-phase='idle'] #row { order: 1; padding-left: 0; }
+      .grip { display: grid; place-items: center; flex: none; align-self: center; width: 18px; height: 30px; color: var(--muted); cursor: grab; touch-action: none; }
+      .grip svg { width: 10px; height: 16px; fill: currentColor; }
+      .dragging, .dragging * { cursor: grabbing !important; }
+      #row { cursor: grab; touch-action: none; }
+      [data-phase='idle'] #row .grip, #pill:not([data-phase='idle']) #compose .grip { display: none; }
+      #compose { display: flex; align-items: flex-end; gap: 4px; width: 400px; padding: 5px 6px; }
+      [data-phase='idle'] #compose { width: 382px; }
+      #pill:not([data-phase='idle']) #compose { margin: 0 8px 8px; padding: 3px; width: auto; min-width: 340px; border-radius: 19px; background: var(--field); }
+      #box { flex: 1; min-width: 0; max-height: 96px; margin: 0; padding: 6px 4px 6px 10px; border: 0; outline: 0; resize: none; field-sizing: content; font: inherit; color: inherit; background: none; user-select: text; }
+      #box::placeholder { color: var(--muted); }
+      #hint { color: var(--muted); font-size: 12px; white-space: nowrap; }
+      button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+      button:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+      .round { display: grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0; border-radius: 50%; background: var(--key); }
+      .round:hover { background: var(--key-hover); }
+      #compose .round { background: none; }
+      #compose .round:hover { background: var(--key-hover); }
+      #compose #send { color: var(--bg); background: var(--fg); }
+      .round svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+      #talk { --level: 0; display: none; }
+      [data-phase='live'] #talk { display: grid; }
+      #talk .slash { display: none; }
+      [data-mic='muted'] #talk { color: var(--muted); }
+      [data-mic='muted'] #talk .slash { display: inline; }
+      [data-mic='on'] #talk { color: #fff; background: #dc2626; }
+      [data-mic='on'] #talk:hover { background: #b91c1c; }
+      [data-phase='listening'] #talk { display: grid; color: #fff; background: #dc2626; box-shadow: 0 0 0 calc(var(--level) * 5px) rgb(220 38 38 / 35%); }
+      #busy { display: none; flex: none; width: 16px; height: 16px; margin: 0 7px; border: 2px solid var(--bar); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
+      [data-phase='working'] #busy, [data-phase='transcribing'] #busy { display: block; }
+      #more { display: flex; flex-direction: column; gap: 10px; padding: 2px 14px 12px; }
+      #text { max-height: 170px; overflow-y: auto; padding-right: 6px; font-weight: 400; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+      #text::-webkit-scrollbar, #box::-webkit-scrollbar { width: 5px; }
+      #text::-webkit-scrollbar-track, #box::-webkit-scrollbar-track { background: transparent; }
+      #text::-webkit-scrollbar-thumb, #box::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--bar); }
+      #text::-webkit-scrollbar-thumb:hover, #box::-webkit-scrollbar-thumb:hover { background: var(--bar-hover); }
+      /* Under what is said: one line each for what is seen and how the work goes. */
+      #rows { display: grid; grid-template-columns: 8px fit-content(110px) minmax(0, 1fr); gap: 7px 10px; font-size: 12px; }
+      #text:not([hidden]) + #rows { padding-top: 10px; border-top: 1px solid var(--line); }
+      .line { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+      .line i { width: 7px; height: 7px; border-radius: 50%; background: var(--bar); }
+      .line b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--muted); }
+      .line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--body); }
+      .line[data-tone='busy'] i { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+      .line[data-tone='done'] i { background: #22c55e; }
+      .line[data-tone='error'] i { background: #ef4444; }
+      .line[data-tone='error'] span { white-space: normal; overflow-wrap: anywhere; }
+      [data-phase='live'] #more { width: 380px; padding: 4px 16px 14px; }
+      [data-phase='live'] #text { font-size: 14px; line-height: 1.5; color: var(--fg); text-wrap: pretty; }
+      #top { display: flex; flex: none; gap: 6px; }
+      #top button { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--key); }
+      #top button:hover { background: var(--key-hover); }
+      #buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+      [data-phase='live'] #buttons { justify-content: center; }
+      #buttons button { padding: 6px 13px; border-radius: 999px; background: var(--key); }
+      #buttons button:hover { background: var(--key-hover); }
+      #buttons button.primary { color: var(--bg); background: var(--fg); font-weight: 600; }
+      #buttons button.primary:hover { background: var(--strong-hover); }
+      [hidden] { display: none !important; }
+      @keyframes pulse { 50% { opacity: 0.35; } }
+      @keyframes spin { to { transform: rotate(1turn); } }
+      @media (prefers-reduced-motion: reduce) { #busy { animation-duration: 3s; } .line i { animation: none !important; } }
+    </style>
+  </head>
+  <body>
+    <div id="pill" role="region" aria-label="Spacron agent" hidden>
+      <div id="row">
+        <span class="grip" title="Drag to move"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.3" /><circle cx="7.5" cy="3" r="1.3" /><circle cx="2.5" cy="8" r="1.3" /><circle cx="7.5" cy="8" r="1.3" /><circle cx="2.5" cy="13" r="1.3" /><circle cx="7.5" cy="13" r="1.3" /></svg></span>
+        <button id="talk" class="round" type="button" title="Finish speaking" aria-label="Finish speaking"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /><path class="slash" d="M4 3l16 18" /></svg></button>
+        <span id="busy"></span>
+        <span id="title" role="status"></span>
+        <span id="hint"></span>
+        <span id="top"></span>
+        <button id="stop" class="round" type="button" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" /></svg></button>
+        <button id="close" class="round" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg></button>
+      </div>
+      <div id="more">
+        <div id="text"></div>
+        <div id="rows"></div>
+        <div id="buttons"></div>
+      </div>
+      <div id="compose">
+        <span class="grip" title="Drag to move"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.3" /><circle cx="7.5" cy="3" r="1.3" /><circle cx="2.5" cy="8" r="1.3" /><circle cx="7.5" cy="8" r="1.3" /><circle cx="2.5" cy="13" r="1.3" /><circle cx="7.5" cy="13" r="1.3" /></svg></span>
+        <textarea id="box" rows="1" maxlength="20000" aria-label="Task"></textarea>
+        <button id="mic" class="round" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
+        <button id="live" class="round" type="button" title="Voice agent" aria-label="Voice agent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" /></svg></button>
+        <button id="send" class="round" type="button" title="Start" aria-label="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+      </div>
+    </div>
+    <script src="agent-pill.js"></script>
+  </body>
+</html>

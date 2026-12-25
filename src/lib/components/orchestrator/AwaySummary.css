@@ -1,10 +1,9 @@
-/* "While you were away". Top centre: toasts own the top right corner and the
-   agent cards the bottom right, so this never covers either. */
+/* "While you were away". Top right, clear of the computer agent's pill, which
+   sits top centre. The agent cards own the bottom right. */
 .away-summary {
   position: fixed;
   top: 52px;
-  left: 50%;
-  transform: translateX(-50%);
+  right: 20px;
   z-index: 9997;
   display: flex;
   flex-direction: column;
@@ -17,6 +16,11 @@
   box-shadow: 0 0 0 1px var(--border), 0 16px 40px -12px rgba(0, 0, 0, 0.45);
   color: var(--text-primary);
   animation: away-summary-in 0.2s var(--ease-out) both;
+}
+
+/* Toasts share this corner, so they wait beside the card. */
+@media (min-width: 860px) {
+  body:has(.away-summary) .toast-container { right: 450px; }
 }
 
 @keyframes away-summary-in {

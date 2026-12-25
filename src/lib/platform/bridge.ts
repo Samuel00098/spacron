@@ -54,6 +54,8 @@ export interface SpacronBridge {
     hide(): Promise<void>;
     close(): Promise<void>;
     destroy(): Promise<void>;
+    /** Hides the window behind a tray icon. False when no icon could be added. */
+    hideToBackground?(): Promise<boolean>;
     setCloseInterceptor(enabled: boolean): Promise<void>;
     setIcon(iconBytes: Uint8Array): Promise<void>;
     setFocus(): Promise<void>;
@@ -156,6 +158,29 @@ export interface SpacronBridge {
   };
   shortcuts?: {
     setSnapshot(accelerator: string | null): Promise<{ ok: boolean; error?: string }>;
+  };
+  /** The computer agent's pill at the top of the screen; null hides it. */
+  pill?: {
+    update(state: object | null): Promise<{ shortcut: string | null }>;
+    level(level: number): void;
+    /** Put the cursor in the pill's text box. */
+    focus(): void;
+  };
+  /** Bridge between the main window and the hidden Dash engine page (`dash.html`). */
+  dash?: {
+    attachMain(): Promise<{ enabled: boolean; shortcut: string | null; busy: boolean }>;
+    toggle(): Promise<void>;
+    setEnabled(enabled: boolean, focus?: boolean): Promise<void>;
+    setTheme(theme: { bg: string; fg: string; accent?: string } | null): void;
+    syncSettings(kind: string): void;
+    ready(): Promise<{
+      enabled: boolean;
+      focus: boolean;
+      recover: boolean;
+      theme: { bg: string; fg: string; accent?: string } | null;
+    }>;
+    reportState(state: { enabled: boolean; shortcut: string | null; busy: boolean }): void;
+    hostRequest(request: { kind: 'openChat' | 'openSettings' | 'showError' | 'voiceHistory'; payload: Record<string, unknown> }): Promise<void>;
   };
   snapshot?: {
     /** The screen under the cursor, or a box dragged on it. Null when cancelled. */

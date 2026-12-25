@@ -353,6 +353,25 @@ pub fn mcp_deliver_respond(
     Ok(())
 }
 
+/// Report the outcome of a frontend-executed MCP app action (projects, project
+/// chats, bots navigation, Agent Arena) back to the waiting MCP tool call.
+#[spacron_rpc_macro::spacron_command]
+pub fn mcp_app_action_respond(
+    handle: State<'_, McpServer>,
+    request_id: String,
+    success: bool,
+    data: Option<serde_json::Value>,
+    error: Option<String>,
+) -> Result<(), String> {
+    let result = if success {
+        Ok(data.unwrap_or(serde_json::Value::Null))
+    } else {
+        Err(error.unwrap_or_else(|| "The Spacron app could not complete that action.".to_string()))
+    };
+    handle.get()?.resolve_send_request(&request_id, result);
+    Ok(())
+}
+
 /// Tell the MCP server which project is open.
 ///
 /// `delegate_task` waits on a file under the project's `.spacron/reports/`, and
@@ -480,7 +499,7 @@ pub fn mcp_computer_use_supported() -> bool {
 
 /// The user's `Allow computer use` switch.
 ///
-/// Off by default and pushed on startup. Turning it off withdraws every grant
+/// Off here until the app pushes the saved value (on by default) at startup. Turning it off withdraws every grant
 /// and declines any open permission dialog; either way connected agents are
 /// told to re-read `tools/list`, so the tools appear or vanish without a restart.
 #[spacron_rpc_macro::spacron_command]
@@ -548,10 +567,7 @@ pub async fn mcp_call_desktop_tool(
         return Err("Computer use needs the chat's id.".into());
     }
     let desktop = handle.get()?.desktop.clone();
-    let caller = crate::desktop::DesktopCaller {
-        key: crate::desktop::CallerKey::Chat(chat_id),
-        agent_name: None,
-    };
+    let caller = desktop_chat_caller(chat_id);
     let result = crate::desktop::call_tool(&desktop, caller, &name, args.as_object()).await?;
     Ok(ToolText {
         text: result["content"][0]["text"].as_str().unwrap_or_default().to_string(),
@@ -560,6 +576,30 @@ pub async fn mcp_call_desktop_tool(
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
             .unwrap_or_default(),
     })
+}
+
+/// The chat or live voice call asking. A voice call's id starts with `voice:`,
+/// and the permission dialog, border and log name it as such.
+fn desktop_chat_caller(chat_id: String) -> crate::desktop::DesktopCaller {
+    let agent_name = chat_id.starts_with("voice:").then(|| "Live Voice".to_string());
+    crate::desktop::DesktopCaller { key: crate::desktop::CallerKey::Chat(chat_id), agent_name }
+}
+
+/// One picture of a window for a live voice call. `reason` is given when the
+/// model asks to look (the user may be asked); the repeating live view leaves it
+/// out and only ever works on a window already allowed.
+#[spacron_rpc_macro::spacron_command]
+pub async fn mcp_desktop_live_frame(
+    handle: State<'_, McpServer>,
+    chat_id: String,
+    window: String,
+    reason: Option<String>,
+) -> Result<crate::desktop::LiveFrame, String> {
+    if chat_id.trim().is_empty() {
+        return Err("Computer use needs the chat's id.".into());
+    }
+    let desktop = handle.get()?.desktop.clone();
+    crate::desktop::live_frame(&desktop, desktop_chat_caller(chat_id), window, reason).await
 }
 
 /// A tool's text for the chat, plus any screenshot files it saved. The images
@@ -575,6 +615,15 @@ pub struct ToolText {
 #[spacron_rpc_macro::spacron_command]
 pub fn mcp_desktop_end_chat_turn(handle: State<'_, McpServer>, chat_id: String) -> Result<(), String> {
     handle.get()?.desktop.end_chat_turn(&chat_id);
+    Ok(())
+}
+
+/// Yield the mouse/keyboard input lease held by a chat or Live Voice caller
+/// without dropping its window permissions, so another agent (such as the
+/// computer agent on hand-off) can take control immediately.
+#[spacron_rpc_macro::spacron_command]
+pub fn mcp_desktop_release_lease(handle: State<'_, McpServer>, chat_id: String) -> Result<(), String> {
+    handle.get()?.desktop.release_lease_for_chat(&chat_id);
     Ok(())
 }
 
@@ -620,6 +669,26 @@ pub fn mcp_desktop_activity(handle: State<'_, McpServer>) -> Result<DesktopActiv
 pub fn mcp_desktop_set_blocked_apps(handle: State<'_, McpServer>, apps: Vec<String>) -> Result<(), String> {
     handle.get()?.desktop.set_blocked_apps(apps);
     Ok(())
+}
+
+/// Open an app, move a window or change the sound without an agent
+/// (`quick-commands.ts`). Null means it was not clear enough, so ask the agent.
+#[spacron_rpc_macro::spacron_command]
+pub async fn desktop_quick_action(
+    action: String,
+    target: Option<String>,
+    amount: Option<f32>,
+    app: crate::rpc::HostHandle,
+) -> Result<Option<String>, String> {
+    if action == "open_url" {
+        let url = url::Url::parse(target.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err("Only web addresses can be opened".into());
+        }
+        app.open_external(url.as_str()).map_err(|e| format!("Could not open the browser: {e}"))?;
+        return Ok(Some(String::new()));
+    }
+    crate::desktop::quick_action(action, target.unwrap_or_default(), amount).await
 }
 
 /// Capture the window in front, Spacron included (screenshot + optional UI text)

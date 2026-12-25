@@ -2,6 +2,41 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.7] - 2026-12-25
+
+Spacron 6.0.7 adds Dash, a computer agent (in beta) that works your desktop for you, and keeps Spacron running in the background when you close the window. Long chats now keep their messages. Android moves to 1.0.13 with links that open chats, bots, projects and Arena runs, and Arena run renaming.
+
+### Desktop
+
+- **Dash, the computer agent (beta).** Dash is in beta, so expect rough edges. A small pill lets you speak or type a request and watch an agent do it on your computer, with its own chat and voice call. You can rename it in Settings > Computer. Simple requests such as opening something, searching the web, moving a window or changing the sound need no model at all.
+- **Dash runs in its own process.** Dash lives in a hidden window of its own, so a busy main window no longer slows it down, and it keeps its own storage so it cannot overwrite the main window's.
+- **Chain computer-use steps.** `desktop_actions` runs up to 12 focus, click, type, key, scroll, drag and wait steps in one call, and `desktop_annotate` draws temporary circles, boxes and arrows over a window without clicking. `desktop_list_windows` can also list the taskbar's apps.
+- **Full access for computer use.** A new setting in Settings > Agents > Computer use lets every other agent and chat use the computer without asking about each tool. Dash has its own setting, on by default.
+- **A stop before payments.** Whatever the access setting, Dash and other agents always ask before a step that looks like money, passwords, card numbers or account access. It looks at the words on the control in about 25 languages, at whether the page is a card form, and at whether the address says checkout.
+- **Typing like a person.** Text goes in letter by letter, waits while you use the mouse or keyboard, and stops if you move to another field. The agent browser types the same way.
+- **Spacron's own windows are protected.** Agents cannot click the buttons that grant access or hold a key, so an agent cannot approve its own request.
+- **macOS and Linux.** Computer use now reads controls through the Accessibility API and AT-SPI. This has only been tested with stand-ins, not on a real Mac or Linux desktop.
+- **Keep running when you close the window.** Closing the window hides it, and terminals, chats and Dash carry on. The Spacron icon near the clock opens it again or quits. Settings > Window can make closing minimize or quit instead.
+- **Ask in side chat.** Select text in an agent chat and click **Ask in side chat** to get an answer to just that question, on the same model and effort. `/side <question>` does the same.
+- **Continue Antigravity chats in the terminal.** A phone button on Antigravity chats continues the chat in the terminal with remote control on. Codex terminals started by Spacron on Windows run on a hidden server of their own and show `RC on` too.
+- **Bots in project chats.** Refer to a bot from a project chat with `@[Bot: Name]` or a `spacron-bot://` link.
+- **Per-turn changed files.** A chat now remembers which files each turn changed.
+- **Live voice.** Dictation and live voice share one session, know more developer terms, and end speech more reliably.
+
+### Fixed
+
+- **A long chat keeps its messages.** Tool data was saved without a limit, so one whole-file edit could use most of a chat's space and push out its oldest messages. It is now limited, and when a chat is still too large Spacron shortens old tool details first, then drops old steps, and only then old messages.
+- **A chat used before it loads keeps its messages.** Sending to a chat before its saved messages had loaded could replace them.
+
+### Android 1.0.13
+
+These need the paired desktop on 6.0.7.
+
+- **Links that open things.** A link to a chat, bot, project or Arena run in an answer opens it in the app.
+- **Rename an Arena run.** Rename a run from its screen.
+- **Arena answers.** Arena competitors' replies show images and links, and the shared task box has a microphone.
+- **Changed files and to-dos.** The changed files list shows how each file was changed and how many files a command touched, and a finished to-do list collapses to the current item.
+
 ## [v6.0.6] - 2026-12-24
 
 Spacron 6.0.6 lets your agents, chats and phone work across your own servers, sums up what happened while you were away, and shows the sub-agents of more agents. Android moves to 1.0.12 with a live to-do list, the `/` menu, terminal search and chat export.

@@ -18,6 +18,7 @@ export type SettingsTab =
   | 'voice'
   | 'terminal'
   | 'agents'
+  | 'computer-agent'
   | 'chat'
   | 'source-control'
   | 'orchestrator'

@@ -383,6 +383,23 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   color: var(--text-primary);
 }
 .tcr-background-task { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
+.tcr-background:has(.tcr-background-output) { max-height: min(60vh, 420px); }
+.tcr-background-item { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; min-width: 0; }
+.tcr-background-output {
+  margin: 0;
+  height: 200px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--tc-line);
+  border-radius: 8px;
+  background: var(--tc-surface, transparent);
+  color: var(--text-primary);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 .terminal-chat-dots { display: inline-flex; gap: 4px; }
 .terminal-chat-dots i {
@@ -914,6 +931,14 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
 
 @media (prefers-reduced-motion: reduce) {
   .terminal-chat-live-voice-meter.is-speaking > span { animation: none; }
+}
+
+.terminal-chat-live-voice-watching {
+  flex: 0 1 auto;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .terminal-chat-live-voice-caption {
@@ -3010,4 +3035,18 @@ dialog.chat-visual {
 
 .terminal-pane .pane-snow .holiday-snow-canvas {
   z-index: 0;
+}
+
+.terminal-chat-inline-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--accent, #60a5fa);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.terminal-chat-inline-link:hover {
+  opacity: 0.85;
 }

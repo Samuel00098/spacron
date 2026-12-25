@@ -46,12 +46,14 @@ const definitions: Record<string, { required: string[]; properties: Record<strin
   desktop_ui_tree: { required: ['window'], properties: { window: str, depth: num, reason: str } },
   desktop_find: { required: ['window'], properties: { window: str, query: str, role: str, reason: str } },
   desktop_screenshot: { required: ['window'], properties: { window: str, reason: str } },
+  desktop_annotate: { required: ['window'], properties: { window: str, annotations: { type: 'array', items: { type: 'object' } }, duration_ms: num, clear: bool, reason: str } },
   desktop_focus_window: { required: ['window'], properties: { window: str, reason: str } },
   desktop_click: { required: ['window'], properties: { window: str, ref: str, x: dec, y: dec, button: str, double: bool, reason: str } },
   desktop_type: { required: ['window', 'text'], properties: { window: str, text: str, ref: str, replace: bool, reason: str } },
   desktop_key: { required: ['window', 'keys'], properties: { window: str, keys: str, reason: str } },
   desktop_scroll: { required: ['window'], properties: { window: str, ref: str, x: dec, y: dec, dx: signed, dy: signed, reason: str } },
   desktop_drag: { required: ['window'], properties: { window: str, from_ref: str, from_x: dec, from_y: dec, to_ref: str, to_x: dec, to_y: dec, reason: str } },
+  desktop_actions: { required: ['window', 'actions'], properties: { window: str, actions: { type: 'array', items: { type: 'object' } }, reason: str } },
   // Mirrors Playwright MCP 0.0.82's own input schemas exactly: the server
   // rejects what it does not declare, and so does this check.
   preview_browser_snapshot: { required: [], properties: {} },
@@ -152,6 +154,19 @@ function coerceArg(value: unknown, p: Property): { ok: true; value: unknown } | 
     return { ok: false };
   }
   if (p.type === 'array') {
+    if (p.items?.type === 'object') {
+      const isPlain = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+      if (Array.isArray(value)) return value.every(isPlain) ? { ok: true, value } : { ok: false };
+      if (typeof value === 'string') {
+        try {
+          const parsed: unknown = JSON.parse(value);
+          return Array.isArray(parsed) && parsed.every(isPlain) ? { ok: true, value: parsed } : { ok: false };
+        } catch {
+          return { ok: false };
+        }
+      }
+      return { ok: false };
+    }
     if (Array.isArray(value)) return value.some(v => typeof v !== 'string') ? { ok: false } : { ok: true, value };
     if (typeof value === 'string') {
       const parts = value.split(',').map(s => s.trim()).filter(Boolean);

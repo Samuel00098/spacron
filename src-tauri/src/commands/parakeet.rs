@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use ort::session::{builder::GraphOptimizationLevel, Session};
-use ort::value::Tensor;
+use ort::value::{Tensor, TensorRef};
 
 const TARGET_SAMPLE_RATE: usize = 16_000;
 
@@ -158,12 +158,23 @@ pub(crate) fn ensure_ort_dylib() -> Result<(), String> {
     result
 }
 
-fn build_session(path: &PathBuf) -> Result<Session, String> {
+fn encoder_threads() -> usize {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    cores.saturating_sub(1).clamp(2, 8)
+}
+
+fn build_session(path: &PathBuf, intra_threads: usize) -> Result<Session, String> {
     ensure_ort_dylib()?;
     Session::builder()
         .map_err(|e| format!("ORT session builder failed: {e}"))?
         .with_optimization_level(GraphOptimizationLevel::Level3)
         .map_err(|e| format!("ORT optimization level failed: {e}"))?
+        .with_intra_threads(intra_threads)
+        .map_err(|e| format!("ORT intra threads failed: {e}"))?
+        .with_inter_threads(1)
+        .map_err(|e| format!("ORT inter threads failed: {e}"))?
         .commit_from_file(path)
         .map_err(|e| format!("Failed to load ONNX model {}: {e}", path.display()))
 }
@@ -512,22 +523,23 @@ fn transcribe_window(sessions: &mut ParakeetSessions, pcm: &[f32]) -> Result<Vec
     let mut ids: Vec<usize> = Vec::new();
     let mut state1 = vec![0.0f32; state_size];
     let mut state2 = vec![0.0f32; state_size];
+    let target_len_buf = [1i32];
     let mut emitted_tokens = 0usize;
 
     let mut t = 0usize;
     while t < t_enc {
         let frame = &transposed[t * d..(t + 1) * d];
-        let prev_tok = ids.last().copied().unwrap_or(blank_id);
+        let prev_tok = [ids.last().copied().unwrap_or(blank_id) as i32];
 
-        let enc_frame = Tensor::from_array(([1usize, d, 1usize], frame.to_vec()))
+        let enc_frame = TensorRef::from_array_view(([1usize, d, 1usize], frame))
             .map_err(|e| format!("enc_frame tensor: {e}"))?;
-        let targets = Tensor::from_array(([1usize, 1usize], vec![prev_tok as i32]))
+        let targets = TensorRef::from_array_view(([1usize, 1usize], &prev_tok[..]))
             .map_err(|e| format!("targets tensor: {e}"))?;
-        let target_length = Tensor::from_array(([1usize], vec![1i32]))
+        let target_length = TensorRef::from_array_view(([1usize], &target_len_buf[..]))
             .map_err(|e| format!("target_length tensor: {e}"))?;
-        let in_state1 = Tensor::from_array(([PRED_LAYERS, 1usize, PRED_HIDDEN], state1.clone()))
+        let in_state1 = TensorRef::from_array_view(([PRED_LAYERS, 1usize, PRED_HIDDEN], &state1[..]))
             .map_err(|e| format!("input_states_1 tensor: {e}"))?;
-        let in_state2 = Tensor::from_array(([PRED_LAYERS, 1usize, PRED_HIDDEN], state2.clone()))
+        let in_state2 = TensorRef::from_array_view(([PRED_LAYERS, 1usize, PRED_HIDDEN], &state2[..]))
             .map_err(|e| format!("input_states_2 tensor: {e}"))?;
 
         let dec_out = sessions
@@ -562,20 +574,17 @@ fn transcribe_window(sessions: &mut ParakeetSessions, pcm: &[f32]) -> Result<Vec
         };
 
         if max_id != blank_id {
-            // Non-blank: adopt the new decoder state and emit the token.
-            let (ns1, ns2) = {
-                let s1 = dec_out["output_states_1"]
-                    .try_extract_tensor::<f32>()
-                    .map(|(_, d)| d.to_vec())
-                    .unwrap_or_else(|_| state1.clone());
-                let s2 = dec_out["output_states_2"]
-                    .try_extract_tensor::<f32>()
-                    .map(|(_, d)| d.to_vec())
-                    .unwrap_or_else(|_| state2.clone());
-                (s1, s2)
-            };
-            state1 = ns1;
-            state2 = ns2;
+            // Non-blank: copy the new decoder state into our reusable buffers.
+            if let Ok((_, s1)) = dec_out["output_states_1"].try_extract_tensor::<f32>() {
+                if s1.len() == state1.len() {
+                    state1.copy_from_slice(s1);
+                }
+            }
+            if let Ok((_, s2)) = dec_out["output_states_2"].try_extract_tensor::<f32>() {
+                if s2.len() == state2.len() {
+                    state2.copy_from_slice(s2);
+                }
+            }
             ids.push(max_id);
             emitted_tokens += 1;
         }
@@ -606,10 +615,13 @@ fn load_sessions(
     if slot.is_none() {
         let vocab_text = std::fs::read_to_string(vocab_path).map_err(|e| format!("read vocab: {e}"))?;
         let (id2token, blank_id) = parse_vocab(&vocab_text);
+        let threads = encoder_threads();
         *slot = Some(ParakeetSessions {
-            preprocessor: build_session(preprocessor_path)?,
-            encoder: build_session(encoder_path)?,
-            decoder: build_session(decoder_path)?,
+            preprocessor: build_session(preprocessor_path, threads)?,
+            encoder: build_session(encoder_path, threads)?,
+            // Single-frame TDT decoder runs in a tight loop; 1 thread avoids
+            // thread-pool wakeup overhead on every frame.
+            decoder: build_session(decoder_path, 1)?,
             id2token,
             blank_id,
         });

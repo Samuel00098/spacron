@@ -66,7 +66,12 @@ import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { BOT_AVATARS, DEFAULT_AVATAR, avatarUrl, resizeAvatar } from '$lib/services/bots/avatars';
 import { Dots, Markdown, RichContext, UserTurn, contrastVars, type RichContextValue } from '$lib/components/terminal/TerminalChatView';
 import LiveAgentVoice from '$lib/components/terminal/LiveAgentVoice';
-import { ChatLinkOpenerContext, MessageActions, markPointerMessage, clearPointerMessage } from '$lib/components/terminal/TerminalChatRich';
+import { ChatLinkOpenerContext, ComposerMenu, MessageActions, markPointerMessage, clearPointerMessage, type ComposerSuggestion } from '$lib/components/terminal/TerminalChatRich';
+import { mentionAt } from '$lib/services/terminal-chat-rich';
+import { recordItemsSnapshot, structuredSessions } from '$lib/services/structured-chat/session-store';
+import { threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
+import { resolveReferencedTerminalThreads } from '$lib/services/structured-chat/terminal-threads';
+import { openSpacronLink } from '$lib/services/mcp-app-actions';
 import { chatAppearance, followChatAppearance } from '$lib/stores/chatViewSettings';
 import {
   botChatAppearance,
@@ -928,8 +933,8 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                     ? pcComputer === 'unsupported'
                       ? 'Sees and operates apps on this PC\'s screen, but this session does not allow it. On Linux, sign in with an X11 (Xorg) session instead of Wayland.'
                       : pcComputer === 'off'
-                        ? 'Sees and operates apps on this PC\'s screen. Turn on Settings > Computer use first. Spacron asks you to allow each window it may control, so you need to be there.'
-                        : 'Sees and operates apps on this PC\'s screen. Spacron asks you to allow each window it may control, so you need to be there when it runs.'
+                        ? 'Sees and operates apps on this PC\'s screen. Turn on Settings > Computer use first. Spacron asks you to allow each window it may control, unless Full access is on there too, so be there.'
+                        : 'Sees and operates apps on this PC\'s screen. Spacron asks you to allow each window it may control, unless Settings > Agents > Computer use has Full access on, so be there when it runs.'
                     : boxOs === 'macos'
                       ? `Operates this Mac box's own screen: screenshots, clicks, typing. ${access === 'full' ? 'It can start programs.' : 'It can start programs only with Full access.'} Allow spacron-server under Screen Recording and Accessibility in System Settings once, and keep a user logged in.`
                       : boxOs === 'windows'
@@ -996,9 +1001,9 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                       : !reportedModels.length && <p className="bots-helper">No model list reported. The agent can use its configured default.</p>}
                   </>}
                 </div>
-                <div className="bots-field-group">
+                <div className="bots-field-group user-only" role="group" aria-label="Permissions">
                   <span className="bots-field-label">Permissions</span>
-                  <Dropdown menuClassName="bots-dd-menu" ariaLabel="What the bot may do" value={access} onChange={(v) => setAccess(v as BotAccess)} options={ACCESS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
+                  <Dropdown menuClassName="bots-dd-menu user-only" ariaLabel="What the bot may do" value={access} onChange={(v) => setAccess(v as BotAccess)} options={ACCESS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
                   <p className={`bots-helper${access === 'full' ? ' bots-warn' : ''}`}>{usesAgentPermissions
                     ? 'This guides the bot’s instructions. The agent CLI enforces its own permissions.'
                     : ACCESS_OPTIONS.find((o) => o.value === access)?.detail}</p>
@@ -1251,6 +1256,53 @@ function BotChat({
   const showTimes = useStore(botChatTimestamps);
   const showStarters = useStore(botChatSuggestedPrompts);
   const [draft, setDraft] = useState('');
+  const [caret, setCaret] = useState(0);
+  const [menuIndex, setMenuIndex] = useState(0);
+  const [menuDismissed, setMenuDismissed] = useState<string | null>(null);
+  const allProjects = useStore(projects);
+  const structuredRecords = useStore(structuredSessions);
+  const projectThreads = useMemo(
+    () => Object.values(structuredRecords)
+      .filter((row) => !row.hidden && !row.archived && !row.arenaMetrics)
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
+    [structuredRecords],
+  );
+  const mention = !readOnly && !active ? mentionAt(draft, caret) : null;
+  const menuKey = mention ? `@${mention.start}:${mention.query}` : null;
+  const threadSuggestions: ComposerSuggestion[] = useMemo(() => {
+    if (!mention || !menuKey || menuKey === menuDismissed) return [];
+    const q = mention.query.toLowerCase();
+    return projectThreads
+      .filter((row) => {
+        const proj = row.projectId ? allProjects.get(row.projectId)?.name ?? '' : 'No Project';
+        return `${row.title || 'Untitled'} ${proj} ${row.provider}`.toLowerCase().includes(q);
+      })
+      .slice(0, 8)
+      .map((row) => {
+        const proj = row.projectId ? allProjects.get(row.projectId)?.name : 'No Project';
+        return {
+          kind: 'thread' as const,
+          id: row.id,
+          title: row.title || 'Untitled',
+          agent: proj ? `${proj} · ${row.provider}` : row.provider,
+        };
+      });
+  }, [mention, menuKey, menuDismissed, projectThreads, allProjects]);
+  useEffect(() => setMenuIndex(0), [menuKey]);
+  function pickThreadSuggestion(item: ComposerSuggestion) {
+    if (!mention || item.kind !== 'thread') return;
+    const target = projectThreads.find((row) => row.id === item.id);
+    if (!target) return;
+    const insert = threadToken(target, projectThreads) + ' ';
+    const next = draft.slice(0, mention.start) + insert + draft.slice(caret);
+    setDraft(next);
+    const at = mention.start + insert.length;
+    setCaret(at);
+    requestAnimationFrame(() => {
+      textarea.current?.focus();
+      textarea.current?.setSelectionRange(at, at);
+    });
+  }
   const [busy, setBusy] = useState<'send' | 'stop' | null>(null);
   const [error, setError] = useState('');
   const [replies, setReplies] = useState<Record<string, { text: string; toolCount?: number }>>({});
@@ -1332,6 +1384,13 @@ function BotChat({
     setBusy('send'); setError('');
     try {
       text = await secureOutgoing(text, botKeyTarget([bot]));
+      const referencedThreads = threadIds(text, projectThreads);
+      if (referencedThreads.length) {
+        const terminalItems = referencedThreads.length <= 5 && !text.startsWith('/')
+          ? await resolveReferencedTerminalThreads(referencedThreads, projectThreads)
+          : new Map();
+        text = threadPrompt(text, projectThreads, (id) => terminalItems.get(id) ?? recordItemsSnapshot(id));
+      }
       // Upload first: the bot is told where each file landed in its folder.
       const paths = revision?.paths ?? [];
       if (!revision) for (const p of pending) paths.push(await attachToBot(bot, p.file));
@@ -1610,7 +1669,31 @@ function BotChat({
             const text = formatTextAskReply(promptCard.questions, answers);
             void send({ text, paths: [] }).catch(e => setError(String(e)));
           }} />}
+        {threadIds(draft, projectThreads).map((id) => {
+          const row = projectThreads.find((entry) => entry.id === id);
+          const proj = row?.projectId ? allProjects.get(row.projectId)?.name : row?.standalone ? 'No Project' : null;
+          return (
+            <small key={`thread-${id}`}>
+              Sharing recent messages from {row ? row.title || 'Untitled' : 'an unavailable chat'}{proj ? ` in ${proj}` : ''}
+              {row && (
+                <>
+                  {' · '}
+                  <button type="button" className="terminal-chat-inline-link" onClick={() => void openSpacronLink(`spacron-thread://${row.id}`)}>Open thread</button>
+                </>
+              )}
+            </small>
+          );
+        })}
         <div className="terminal-chat-composer">
+          {threadSuggestions.length > 0 && (
+            <ComposerMenu
+              items={threadSuggestions}
+              active={Math.min(menuIndex, threadSuggestions.length - 1)}
+              title="Project chats"
+              onHover={setMenuIndex}
+              onPick={pickThreadSuggestion}
+            />
+          )}
           {pending.length > 0 && (
             <div className="terminal-chat-attachments">
               {pending.map((p, index) => (
@@ -1650,10 +1733,34 @@ function BotChat({
             onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addFiles(files); } else pasteKeysPrivately(e, setDraft, botKeyTarget([bot])); }}
             rows={1}
             value={draft}
-            placeholder={followUp && !draft && !readOnly ? followUp : readOnly ? 'This chat is archived. Unarchive it, or start a new chat.' : active ? `${bot.name} is working… (Stop to send something new)` : `Message ${bot.name}`}
+            placeholder={followUp && !draft && !readOnly ? followUp : readOnly ? 'This chat is archived. Unarchive it, or start a new chat.' : active ? `${bot.name} is working… (Stop to send something new)` : `Message ${bot.name} (type @ to reference a project chat)`}
             disabled={Boolean(active) || readOnly}
-            onChange={(e) => { if (latestRun) setDismissedSuggestion(latestRun.id); setDraft(e.target.value); }}
+            onChange={(e) => {
+              if (latestRun) setDismissedSuggestion(latestRun.id);
+              setDraft(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
+              setMenuDismissed(null);
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
             onKeyDown={(e) => {
+              if (threadSuggestions.length && !e.nativeEvent.isComposing) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  const delta = e.key === 'ArrowDown' ? 1 : -1;
+                  setMenuIndex((i) => (i + delta + threadSuggestions.length) % threadSuggestions.length);
+                  return;
+                }
+                if (e.key === 'Enter' || e.key === 'Tab') {
+                  e.preventDefault();
+                  pickThreadSuggestion(threadSuggestions[Math.min(menuIndex, threadSuggestions.length - 1)]);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setMenuDismissed(menuKey);
+                  return;
+                }
+              }
               if (e.key === 'ArrowRight' && !e.nativeEvent.isComposing && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !draft && followUp) {
                 e.preventDefault(); setDraft(followUp); return;
               }

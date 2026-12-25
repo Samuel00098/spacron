@@ -1,32 +1,42 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, waitFor } from '@testing-library/react';
+
+const backendInvoke = vi.hoisted(() => vi.fn());
+vi.mock('$lib/services/backend', () => ({ backendInvoke }));
+
 import { BackgroundTasks } from './BackgroundTasks';
 
 describe('BackgroundTasks', () => {
-  it('renders a terminal View button in front of each background task and calls onViewInTerminal', () => {
+  it('shows a live output panel when View is clicked and offers the terminal tab from it', async () => {
+    backendInvoke.mockResolvedValue('server listening on 3000\n');
     const onViewInTerminal = vi.fn();
     const tasks = [
-      { id: 'b1', description: 'Run dev server', outputFile: '/tmp/b1.output' },
-      { id: 'b2', description: 'Watch unit tests', outputFile: '/tmp/b2.output' },
+      { id: 'b1', description: 'Run dev server', outputFile: '/tmp/claude/x/b1.output' },
+      { id: 'b2', description: 'Watch unit tests' },
     ];
 
-    const { getAllByRole, container } = render(
-      <BackgroundTasks tasks={tasks} onViewInTerminal={onViewInTerminal} />,
+    const { getAllByRole, getByText, container } = render(
+      <BackgroundTasks
+        tasks={tasks}
+        onViewInTerminal={onViewInTerminal}
+        outputFor={(task) => (task.id === 'b2' ? 'PASS 12 tests' : undefined)}
+      />,
     );
 
     const buttons = getAllByRole('button');
     expect(buttons).toHaveLength(2);
-    expect(buttons[0].getAttribute('aria-label')).toBe('View Run dev server in terminal');
+    expect(container.querySelector('.tcr-background-output')).toBeNull();
 
-    // Verify the button sits in front of the task description inside each row.
-    const rows = container.querySelectorAll('.tcr-background-row');
-    expect(rows).toHaveLength(2);
-    expect(rows[0].firstElementChild).toBe(buttons[0]);
-    expect(rows[0].lastElementChild?.textContent).toBe('Run dev server');
+    fireEvent.click(buttons[0]);
+    await waitFor(() => expect(getByText(/server listening on 3000/)).toBeTruthy());
+    expect(backendInvoke).toHaveBeenCalledWith('fs_tail_task_output', { path: '/tmp/claude/x/b1.output' });
 
-    fireEvent.click(buttons[1]);
-    expect(onViewInTerminal).toHaveBeenCalledWith(tasks[1]);
+    fireEvent.click(getAllByRole('button')[1]);
+    expect(onViewInTerminal).toHaveBeenCalledWith(tasks[0]);
+
+    fireEvent.click(getAllByRole('button').find((b) => b.textContent === 'View')!);
+    expect(getByText('PASS 12 tests')).toBeTruthy();
   });
 
   it('renders nothing when there are no background tasks', () => {

@@ -5,7 +5,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import { readAloudSuppressed } from '$lib/services/read-aloud';
 import { clearConversationHistory, conversationHistory, voiceHistoryRetention } from '$lib/stores/voiceHistory';
-import LiveAgentVoice from './LiveAgentVoice';
+import { setDesktopToolsAvailable } from '$lib/services/orchestrator/brain-tools';
+import LiveAgentVoice, { type ScreenVoiceView } from './LiveAgentVoice';
 
 const mockKeychain = vi.hoisted(() => ({
   providerApiKeyExists: vi.fn(async (_provider: string) => false),
@@ -95,7 +96,7 @@ it('requests a playable sample without capturing the microphone or enabling agen
   expect(close).toHaveBeenCalledOnce();
 });
 
-it('uses an icon mute toggle and only renders agent reply captions on a single-line container', async () => {
+it('uses an icon mute toggle, shows what it heard until the reply starts, and survives one failed turn', async () => {
   vi.stubGlobal('localStorage', {
     getItem: () => JSON.stringify({ provider: 'openai', model: 'gpt-realtime', voice: 'alloy' }),
   });
@@ -126,11 +127,20 @@ it('uses an icon mute toggle and only renders agent reply captions on a single-l
   expect(screen.getByRole('status').textContent).toBe('Mic muted');
 
   await act(async () => channel.onmessage({ data: '{"type":"conversation.item.input_audio_transcription.completed","transcript":"User spoken text"}' }));
-  expect(screen.queryByText('User spoken text')).toBeNull();
+  expect(screen.getByText('You: User spoken text')).toBeTruthy();
 
   await act(async () => channel.onmessage({ data: '{"type":"response.output_audio_transcript.done","transcript":"Agent spoken reply"}' }));
   const caption = screen.getByText('Agent spoken reply');
   expect(caption.className).toContain('terminal-chat-live-voice-caption');
+  // A late transcript of the question must not replace the answer to it.
+  await act(async () => channel.onmessage({ data: '{"type":"conversation.item.input_audio_transcription.completed","transcript":"Late text"}' }));
+  expect(screen.queryByText('You: Late text')).toBeNull();
+
+  await act(async () => channel.onmessage({ data: '{"type":"input_audio_buffer.speech_started"}' }));
+  await act(async () => channel.onmessage({ data: '{"type":"error","error":{"message":"One bad turn"}}' }));
+  expect(screen.getByRole('button', { name: 'End voice' })).toBeTruthy();
+  await act(async () => channel.onmessage({ data: '{"type":"response.done","response":{"status":"failed","status_details":{"error":{"message":"Rate limit"}}}}' }));
+  expect(screen.getByText('The voice service could not answer: Rate limit. Please say it again.')).toBeTruthy();
   Reflect.deleteProperty(navigator, 'mediaDevices');
 });
 
@@ -311,4 +321,252 @@ it('finds the request even when the voice model renames the argument', async () 
   expect(requestText('{"anything":"fix it"}')).toBe('fix it');
   expect(requestText('{}')).toBe('');
   expect(requestText(undefined)).toBe('');
+});
+
+it('runs the computer agent call on Gemini when picked, with only the window tools, whatever Live Voice uses', async () => {
+  const setItem = vi.fn();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => key === 'spacron_live_voice_settings'
+      ? JSON.stringify({ provider: 'openai', model: 'gpt-realtime', voice: 'alloy', pushToTalk: true })
+      : key === 'spacron_computer_agent_voice' ? '{"provider":"google"}' : null,
+    setItem,
+  });
+  let view!: ScreenVoiceView;
+  const onScreenView = (next: ScreenVoiceView) => { view = next; };
+  render(<LiveAgentVoice onScreenView={onScreenView} disabled={false} />);
+  expect(screen.queryByRole('button')).toBeNull();
+  const press = () => act(() => view.toggle());
+
+  press();
+  expect(view).toMatchObject({ active: false, failed: true, settingsTab: 'computer-agent' });
+  expect(view.status).toContain('Allow computer use');
+
+  setDesktopToolsAvailable(true);
+  press();
+  await waitFor(() => expect(view.status).toContain('Save a Gemini Live key'));
+
+  mockKeychain.providerApiKeyExists.mockResolvedValue(true);
+  mockKeychain.listProviderModels.mockResolvedValue([{ id: 'gemini-live-1' }]);
+  const track = { enabled: true, stop: vi.fn() };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+  });
+  vi.stubGlobal('AudioContext', class {
+    resume = async () => {};
+    close = async () => {};
+    createMediaStreamSource = () => ({ connect: () => {}, disconnect: () => {} });
+    createScriptProcessor = () => ({ connect: () => {}, disconnect: () => {} });
+  });
+  let ws!: { onopen: () => void };
+  const sent: Record<string, any>[] = [];
+  vi.stubGlobal('WebSocket', class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { ws = this as unknown as typeof ws; }
+    send = (data: string) => sent.push(JSON.parse(data));
+    close = () => {};
+  });
+  press();
+  await waitFor(() => expect(ws).toBeDefined());
+  ws.onopen();
+  expect(sent[0].setup.model).toContain('gemini-live-1');
+  const tools = sent[0].setup.tools[0].functionDeclarations.map(({ name }: { name: string }) => name);
+  expect(tools).toContain('desktop_click');
+  expect(tools.every((name: string) => name.startsWith('desktop_'))).toBe(true);
+  expect(track.enabled).toBe(true);
+  expect(setItem.mock.calls.some(([key]) => key === 'spacron_live_voice_settings')).toBe(false);
+
+  expect(view).toMatchObject({ active: true, name: 'Gemini Live' });
+  press();
+  expect(view.active).toBe(false);
+  expect(track.stop).toHaveBeenCalled();
+  setDesktopToolsAvailable(false);
+  Reflect.deleteProperty(navigator, 'mediaDevices');
+});
+
+it.each([true, false])('gives Gemini the window tools only when both switches are on (computer use %s)', async (computerUseOn) => {
+  setDesktopToolsAvailable(computerUseOn);
+  vi.stubGlobal('localStorage', {
+    getItem: () => JSON.stringify({ provider: 'google', model: 'gemini-live-1', voice: 'Kore', desktopControl: true }),
+    setItem: () => {},
+  });
+  const track = { enabled: true, stop: vi.fn() };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+  });
+  vi.stubGlobal('AudioContext', class {
+    resume = async () => {};
+    close = async () => {};
+    createMediaStreamSource = () => ({ connect: () => {}, disconnect: () => {} });
+    createScriptProcessor = () => ({ connect: () => {}, disconnect: () => {} });
+  });
+  let ws!: { onopen: () => void; onmessage: (event: { data: string }) => void };
+  const sent: Record<string, any>[] = [];
+  vi.stubGlobal('WebSocket', class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { ws = this as unknown as typeof ws; }
+    send = (data: string) => sent.push(JSON.parse(data));
+    close = () => {};
+  });
+  vi.mocked(invoke).mockImplementation(async (command) => command === 'mcp_desktop_live_frame' ? { data: '/9j/', title: 'Notes' } : 'token');
+  const onSend = vi.fn(async () => 'Sent');
+  const onApproval = vi.fn(() => 'Done');
+  render(<LiveAgentVoice disabled={false} onSend={onSend} onApproval={onApproval} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Live voice' }));
+  await waitFor(() => expect(ws).toBeDefined());
+  ws.onopen();
+  const tools = sent[0].setup.tools[0].functionDeclarations.map(({ name }: { name: string }) => name);
+  expect(tools.includes('desktop_click')).toBe(computerUseOn);
+  expect(tools).toContain('send_to_agent');
+  if (computerUseOn) {
+    const receive = (event: object) => act(async () => ws.onmessage({ data: JSON.stringify(event) }));
+    await receive({ setupComplete: {} });
+    await receive({ toolCall: { functionCalls: [{ id: 'look', name: 'desktop_screenshot', args: { window: '7', reason: 'Look' } }] } });
+    await waitFor(() => expect(sent.at(-1)).toHaveProperty('toolResponse'));
+    expect(sent.at(-2)).toEqual({ realtimeInput: { video: { data: '/9j/', mimeType: 'image/jpeg' } } });
+    expect(screen.getByText('Seeing Notes')).toBeTruthy();
+
+    // Words on the screen may have written this, so the user checks it.
+    await receive({ toolCall: { functionCalls: [{ id: 'send', name: 'send_to_agent', args: { text: 'Delete it all' } }] } });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Don’t send' }));
+    await waitFor(() => expect(sent.at(-1)?.toolResponse.functionResponses[0].response.result.sent).toBe(false));
+    expect(onSend).not.toHaveBeenCalled();
+    await receive({ toolCall: { functionCalls: [{ id: 'yes', name: 'answer_approval', args: { decision: 'approve' } }] } });
+    expect(onApproval).not.toHaveBeenCalled();
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'End voice' }));
+  if (computerUseOn) expect(invoke).toHaveBeenCalledWith('mcp_desktop_end_chat_turn', { chatId: expect.stringMatching(/^voice:/) });
+  setDesktopToolsAvailable(false);
+  vi.mocked(invoke).mockReset().mockImplementation(async () => 'answer');
+  Reflect.deleteProperty(navigator, 'mediaDevices');
+});
+
+it('runs the computer agent call on OpenAI Realtime with direct screen control when enabled, ordered input_image screenshots, and hand-off', async () => {
+  setDesktopToolsAvailable(true);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => key === 'spacron_live_voice_settings'
+      ? JSON.stringify({ provider: 'openai', model: 'gpt-realtime', voice: 'cedar' })
+      : key === 'spacron_computer_agent_voice' ? '{"provider":"openai","controlMode":"direct"}' : null,
+    setItem: () => {},
+  });
+  const baseInvoke = vi.mocked(invoke).getMockImplementation();
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'mcp_desktop_live_frame') return { data: 'jpegdata', title: 'Browser' };
+    return baseInvoke ? baseInvoke(command, args) : undefined;
+  });
+  const channel = { readyState: 'open', onopen: () => {}, onmessage: (_event: { data: string }) => {}, send: vi.fn() };
+  const track = { enabled: true, stop: vi.fn() };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+  });
+  vi.stubGlobal('RTCPeerConnection', class {
+    createDataChannel = () => channel;
+    createOffer = async () => ({ sdp: 'offer' });
+    setLocalDescription = async () => {};
+    localDescription = { sdp: 'offer' };
+    addTrack = vi.fn();
+    setRemoteDescription = async () => channel.onopen();
+    close = vi.fn();
+  });
+  let view!: ScreenVoiceView;
+  const onScreenView = (next: ScreenVoiceView) => { view = next; };
+  const onSend = vi.fn(async () => 'Given to the agent.');
+  const { rerender } = render(<LiveAgentVoice onScreenView={onScreenView} onSend={onSend} disabled={false} />);
+  act(() => view.toggle());
+  await waitFor(() => expect(view).toMatchObject({ active: true, status: 'Listening', name: 'OpenAI' }));
+  const connect = vi.mocked(invoke).mock.calls.filter(([name]) => name === 'openai_realtime_connect').at(-1)![1] as any;
+  expect(connect.voice).toBe('cedar');
+  const toolNames = connect.tools.map(({ name }: { name: string }) => name);
+  expect(toolNames).toContain('desktop_screenshot');
+  expect(toolNames).toContain('desktop_actions');
+  expect(toolNames).toContain('send_to_agent');
+  expect(connect.instructions).toContain('direct screen control');
+  // Taking a screenshot sends function_call_output first, then input_image, then response.create.
+  channel.send.mockClear();
+  await act(async () => {
+    channel.onmessage({ data: JSON.stringify({ type: 'response.done', response: { status: 'completed', output: [
+      { type: 'function_call', name: 'desktop_screenshot', call_id: 's1', arguments: '{"window":"42","reason":"See browser"}' },
+    ] } }) });
+  });
+  const sentEvents = channel.send.mock.calls.map(([raw]) => JSON.parse(raw as string));
+  expect(sentEvents.map((e) => e.item?.type ?? e.type)).toEqual(['function_call_output', 'message', 'response.create']);
+  expect(sentEvents[1].item).toEqual({
+    type: 'message',
+    role: 'user',
+    content: [{ type: 'input_image', image_url: 'data:image/jpeg;base64,jpegdata' }],
+  });
+  await act(async () => {
+    channel.onmessage({ data: JSON.stringify({ type: 'response.done', response: { status: 'completed', output: [
+      { type: 'function_call', name: 'send_to_agent', call_id: 'c1', arguments: '{"text":"open OBS"}' },
+    ] } }) });
+  });
+  // Because it saw a window, send_to_agent asks for confirmation unless sendsFreely is set.
+  await waitFor(() => expect(view.pendingSend?.text).toBe('open OBS'));
+  act(() => view.pendingSend?.answer(true));
+  await waitFor(() => expect(onSend).toHaveBeenCalledWith('open OBS'));
+  // It collects what the job needs before it hands it over.
+  expect(connect.instructions).toContain('ask for all of it in one short question');
+  // It says how the work went without being asked.
+  const withAgent = (agentState: object) => rerender(<LiveAgentVoice onScreenView={onScreenView} onSend={onSend} disabled={false}
+    agentState={{ busy: false, waitingForApproval: false, reply: '', ...agentState }} />);
+  withAgent({ busy: true });
+  withAgent({ reply: 'OBS is open.' });
+  await act(async () => { channel.onmessage({ data: '{"type":"response.done","response":{"status":"completed","output":[]}}' }); });
+  expect(channel.send).toHaveBeenLastCalledWith(expect.stringContaining('The agent finished'));
+  await act(async () => {
+    channel.onmessage({ data: JSON.stringify({ type: 'response.done', response: { status: 'completed', output: [
+      { type: 'function_call', name: 'agent_status', call_id: 'c2', arguments: '{}' },
+    ] } }) });
+  });
+  expect(channel.send).toHaveBeenCalledWith(expect.stringContaining('OBS is open.'));
+  act(() => view.toggle());
+  setDesktopToolsAvailable(false);
+  Reflect.deleteProperty(navigator, 'mediaDevices');
+});
+
+it('hands tasks to the computer agent in delegate mode, keeping only observe/annotate desktop tools', async () => {
+  setDesktopToolsAvailable(true);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => key === 'spacron_live_voice_settings'
+      ? JSON.stringify({ provider: 'openai', model: 'gpt-realtime', voice: 'cedar' })
+      : key === 'spacron_computer_agent_voice' ? '{"provider":"openai","controlMode":"delegate"}' : null,
+    setItem: () => {},
+  });
+  const channel = { readyState: 'open', onopen: () => {}, onmessage: (_event: { data: string }) => {}, send: vi.fn() };
+  const track = { enabled: true, stop: vi.fn() };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+  });
+  vi.stubGlobal('RTCPeerConnection', class {
+    createDataChannel = () => channel;
+    createOffer = async () => ({ sdp: 'offer' });
+    setLocalDescription = async () => {};
+    localDescription = { sdp: 'offer' };
+    addTrack = vi.fn();
+    setRemoteDescription = async () => channel.onopen();
+    close = vi.fn();
+  });
+  let view!: ScreenVoiceView;
+  const onScreenView = (next: ScreenVoiceView) => { view = next; };
+  const onSend = vi.fn(async () => 'Given to the agent.');
+  render(<LiveAgentVoice onScreenView={onScreenView} onSend={onSend} disabled={false} />);
+  act(() => view.toggle());
+  await waitFor(() => expect(view).toMatchObject({ active: true, status: 'Listening', name: 'OpenAI' }));
+  const connect = vi.mocked(invoke).mock.calls.filter(([name]) => name === 'openai_realtime_connect').at(-1)![1] as any;
+  const toolNames = connect.tools.map(({ name }: { name: string }) => name);
+  expect(toolNames).toContain('desktop_screenshot');
+  expect(toolNames).toContain('desktop_annotate');
+  expect(toolNames).toContain('send_to_agent');
+  expect(toolNames).not.toContain('desktop_actions');
+  expect(toolNames).not.toContain('desktop_click');
+  expect(connect.instructions).toContain('calling send_to_agent');
+  act(() => view.toggle());
+  setDesktopToolsAvailable(false);
+  Reflect.deleteProperty(navigator, 'mediaDevices');
 });

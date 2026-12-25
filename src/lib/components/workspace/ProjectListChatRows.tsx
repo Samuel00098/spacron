@@ -1114,7 +1114,7 @@ export default function ProjectListChatRows({
       {(snoozed.length > 0 || settled.length > 0) && (
         <div className="chat-bottom-buckets">
           {snoozed.length > 0 && (
-            <div className="chat-collapsible-bucket">
+            <div className={`chat-collapsible-bucket${snoozedOpen ? ' is-open' : ''}`}>
               <button
                 type="button"
                 className="earlier-chats-toggle"
@@ -1139,7 +1139,7 @@ export default function ProjectListChatRows({
           )}
 
           {settled.length > 0 && (
-            <div className="chat-collapsible-bucket">
+            <div className={`chat-collapsible-bucket${settledOpen ? ' is-open' : ''}`}>
               <button
                 type="button"
                 className="earlier-chats-toggle"

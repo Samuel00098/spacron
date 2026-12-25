@@ -228,7 +228,8 @@ Each pane can hold a different terminal session. Click a pane to focus it (the f
 
 - **Create** — `Ctrl+Shift+`` opens a new terminal tab; the session starts in the current project directory (or the home directory if no project is open)
 - **Close** — Click the × button on the session tab or type `exit` in the shell
-- **Kill all** — Handled automatically on app close/reload; all PTY child processes are killed
+- **Kill all** — Handled automatically on app quit/reload; all PTY child processes are killed
+- **Closing the window** — Spacron keeps running by default: the window hides, and terminals, chats and the computer agent carry on. The Spacron icon near the clock (menu bar on a Mac) opens it again or quits it. Settings > Window can make closing minimize or quit instead
 
 Internal background sessions (for example the Dev Toolbox's connection probe) never take a pane, never show in the tab bar, exit silently, and are killed as soon as their job settles.
 
@@ -610,7 +611,7 @@ Roles sit alongside personality: every agent still has a name.
 
 - **Token Saver & Token Doctor:** Inspect what made recent Claude Code and Codex sessions expensive in Settings → Stats, redeem Codex reset credits, and toggle **Token Saver** to shorten instructions and cap verbose tool output.
 - **Auto-Compact & Long Chat Warnings:** Choose a token threshold (100k+) at which supported agents automatically summarize long conversations, or use the long-conversation warning to spin up a fresh chat with a concise summary.
-- **Mobile Remote Control:** Claude Code and Codex chats can be driven from their mobile apps (`RC on` indicator, toggleable per agent in Settings → Agents).
+- **Mobile Remote Control:** Claude Code and Codex chats can be driven from their mobile apps (`RC on` indicator, toggleable per agent in Settings → Agents). A phone button on Antigravity chats continues the chat in the terminal with remote control on. Codex terminals started by Spacron on Windows run on a hidden server of their own and show `RC on` too.
 
 ### Standalone Chats, Bots & Automations
 
@@ -862,6 +863,8 @@ When you switch away from a project, Spacron snapshots and restores:
 ### Chat Threads
 
 Chat conversations are persisted per project with durable local state, including each thread's provider/model selection.
+
+**Ask in side chat:** select text in an agent chat and click **Ask in side chat** beside **Add to chat**. A side chat opens on the same model and reasoning effort and answers only that question. To have it do work, type a message in the side chat yourself; it asks before acting. `/side <question>` does the same. Subagent chats shown there are not limited.
 
 ### Secrets Never Persisted
 

@@ -121,56 +121,55 @@
 /* ── Turn changes ──────────────────────────────────────────────────────── */
 
 .tcr-turn-changes {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--tc-surface);
   box-shadow: inset 0 0 0 1px var(--tc-line);
+  overflow: hidden;
 }
 
-.tcr-turn-changes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px; }
+.tcr-turn-changes-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; }
 
 .terminal-chat-view .tcr-turn-change-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  border-radius: 7px;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
   background: transparent;
   color: var(--text-primary);
   text-align: start;
 }
-
-.terminal-chat-view .tcr-turn-change-toggle:hover { background: var(--tc-surface-strong); }
-.tcr-turn-change-toggle > svg { flex: none; color: var(--text-muted); }
-.tcr-turn-change-toggle[aria-expanded="false"] > svg:last-child { transform: rotate(-90deg); }
-.tcr-turn-summary { display: grid; }
-.terminal-chat-view .tcr-turn-review { background: var(--tc-surface-strong); color: var(--text-primary); }
-.tcr-turn-file-list { border-top: 1px solid var(--tc-line); padding-top: 4px; }
+.tcr-turn-title { white-space: nowrap; }
+.terminal-chat-view .tcr-turn-changes .tcr-turn-review,
+.terminal-chat-view .tcr-turn-changes .tcr-turn-more { padding: 0; border-radius: 4px; background: transparent; }
+.tcr-turn-file-list { border-top: 1px solid var(--tc-line); padding: 6px 0 8px; }
 
 .terminal-chat-view .tcr-turn-file-row {
   width: 100%;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  border-radius: 8px;
+  gap: 10px;
+  padding: 7px 16px;
   background: transparent;
   color: var(--text-primary);
   text-align: left;
 }
 .terminal-chat-view .tcr-turn-file-row:hover { background: var(--tc-surface-strong); }
+.tcr-turn-file-icon { flex: none; color: var(--text-muted); }
+.tcr-turn-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tcr-turn-file-name.gone { color: var(--text-muted); text-decoration: line-through; }
+.tcr-turn-file-dir { flex: none; color: var(--text-muted); }
+.tcr-turn-marks { flex: none; display: inline-flex; gap: 3px; margin-left: auto; }
+.tcr-turn-marks > span { height: 2px; border-radius: 1px; }
+.tcr-turn-marks .add { background: var(--success, #3fb950); }
+.tcr-turn-marks .del { background: var(--error, #f85149); }
 .tcr-turn-file-item { display: flex; flex-direction: column; }
-.tcr-turn-file-chevron { flex: none; color: var(--text-muted); transition: transform 140ms ease; }
-.tcr-turn-file-item.open .tcr-turn-file-chevron { transform: rotate(90deg); }
 .tcr-turn-file-diff {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 4px 4px 8px 22px;
+  margin: 4px 16px 8px 41px;
 }
 .tcr-turn-file-diff-actions {
   display: flex;
@@ -183,24 +182,13 @@
   font-size: 12px;
   color: var(--text-muted);
 }
-.tcr-turn-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tcr-turn-more { margin: 4px 0 0; }
-
-.tcr-file-badge {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10px !important;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.tcr-file-badge.new { color: var(--success, #3fb950); background: color-mix(in srgb, var(--success, #3fb950) 16%, transparent); }
-.tcr-file-badge.gone { color: var(--error, #f85149); background: color-mix(in srgb, var(--error, #f85149) 16%, transparent); }
+.tcr-turn-file-how { flex: none; font-size: 11px; color: var(--text-muted); }
+.tcr-turn-unclear { margin-top: 6px; }
+.tcr-turn-file-list > .tcr-turn-unclear:not(:first-child) { border-top: 1px solid var(--tc-line); }
+.tcr-turn-note { margin: 0; padding: 8px 16px 4px; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.tcr-turn-note strong { font-weight: 500; color: var(--text-secondary); }
+/* Lines up with the file names. */
+.tcr-turn-more { margin: 7px 0 5px 41px; }
 
 /* ── To-do dock ────────────────────────────────────────────────────────── */
 
@@ -665,9 +653,52 @@
 
 /* ── Selection quote ───────────────────────────────────────────────────── */
 
-.terminal-chat-view button.tcr-quote {
+.tcr-quotes {
   position: absolute;
   z-index: 7;
+  display: flex;
+  gap: 6px;
+}
+.tcr-ask {
+  position: absolute;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 320px;
+  max-width: calc(100% - 16px);
+  padding: 4px 4px 4px 12px;
+  border-radius: 12px;
+  background: var(--surface-menu, var(--bg-secondary, #1b1b20));
+  box-shadow: var(--surface-menu-shadow, inset 0 0 0 1px var(--tc-line-strong)), 0 12px 36px rgba(0, 0, 0, 0.35) !important;
+}
+.tcr-ask input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 2px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  box-shadow: none !important;
+  font: inherit;
+}
+.terminal-chat-view .tcr-ask button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--button-text, #fff);
+  background: var(--accent);
+  box-shadow: none !important;
+  cursor: pointer;
+  font: inherit;
+}
+.terminal-chat-view .tcr-ask button.tcr-ask-close {
+  padding: 4px 8px;
+  color: var(--text-muted);
+  background: transparent;
+}
+.terminal-chat-view button.tcr-quote {
   display: inline-flex;
   align-items: center;
   gap: 6px;

@@ -37,3 +37,18 @@ describe('refineVoiceTranscript spokenEdits', () => {
     expect(refineVoiceTranscript('at 2, actually 3', { spokenEdits: true })).toBe('at 3');
   });
 });
+
+describe('verbal padding', () => {
+  const prose = (text: string) => refineVoiceTranscript(text, { allowNewLines: true, spokenEdits: true });
+
+  it('drops comma-marked padding and stammers', () => {
+    expect(prose('You know, the the build is, like, broken, you know.')).toBe('the build is broken.');
+    expect(prose('we should, you know, fix it')).toBe('we should, fix it');
+  });
+
+  it('leaves the same words alone when they carry meaning', () => {
+    for (const text of ['do you know why it had had errors', 'it looks like a bug', 'you know that that works', 'I mean it']) {
+      expect(prose(text)).toBe(text);
+    }
+  });
+});

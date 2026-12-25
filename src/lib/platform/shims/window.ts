@@ -142,6 +142,8 @@ function ensureDomDragDropBridge(): void {
 type CloseRequestedEvent = {
   preventDefault(): void;
   isPreventDefault(): boolean;
+  /** The app is quitting, so the window must not stay around. */
+  quit?: boolean;
 };
 
 type CloseRequestedHandler = (event: CloseRequestedEvent) => void | Promise<void>;
@@ -154,7 +156,7 @@ function ensureCloseListenerBridge(): void {
   const bridge = getElectronBridge();
   if (!bridge) return;
   closeListenerWired = true;
-  bridge.listen('window:close-requested', () => {
+  bridge.listen('window:close-requested', (payload) => {
     void (async () => {
       let prevented = false;
       const ev: CloseRequestedEvent = {
@@ -164,6 +166,7 @@ function ensureCloseListenerBridge(): void {
         isPreventDefault() {
           return prevented;
         },
+        quit: Boolean((payload as { quit?: boolean } | null)?.quit),
       };
       for (const h of Array.from(closeRequestedHandlers)) {
         try {

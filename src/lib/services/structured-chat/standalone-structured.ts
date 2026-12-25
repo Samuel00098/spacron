@@ -9,6 +9,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
+import type { StructuredAccess } from './codex-session';
 import type { ChatMachine } from '$lib/services/chat-machine';
 import { chatThreadState, getStandaloneChats } from '$lib/stores/chatThreads';
 import { createProjectFolder, newFolderPromptOpen } from '$lib/stores/workspace';
@@ -311,11 +312,15 @@ export function createDraftStandaloneStructuredChat(opts?: {
   provider?: StructuredChatAgent;
   model?: string | null;
   effort?: string | null;
+  access?: StructuredAccess;
+  fromPill?: boolean;
 }): StructuredSessionRecord {
   return createStandaloneStructuredRecord({
     provider: opts?.provider ?? pickDefaultStructuredAgent(),
     model: opts?.model ?? null,
     effort: opts?.effort ?? null,
+    access: opts?.access,
+    fromPill: opts?.fromPill,
   });
 }
 

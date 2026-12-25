@@ -14,7 +14,7 @@
  *   control requests, answered with `{behavior, updatedInput | message}`.
  */
 import { ensureClaudeOrchestratorSkill } from '$lib/services/orchestrator/orchestrator-brief';
-import { paneContextDelivered, paneWireText } from '$lib/services/side-chat-context';
+import { paneContextDelivered, paneWireText, sideQuestionLocked } from '$lib/services/side-chat-context';
 import { openAgentSession, stderrTail, withTimeout, type AcpNotification, type AcpSession } from '$lib/services/acp-transport';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
 import { imageDataUrlsFor, parseImageDataUrl } from './attachments';
@@ -22,6 +22,7 @@ import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import { tokenSaverEnv } from '$lib/services/token-limits';
 import { get } from '$lib/stores/storeCompat';
+import { autoAllowsDesktopTool } from '$lib/services/desktop-tool-approval';
 import { agentRemoteControl, chatAutoAnswerInline, claudeMcpOff } from '$lib/stores/settings';
 import { remoteControlWanted, remoteUserText } from './claude-remote';
 import type { ContextTokenStats, TerminalChatItem } from '$lib/services/terminal-chat';
@@ -76,6 +77,8 @@ interface Runtime {
   /** Output files and commands captured for live background tasks. */
   backgroundTaskMeta: Map<string, { outputFile?: string; command?: string }>;
   remote?: boolean;
+  /** The question-only deny rules are in force. */
+  questionOnly?: boolean;
 }
 
 const stores = new StructuredStateStore();
@@ -207,6 +210,9 @@ export function chatItemsForClaude(frame: Json): TerminalChatItem[] {
   }
 
   if (type === 'user') {
+    // What a shell command changed on disk, reported beside its result.
+    const shellDiff = content.filter((part) => str(part.type) === 'tool_result').length === 1
+      ? rec(rec(frame.tool_use_result)?.bashEditDiff) : null;
     for (const part of content) {
       if (str(part.type) === 'tool_result' && str(part.tool_use_id)) {
         items.push({
@@ -215,6 +221,7 @@ export function chatItemsForClaude(frame: Json): TerminalChatItem[] {
           text: '',
           toolOutput: textFrom(part.content) || null,
           toolStatus: part.is_error === true ? 'error' : 'done',
+          ...(shellDiff ? { toolData: { bashEditDiff: shellDiff } } : {}),
         });
       }
     }
@@ -455,6 +462,29 @@ async function startSession(sessionId: number, cwd: string, options: ClaudeStart
   }
 }
 
+/**
+ * Tools a question-only side chat may not use. Deny rules rather than the
+ * permission prompt alone: the user's own allow rules skip that prompt.
+ */
+const QUESTION_DENIED = [
+  'Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit', 'Task', 'Agent', 'Workflow', 'Skill', 'Monitor',
+  'SendMessage', 'SendToProject', 'SendToProjectContext', 'SavePlugin', 'PushNotification', 'RemoteTrigger',
+  'CronCreate', 'CronDelete', 'ScheduleWakeup', 'EnterWorktree', 'ExitWorktree', 'mcp__*',
+];
+
+/** Whether a question-only side chat may be asked about this tool at all. */
+export function questionAllowsTool(tool: string): boolean {
+  return /^(Read|Glob|Grep|LS|LSP|NotebookRead|WebFetch|WebSearch|ToolSearch)$/.test(tool);
+}
+
+/** Put the question-only rules in force, or lift them, before a message goes out. */
+async function syncQuestionRules(sessionId: number, runtime: Runtime): Promise<void> {
+  const locked = sideQuestionLocked(sessionId);
+  if (locked === Boolean(runtime.questionOnly)) return;
+  await control(sessionId, 'apply_flag_settings', { settings: { permissions: { deny: locked ? QUESTION_DENIED : [] } } }, 15_000);
+  runtime.questionOnly = locked;
+}
+
 async function send(sessionId: number, text: string, images: string[] = []): Promise<void> {
   const runtime = sessions.get(sessionId);
   const state = stores.get(sessionId);
@@ -480,6 +510,7 @@ async function send(sessionId: number, text: string, images: string[] = []): Pro
     return;
   }
   try {
+    await syncQuestionRules(sessionId, runtime);
     await runtime.session.writeRaw(`${JSON.stringify({ type: 'user', uuid: ownMessageId(runtime), message: { role: 'user', content } })}\n`);
     wire.sent();
   } catch (error) {
@@ -715,13 +746,25 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
           return;
         }
       }
+      if (sideQuestionLocked(sessionId) && !questionAllowsTool(tool)) {
+        void runtime?.session.writeRaw(`${JSON.stringify({
+          type: 'control_response',
+          response: {
+            subtype: 'success',
+            request_id: requestId,
+            response: { behavior: 'deny', message: 'This side chat only answers a question. Answer without this action.' },
+          },
+        })}\n`).catch(() => undefined);
+        return;
+      }
       const access = stores.get(sessionId)?.access ?? 'ask';
       const autoAnswer = get(chatAutoAnswerInline);
       const isRead = /read|view|list|glob|grep|search/i.test(tool);
       const isWrite = /edit|write|create|replace/i.test(tool);
       const canAuto = access === 'full-access'
         || (access === 'auto' && (isRead || isWrite))
-        || (autoAnswer && isRead);
+        || (autoAnswer && isRead)
+        || autoAllowsDesktopTool(tool);
       if (canAuto) {
         void runtime?.session.writeRaw(`${JSON.stringify({
           type: 'control_response',
@@ -752,7 +795,12 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
   for (const item of chatItemsForClaude(value)) {
     // A tool result carries no summary of its own: keep the call's.
     const existing = item.kind === 'tool' && !item.text ? stores.get(sessionId)?.items.find((candidate) => candidate.id === item.id) : undefined;
-    const finalItem = existing ? { ...item, text: existing.text, subagentId: existing.subagentId ?? item.subagentId } : item;
+    const finalItem = existing ? {
+      ...item,
+      text: existing.text,
+      subagentId: existing.subagentId ?? item.subagentId,
+      ...(item.toolData ? { toolData: { ...rec(existing.toolData), ...rec(item.toolData) } } : {}),
+    } : item;
     stores.upsert(sessionId, finalItem);
     if (finalItem.subagentId) {
       const subagentId = finalItem.subagentId;

@@ -27,6 +27,7 @@ import {
   resolveAgentLaunchCommand,
   resolveAgentLaunchEnv,
 } from '$lib/services/agent-permissions';
+import { stopCodexTerminal, withCodexServer } from '$lib/services/codex-terminal';
 import { playNudge } from '$lib/services/nudge';
 import { speakText } from '$lib/services/read-aloud';
 import { showToast } from '$lib/stores/notification';
@@ -891,7 +892,7 @@ function processSessionInput(id: number, data: string) {
           if (
             preset === 'codex' &&
             /^win/i.test(typeof navigator !== 'undefined' ? navigator.platform : '') &&
-            !/--no-daemon(?:\s|$)/i.test(buffer) &&
+            !/--(?:no-daemon|remote)(?:[\s=]|$)/i.test(buffer) &&
             get(agentWarnCodexSharedServer)
           ) {
             showToast(
@@ -2178,7 +2179,12 @@ export async function relaunchRestoredAgentSession(
   const launchCommand = resolveAgentLaunchCommand(agentPreset, launchOverrides);
   const launchArgs = resolveAgentLaunchArgs(agentPreset, get(agentPermissionMode), launchOverrides);
   const resume = resumeArgs.trim();
-  const launchLine = `${launchCommand}${resume ? ` ${resume}` : ''}${launchArgs ? ` ${launchArgs}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(agentPreset)}${mcpFlags}`;
+  const launchLine = await withCodexServer(
+    id,
+    agentPreset,
+    launchCommand,
+    `${launchCommand}${resume ? ` ${resume}` : ''}${launchArgs ? ` ${launchArgs}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
+  );
 
   agentLaunchStartLengths.set(id, getSessionOutputLength(id));
   suppressAgentDetection.add(id);
@@ -2204,7 +2210,12 @@ export async function relaunchAgentInSession(id: number, agentPreset: string, ar
     agentCmdOverrides: get(agentCmdOverrides),
     agentDefaultArgs: get(agentDefaultArgs),
   });
-  const launchLine = `${launchCommand}${args.trim() ? ` ${args.trim()}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(agentPreset)}${mcpFlags}`;
+  const launchLine = await withCodexServer(
+    id,
+    agentPreset,
+    launchCommand,
+    `${launchCommand}${args.trim() ? ` ${args.trim()}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
+  );
   agentLaunchStartLengths.set(id, getSessionOutputLength(id));
   suppressAgentDetection.add(id);
   try {
@@ -2474,6 +2485,7 @@ export function markSessionAgentPreset(id: number, agentPreset: string | null, b
   // shell. The recorder dedupes by session id — this fires again on re-brief.
   if (agentPreset) recordAgentSpawn(id, agentPreset);
   else forgetAgentSpawn(id);
+  if (agentPreset !== 'codex') stopCodexTerminal(id);
   updateProjectState(projectId, (state) => ({
     ...state,
     sessions: state.sessions.map((x) => {
@@ -3052,7 +3064,13 @@ export async function spawnAgentPreset(
   // The CLI's own "turn finished" hook, where it has one (Codex's `notify`), so
   // the end of a turn does not hinge on the agent remembering to report it.
   const nativeSignalFlags = await nativeTurnSignalFlags(command);
-  const launchLine = `${launchCommand}${launchArgs ? ` ${launchArgs}` : ''}${runtimeArgs ? ` ${runtimeArgs}` : ''}${platformLaunchFlags(command, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(command)}${mcpFlags}${nativeSignalFlags}`;
+  const launchLine = await withCodexServer(
+    sessionId,
+    command,
+    launchCommand,
+    `${launchCommand}${launchArgs ? ` ${launchArgs}` : ''}${runtimeArgs ? ` ${runtimeArgs}` : ''}${platformLaunchFlags(command, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(command)}${mcpFlags}${nativeSignalFlags}`,
+    nativeSignalFlags,
+  );
 
   if (deepSeek) {
     deepSeek.markDeepSeekWorkerSession(sessionId);

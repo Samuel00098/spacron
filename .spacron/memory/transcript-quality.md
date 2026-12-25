@@ -3,7 +3,7 @@
 Dictated text is cleaned twice, and the split is the whole design.
 
     services/technical-transcript.ts   deterministic, ALWAYS runs, terminals included
-    ai_refine_prompt (secrets.rs)      LLM rewrite, text fields only, opt-in
+    ai_refine_prompt (secrets.rs)      LLM rewrite, text fields + agent terminals, on by default
 
 Wispr Flow and Typeless do nearly all of this in an LLM pass. We do the
 unambiguous half deterministically because the rewrite is slow, costs a
@@ -19,6 +19,22 @@ The spoken-punctuation table rewrites the WORDS "dot" and "dash" into `.` and
 `- - force`, and nothing downstream can tell either from real punctuation. Any
 new rule that keys off a spoken symbol name has to go in the technical pass,
 before that table. Do not reorder these.
+
+## The rewrite is latency-critical
+
+The reference is Wispr Flow's published budget: about 700 ms from end of speech,
+with the LLM under 200 ms. Three things serve that; keep them together:
+
+- `schedulePolishAhead` (transcription-hotkey.ts) rewrites during pauses and is
+  reused only on an exact text match.
+- `FAST_VOICE_AI_MODELS` (stores/settings.ts) overrides provider defaults. Groq's
+  docs (Dec 2026) list the llama-3.x models as contact-sales only, so the old
+  Groq default probably failed for ordinary keys on every dictation.
+- A slow cloud model is overlapped with the next one. A local model the user
+  chose is never raced or demoted: that would send their text to the cloud.
+
+"I mean" in mid-sentence is deliberately not stripped mechanically, because it
+can announce a correction the rewrite needs to see.
 
 ## Conservatism is the design, not an unfinished state
 

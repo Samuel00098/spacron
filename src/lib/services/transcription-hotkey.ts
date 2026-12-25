@@ -69,11 +69,13 @@ import { interactionMode } from '$lib/stores/interactionMode';
  *   when off. Target = whichever world's active session was activated most
  *   recently (see `resolveTargetSession`).
  *
- * Transcript cleanup into TERMINALS is mechanical only (`refineVoiceTranscript`,
- * spoken punctuation + fillers + newline flattening). No AI refinement on
- * purpose — it must never reword shell commands. Text fields DO get the AI
- * polish pass when voice refinement is enabled (WhisperFlow-style cleanup);
- * that is prose, not a command.
+ * Transcript cleanup into plain SHELLS is mechanical only
+ * (`refineVoiceTranscript`, spoken punctuation + fillers + newline flattening).
+ * No AI refinement on purpose — it must never reword shell commands. Text
+ * fields and terminals running an agent CLI DO get the AI polish pass when
+ * voice refinement is enabled; that is prose, not a command. The polish is
+ * started during pauses (`schedulePolishAhead`) so it is often already done
+ * when the dictation ends.
  */
 
 export type TranscriptionState = 'idle' | 'listening' | 'processing';
@@ -689,6 +691,7 @@ function teardownMic() {
 
 /** Reset everything this dictation owned and return to idle. */
 function resetToIdle() {
+  clearPolishAhead();
   targetSessionId = null;
   targetField = null;
   captureStartedAt = 0;
@@ -746,12 +749,12 @@ function scheduleRearm(): void {
 }
 
 /**
- * Mechanical cleanup, and the only cleanup a terminal payload ever gets.
+ * Mechanical cleanup, and the only cleanup a shell payload ever gets.
  *
  * Spoken punctuation ("comma" → ",", "quote" → '"'), hesitation fillers, and
  * the technical pass — "get hub" → GitHub, "a p i" → API, "dash dash force" →
  * --force, "dot ts" → .ts. All of it is deterministic and word-bounded, which
- * is why it is safe over a shell command; the AI rewrite is not, and terminals
+ * is why it is safe over a shell command; the AI rewrite is not, and shells
  * never see it.
  *
  * `allowNewLines` doubles as "this is prose": text fields keep their line
@@ -766,6 +769,75 @@ function cleanTranscript(raw: string, allowNewLines: boolean): string | null {
     capitalizeSentences: allowNewLines,
   });
   return text || null;
+}
+
+/** Very short dictations ("yes", "run it") gain nothing from a model call. */
+const MIN_POLISH_WORDS = 3;
+
+/** A terminal whose input is a prompt for an agent CLI rather than a shell. */
+function isAgentTerminal(sessionId: number | null): boolean {
+  if (sessionId == null) return false;
+  const match = (session: TerminalSessionInfo) => session.id === sessionId;
+  return Boolean((get(sessions).find(match) ?? get(devSessions).find(match))?.agentPreset);
+}
+
+function shouldPolish(text: string, isField: boolean, sessionId: number | null): boolean {
+  return (
+    get(voiceRefinementEnabled) &&
+    text.split(/\s+/).length >= MIN_POLISH_WORDS &&
+    (isField || isAgentTerminal(sessionId))
+  );
+}
+
+/**
+ * Polishing ahead: while the speaker pauses, the words so far are already sent
+ * for cleanup. If nothing more is said, ending the dictation picks up a result
+ * that is finished or well under way. One request at a time; a stale result is
+ * simply not used, because the text has to match exactly.
+ */
+const POLISH_AHEAD_DELAY_MS = 150;
+/** Past this, re-sending the whole text at every pause costs more than it saves. */
+const POLISH_AHEAD_MAX_CHARS = 6_000;
+type PolishResult = Awaited<ReturnType<typeof refineVoicePrompt>>;
+let polishAheadTimer: ReturnType<typeof setTimeout> | null = null;
+let polishAhead: { text: string; result: Promise<PolishResult | null>; done: boolean } | null = null;
+
+function cancelPolishTimer(): void {
+  if (polishAheadTimer) clearTimeout(polishAheadTimer);
+  polishAheadTimer = null;
+}
+
+function clearPolishAhead(): void {
+  cancelPolishTimer();
+  polishAhead = null;
+}
+
+function schedulePolishAhead(): void {
+  cancelPolishTimer();
+  if (!get(voiceRefinementEnabled)) return;
+  polishAheadTimer = setTimeout(() => {
+    polishAheadTimer = null;
+    if (finalizing || phase !== 'listening' || (polishAhead && !polishAhead.done)) return;
+    const isField = liveEditable(targetField) != null || get(interactionMode) === 'chat';
+    const sessionId = isField ? null : targetSessionId ?? resolveTargetSession();
+    const text = cleanTranscript(accumulated.join(' '), isField) ?? '';
+    if (text.length > POLISH_AHEAD_MAX_CHARS || !shouldPolish(text, isField, sessionId)) return;
+    if (polishAhead?.text === text) return;
+    const entry: NonNullable<typeof polishAhead> = {
+      text,
+      done: false,
+      result: refineVoicePrompt(text, { allowForModelProviders: true })
+        .catch(() => null)
+        .finally(() => { entry.done = true; }),
+    };
+    polishAhead = entry;
+  }, POLISH_AHEAD_DELAY_MS);
+}
+
+async function polishTranscript(text: string): Promise<PolishResult> {
+  const ahead = polishAhead?.text === text ? await polishAhead.result : null;
+  // A head start that found no model says nothing new: do not wait twice.
+  return ahead ?? refineVoicePrompt(text, { allowForModelProviders: true });
 }
 
 /**
@@ -883,8 +955,8 @@ function logToHistory(input: {
  *
  * Cleanup is two-stage. `cleanTranscript` is the mechanical pass (spoken
  * punctuation, filler words, newline flattening) that always runs — it is what
- * terminal payloads get, since a shell command must never be reworded. Text
- * fields additionally get the optional AI polish (`refineVoicePrompt`) when
+ * shell payloads get, since a shell command must never be reworded. Text
+ * fields and agent terminals additionally get the optional AI polish (`refineVoicePrompt`) when
  * the user has voice refinement enabled: that is the WhisperFlow/Typeless
  * "make it a clean paragraph" step, and it is safe here because the target is
  * prose, not a command.
@@ -911,24 +983,26 @@ async function deliver(): Promise<void> {
   if (field?.kind === 'input') {
     syncLiveSpan(field, text, false);
   }
+  // Null means either "aimed at a terminal but retargeted mid-dictation" or
+  // "the remembered field is gone" — both want the terminal the user is in NOW,
+  // so it is settled before the polish gives them time to move on.
+  // In chat mode, never fallback to a terminal session under any circumstances.
+  const sessionId = (field || get(interactionMode) === 'chat') ? null : targetSessionId ?? resolveTargetSession();
   let finalText = text;
-  if (field && get(voiceRefinementEnabled)) {
+  if (shouldPolish(text, field != null, sessionId)) {
     transcriptionRefining.set(true);
     try {
-      const refined = await refineVoicePrompt(text, { allowForModelProviders: true });
+      const refined = await polishTranscript(text);
       // A polish pass that comes back empty (provider chain exhausted, empty
       // model reply) must never erase what was actually said.
-      if (refined.text) finalText = refined.text;
+      // Agent prompts stay on one line: a bare newline can submit half of one.
+      if (refined.text) finalText = field ? refined.text : refined.text.replace(/\s*\n+\s*/g, ' ').trim();
     } catch (error) {
       console.error('Transcript polish failed; keeping the mechanical cleanup:', error);
     } finally {
       transcriptionRefining.set(false);
     }
   }
-  // Null means either "aimed at a terminal but retargeted mid-dictation" or
-  // "the remembered field is gone" — both want the terminal the user is in NOW.
-  // In chat mode, never fallback to a terminal session under any circumstances.
-  const sessionId = (field || get(interactionMode) === 'chat') ? null : targetSessionId ?? resolveTargetSession();
   if (field && /\b(function|variable|method|class|component|property|interface) /i.test(finalText)) {
     finalText = restoreCodeNames(finalText, getActiveEditorVocabulary());
   }
@@ -1021,6 +1095,9 @@ async function startListening(): Promise<void> {
         if (!captureStartedAt) captureStartedAt = Date.now();
         setPhase('listening');
       },
+      // More words are coming, so the text so far is not final.
+      onSpeechStart: cancelPolishTimer,
+      onSpeechContinue: cancelPolishTimer,
       onAudioLevel: (rms) => {
         if (phase === 'listening') transcriptionLevel.set(rms);
       },
@@ -1044,6 +1121,7 @@ async function startListening(): Promise<void> {
         // The flush that `stop()` triggers arrives here too — `onEnd` delivers
         // right after, so don't re-arm into a session we're tearing down.
         if (finalizing || phase !== 'listening') return;
+        if (piece) schedulePolishAhead();
         // Re-arm out of band: `start()` re-entering the session from inside its
         // own callback is asking for trouble, and a warm re-arm is cheap.
         queueMicrotask(() => {

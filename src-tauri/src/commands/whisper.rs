@@ -11,18 +11,16 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 use crate::commands::parakeet::{resample_to_16k, wav_to_f32};
 
 const TARGET_SAMPLE_RATE: usize = 16_000;
 
-/// Beam width. whisper.cpp's own default, and the single biggest accuracy lever
-/// available here: greedy decoding commits to the first plausible token, which
-/// is exactly how proper nouns, library names and API terms come out as the
-/// nearest common word. Beam search costs roughly twice the CPU time, which on
-/// a dictation-length utterance is tens of milliseconds.
-const BEAM_SIZE: i32 = 5;
+/// Greedy decoding (`best_of: 1`) keeps local CPU dictation fast (~2-3x faster
+/// than 5-beam search) while `temperature = 0.0`, `initial_prompt`, and the
+/// anti-hallucination thresholds preserve technical spellings and stability.
+const GREEDY_BEST_OF: i32 = 1;
 
 /// Ceiling on the initial-prompt hint. Whisper's prompt shares a 448-token
 /// context with the decode itself and the reference implementation allows half
@@ -152,12 +150,13 @@ fn decode_threads() -> i32 {
     cores.saturating_sub(1).clamp(2, 8) as i32
 }
 
-/// Cached whisper context, keyed by the model file it was loaded from. Loading a
-/// context is expensive, so we keep the last one warm and only reload when the
-/// selected model changes.
+/// Cached whisper context and reusable decode state, keyed by the model file
+/// it was loaded from. Keeping both warm avoids reloading weights and avoids
+/// reallocating KV-cache/scratch buffers on every utterance.
 struct CachedWhisper {
     model_path: String,
-    ctx: WhisperContext,
+    _ctx: WhisperContext,
+    state: WhisperState,
 }
 
 static CONTEXT: Mutex<Option<CachedWhisper>> = Mutex::new(None);
@@ -172,11 +171,17 @@ pub fn reset_whisper() {
 /// Load `model_path` into `slot` unless it is the model already there.
 fn load_context(slot: &mut Option<CachedWhisper>, model_path: &str) -> Result<(), String> {
     if slot.as_ref().map(|c| c.model_path.as_str()) != Some(model_path) {
-        let ctx = WhisperContext::new_with_params(model_path, WhisperContextParameters::default())
+        let mut ctx_params = WhisperContextParameters::default();
+        ctx_params.flash_attn(true);
+        let ctx = WhisperContext::new_with_params(model_path, ctx_params)
             .map_err(|e| format!("Failed to load Whisper model: {e}"))?;
+        let state = ctx
+            .create_state()
+            .map_err(|e| format!("Failed to create Whisper state: {e}"))?;
         *slot = Some(CachedWhisper {
             model_path: model_path.to_string(),
-            ctx,
+            _ctx: ctx,
+            state,
         });
     }
     Ok(())
@@ -217,16 +222,10 @@ pub fn transcribe_wav(
         .lock()
         .map_err(|_| "Whisper context lock poisoned".to_string())?;
     load_context(&mut guard, &model_str)?;
-    let cached = guard.as_ref().unwrap();
+    let state = &mut guard.as_mut().unwrap().state;
 
-    let mut state = cached
-        .ctx
-        .create_state()
-        .map_err(|e| format!("Failed to create Whisper state: {e}"))?;
-
-    let mut params = FullParams::new(SamplingStrategy::BeamSearch {
-        beam_size: BEAM_SIZE,
-        patience: -1.0,
+    let mut params = FullParams::new(SamplingStrategy::Greedy {
+        best_of: GREEDY_BEST_OF,
     });
     params.set_n_threads(decode_threads());
     params.set_print_special(false);

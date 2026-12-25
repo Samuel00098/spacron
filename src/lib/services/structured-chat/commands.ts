@@ -142,6 +142,46 @@ export interface StructuredCommandContext {
   onSwitchAgent?: (agent: StructuredChatAgent, model: string | null, effort: string | null) => Promise<void>;
 }
 
+/**
+ * Open a side chat from this conversation, on the same model and effort, and
+ * ask `question` there if there is one. This chat and any running turn carry on.
+ */
+export async function openSideChat(
+  agent: string,
+  paneId: number,
+  question = '',
+  ensureStarted?: () => Promise<number | null>,
+): Promise<{ title: string; error?: undefined } | { error: string }> {
+  const provider = structuredChatProvider(agent);
+  if (!provider) return { error: 'Could not open a side chat from this conversation.' };
+  const unsent = question ? ` Your message was not sent: ${question}` : '';
+  let activePaneId = paneId;
+  let current = recordForPane(activePaneId);
+  if (!current && ensureStarted) {
+    const startedPane = await ensureStarted();
+    if (startedPane !== null) {
+      activePaneId = startedPane;
+      current = recordForPane(activePaneId);
+    }
+  }
+  const title = `Side: ${current?.title ?? provider.label}`.slice(0, 120);
+  const forked = await forkStructuredSession(activePaneId, { title });
+  if (!forked) return { error: 'Could not open a side chat from this conversation.' };
+  // The side chat gets its own tab in the right sidebar: this pane keeps its
+  // agent, and any running turn carries on.
+  const sidePane = await openStructuredRecordBeside(activePaneId, forked.id, question ? 'question' : 'chat');
+  if (sidePane == null) return { error: `Could not open a side chat.${unsent}` };
+  addSideChat({ paneId: sidePane, parentPaneId: activePaneId, projectId: recordForPane(sidePane)?.projectId ?? current?.projectId ?? null });
+  const side = provider.get(sidePane);
+  if (!side || side.status === 'failed' || side.status === 'closed') {
+    return { error: `The side chat could not start${side?.error ? `: ${side.error}` : '.'}${unsent}` };
+  }
+  // Not awaited: some agents answer only when the turn ends, and this chat
+  // must stay usable. Failures show in the side chat itself.
+  if (question) void provider.send(sidePane, question).catch((error) => console.warn('Side chat message failed', error));
+  return { title: forked.title ?? title };
+}
+
 export async function runStructuredCommand(
   agent: string,
   paneId: number,
@@ -415,33 +455,11 @@ export async function runStructuredCommand(
     case '/sidebar':
     case '/btw':
     case '/side': {
-      let activePaneId = paneId;
-      let current = recordForPane(activePaneId);
-      if (!current && context.ensureStarted) {
-        const startedPane = await context.ensureStarted();
-        if (startedPane !== null) {
-          activePaneId = startedPane;
-          current = recordForPane(activePaneId);
-        }
-      }
-      const title = `Side: ${current?.title ?? provider.label}`.slice(0, 120);
-      const forked = await forkStructuredSession(activePaneId, { title });
-      if (!forked) return { handled: true, error: 'Could not open a side chat from this conversation.' };
-      // The side chat gets its own tab in the right sidebar: this pane keeps its
-      // agent, and any running turn carries on.
-      const sidePane = await openStructuredRecordBeside(activePaneId, forked.id);
-      if (sidePane == null) return { handled: true, error: `Could not open a side chat.${arg ? ` Your message was not sent: ${arg}` : ''}` };
-      addSideChat({ paneId: sidePane, parentPaneId: activePaneId, projectId: recordForPane(sidePane)?.projectId ?? current?.projectId ?? null });
-      const side = provider.get(sidePane);
-      if (!side || side.status === 'failed' || side.status === 'closed') {
-        return { handled: true, error: `The side chat could not start${side?.error ? `: ${side.error}` : '.'}${arg ? ` Your message was not sent: ${arg}` : ''}` };
-      }
-      // Not awaited: some agents answer only when the turn ends, and this chat
-      // must stay usable. Failures show in the side chat itself.
-      if (arg) void provider.send(sidePane, arg).catch((error) => console.warn('Side chat message failed', error));
+      const opened = await openSideChat(agent, paneId, arg, context.ensureStarted);
+      if (opened.error !== undefined) return { handled: true, error: opened.error };
       return {
         handled: true,
-        output: `Opened a side chat in the right sidebar (“${forked.title}”)${arg ? ' and sent your message there' : ''}. This chat is untouched.`,
+        output: `Opened a side chat in the right sidebar (“${opened.title}”)${arg ? ' and sent your message there' : ''}. This chat is untouched.`,
       };
     }
     case '/terminal': {

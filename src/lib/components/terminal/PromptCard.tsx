@@ -72,7 +72,7 @@ export default function PromptCard({
   }
 
   return (
-    <div className={`tc-ask${locked ? ' locked' : ''}`} ref={rootRef} role="group" aria-label={`${agentLabel} is asking: ${prompt.question}`}>
+    <div className={`tc-ask user-only${locked ? ' locked' : ''}`} ref={rootRef} role="group" aria-label={`${agentLabel} is asking: ${prompt.question}`}>
       <div className="tc-ask-head">
         <span className="tc-ask-pulse" aria-hidden="true" />
         <span className="tc-ask-eyebrow">{agentLabel} needs your answer</span>

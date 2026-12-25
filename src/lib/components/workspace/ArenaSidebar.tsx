@@ -132,7 +132,8 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
     setMenu({ id, at, row });
   }
 
-  return <section className="bots-sidebar" aria-label="Agent Arena" style={{ flex: '0 0 auto' }}>
+  const arenaExpanded = !collapsed && history.length > 0;
+  return <section className={`bots-sidebar arena-sidebar${arenaExpanded ? ' is-open' : ''}`} aria-label="Agent Arena">
     <div className="bots-sidebar-heading">
       <button
         type="button"
@@ -169,7 +170,7 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
         </button>
       </div>
     </div>
-    {!collapsed && history.length > 0 && <div className="project-list-chats">{history.map(run => {
+    {arenaExpanded && <div className="project-list-chats arena-sidebar-list">{history.map(run => {
       const active = open && selected === run.id;
       const chats = run.competitors.flatMap(a => (a.chatId && sessions[a.chatId]) || []);
       const busy = chats.some(chat => chat.lifecycle === 'working');

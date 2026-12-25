@@ -2578,35 +2578,45 @@
 /* Bottom-docked Bots & Agent Arena stack in the left sidebar */
 .sidebar-bottom-stack {
   margin-top: auto;
-  flex: none;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
+  min-height: 0;
 }
 
 .sidebar-bottom-stack .bots-sidebar {
   margin-top: 0;
 }
 
-/* Outside a search the panel itself stays put: only the active chats scroll,
-   so Snoozed, Settled, Bots and Agent Arena keep their place at the bottom. */
+/* Outside a search the panel itself stays put: Active Chats, Snoozed, Settled,
+   Bots and Agent Arena arrange themselves cleanly based on which sections are
+   expanded. Each expanded section keeps its heading pinned at the top while
+   only its items scroll inside. */
 .projects-panel-body.is-docked {
   overflow: hidden;
   scrollbar-gutter: auto;
+  gap: 0;
 }
 
 .is-docked > .standalone-chats-sidebar {
   flex: 1 1 0;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.is-docked .project-list-chats {
+.is-docked > .standalone-chats-sidebar .project-list-chats {
   flex: 1 1 0;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .is-docked .chat-active-list {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: 88px;
   overflow: hidden auto;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
@@ -2616,26 +2626,137 @@
   flex-shrink: 0;
 }
 
-/* Opened sections scroll inside their own share instead of squeezing out the chats. */
+/* Snoozed & Settled: collapsed buckets take only their header height;
+   expanded buckets flex within a balanced share and scroll their items
+   beneath a pinned header. */
 .is-docked .chat-bottom-buckets {
   flex: 0 0 auto;
+  margin-top: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.is-docked .chat-bottom-buckets:has(.chat-collapsible-bucket.is-open) {
+  flex: 0 1 auto;
+  max-height: 55%;
+}
+
+/* When Bots or Arena is also open, give Active Chats and Settled a balanced share. */
+.is-docked:has(.sidebar-bottom-stack .bots-sidebar.is-open) .chat-bottom-buckets:has(.chat-collapsible-bucket.is-open) {
   max-height: 50%;
-  overflow: hidden auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .is-docked .chat-collapsible-bucket {
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
-.is-docked > .sidebar-bottom-stack {
+.is-docked .chat-collapsible-bucket.is-open {
+  flex: 0 1 auto;
+}
+
+/* If both Snoozed and Settled are open, neither can crowd out the other. */
+.is-docked .chat-bottom-buckets:has(.chat-collapsible-bucket.is-open ~ .chat-collapsible-bucket.is-open) > .chat-collapsible-bucket.is-open {
   max-height: 50%;
+}
+
+.is-docked .chat-collapsible-bucket > .earlier-chats-toggle {
+  flex: 0 0 auto;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.is-docked .chat-collapsible-bucket > .chat-slim-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 336px;
   overflow: hidden auto;
+  padding-bottom: 4px;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-.is-docked > .sidebar-bottom-stack > * {
+.is-docked .chat-collapsible-bucket > .chat-slim-list > * {
+  flex-shrink: 0;
+}
+
+/* Bots & Agent Arena: collapsed sections sit as compact headers at the bottom;
+   expanded sections keep their heading pinned at the top and scroll their own
+   items inside, sizing smoothly to what is open. */
+.is-docked > .sidebar-bottom-stack {
+  margin-top: 0;
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.is-docked > .sidebar-bottom-stack:has(.bots-sidebar.is-open) {
+  flex: 0 1 auto;
+  max-height: 58%;
+}
+
+.is-docked:has(.chat-collapsible-bucket.is-open) > .sidebar-bottom-stack:has(.bots-sidebar.is-open) {
+  max-height: 50%;
+}
+
+.is-docked > .sidebar-bottom-stack:has(.bots-sidebar.is-open ~ .bots-sidebar.is-open) {
+  max-height: 64%;
+}
+
+.is-docked:has(.chat-collapsible-bucket.is-open) > .sidebar-bottom-stack:has(.bots-sidebar.is-open ~ .bots-sidebar.is-open) {
+  max-height: 54%;
+}
+
+.is-docked > .sidebar-bottom-stack > .bots-sidebar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.is-docked > .sidebar-bottom-stack > .bots-sidebar.is-open {
+  flex: 0 1 auto;
+}
+
+.is-docked > .sidebar-bottom-stack .bots-sidebar-heading {
+  flex: 0 0 auto;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.is-docked > .sidebar-bottom-stack #bots-sidebar-list:not([hidden]),
+.is-docked > .sidebar-bottom-stack .arena-sidebar-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+/* Cap each expanded list to a comfortable number of visible items, then scroll
+   the rest inside: ~5 bots for Bots, ~4 thread cards for Agent Arena. */
+.is-docked > .sidebar-bottom-stack #bots-sidebar-list:not([hidden]) {
+  max-height: 204px;
+}
+
+.is-docked > .sidebar-bottom-stack .arena-sidebar-list {
+  max-height: 328px;
+}
+
+.is-docked > .sidebar-bottom-stack #bots-sidebar-list:not([hidden]) > *,
+.is-docked > .sidebar-bottom-stack .arena-sidebar-list > * {
   flex-shrink: 0;
 }

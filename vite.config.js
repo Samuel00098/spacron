@@ -54,7 +54,10 @@ export default defineConfig({
     // off while still flagging genuine regressions.
     chunkSizeWarningLimit: 800,
     rollupOptions: {
-      input: resolve('./index.html'),
+      input: {
+        main: resolve('./index.html'),
+        dash: resolve('./dash.html'),
+      },
       output: {
         // Split the largest third-party libraries into their own vendor chunks
         // so they stay cached across app-code changes and parse independently.

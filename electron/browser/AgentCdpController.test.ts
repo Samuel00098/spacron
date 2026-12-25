@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AgentCdpController } from './AgentCdpController';
+import { AgentCdpController, typingPace } from './AgentCdpController';
 import type { BrowserManager } from './BrowserManager';
 
 describe('AgentCdpController.endAgentTurn', () => {
@@ -215,5 +215,73 @@ describe('agent browser screenshots', () => {
       expect(browser.requestOpenPreview).toHaveBeenCalledWith('about:blank',
         expect.objectContaining({ partition: 'spacron-bot-1', snapToSidebar: false }));
     });
+  });
+});
+
+describe('agent browser typing', () => {
+  function setup(takeOverAfter = Infinity) {
+    const typed: string[] = [];
+    const contents = {
+      debugger: {
+        sendCommand: vi.fn(async (method: string, params?: { text?: string }) => {
+          if (method === 'Input.insertText') typed.push(params?.text ?? '');
+          return {};
+        }),
+      },
+    };
+    const browser = {
+      isHostedTab: () => false,
+      reportAgentActivity: vi.fn(),
+      reportAgentPointer: vi.fn(),
+      getAgentControlEpoch: () => 1,
+    };
+    const controller = new AgentCdpController(browser as unknown as BrowserManager) as unknown as {
+      ensureDebugger: unknown;
+      ensureAgentControl: unknown;
+      toolType: (tabId: string, args: Record<string, unknown>, totalMs?: number) => Promise<unknown>;
+    };
+    controller.ensureDebugger = async () => ({ wc: contents, state: { frameSessions: new Map(), refs: new Map() } });
+    controller.ensureAgentControl = () => {
+      if (typed.length >= takeOverAfter) throw new Error('The user took over.');
+    };
+    return { controller, typed };
+  }
+
+  it('types one letter at a time, keeping an emoji whole', async () => {
+    const { controller, typed } = setup();
+    await controller.toolType('tab', { text: 'Hi 👍🏽!' }, 100);
+    expect(typed).toEqual(['H', 'i', ' ', '👍🏽', '!']);
+  });
+
+  it('replaces an earlier search in a search box, and nothing else', async () => {
+    const { controller, typed } = setup();
+    const inner = controller as unknown as Record<string, unknown>;
+    const cleared = vi.fn();
+    inner.resolveTargetPoint = async () => ({ x: 1, y: 1 });
+    inner.movePointerTo = async () => {};
+    inner.dispatchPointer = async () => {};
+    inner.dispatchKey = async () => {};
+    inner.dispatchSelectAll = cleared;
+    inner.holdsOldSearch = async () => false;
+    await controller.toolType('tab', { target: 'e1', text: 'a' }, 100);
+    expect(cleared).not.toHaveBeenCalled();
+    inner.holdsOldSearch = async () => true;
+    await controller.toolType('tab', { target: 'e1', text: 'b' }, 100);
+    expect(cleared).toHaveBeenCalledOnce();
+    expect(typed).toEqual(['a', 'b']);
+  });
+
+  it('stops when the user takes over', async () => {
+    const { controller, typed } = setup(2);
+    await expect(controller.toolType('tab', { text: 'hello' }, 100)).rejects.toThrow('took over');
+    expect(typed).toEqual(['h', 'e']);
+  });
+
+  it('speeds up for long text and only then takes several letters at once', () => {
+    expect(typingPace(30)).toEqual({ perStep: 1, stepMs: 14 });
+    expect(typingPace(300)).toEqual({ perStep: 1, stepMs: 4000 / 300 });
+    const long = typingPace(10_000);
+    expect(long.perStep).toBeGreaterThan(1);
+    expect(Math.ceil(10_000 / long.perStep) * long.stepMs).toBeLessThan(4_100);
   });
 });

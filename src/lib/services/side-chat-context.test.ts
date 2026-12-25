@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildProjectBriefMessage } from './orchestrator/agent-charter';
 import {
+  beginSideChat,
   buildSideChatContext,
   clearPaneContext,
+  endSideChat,
+  noteSideMessage,
   paneWireText,
   setPaneContext,
   paneContextDelivered,
   sideChatContextFor,
+  sideQuestionLocked,
   stripSideChatContext,
   typedPrompt,
   waitingPaneContext,
@@ -53,6 +57,31 @@ describe('side chat context', () => {
     paneContextDelivered(902);
     expect(sent).toHaveBeenCalledTimes(1);
     expect(paneWireText(902, 'Go on').text).toBe('Go on');
+  });
+
+  it('locks a side chat to its first question until the user types again', () => {
+    beginSideChat(903, true);
+    setPaneContext(903, buildSideChatContext([{ kind: 'user', text: 'earlier' }])!, () => {});
+    expect(noteSideMessage(903)).toBe(true);
+    const first = paneWireText(903, 'why?');
+    expect(first.text).toContain('Only answer that question');
+    expect(typedPrompt(first.text)).toBe('why?');
+    first.sent();
+    expect(sideQuestionLocked(903)).toBe(true);
+
+    expect(noteSideMessage(903)).toBe(false);
+    expect(sideQuestionLocked(903)).toBe(false);
+    const second = paneWireText(903, 'now fix it');
+    expect(second.text).toContain('that limit has ended');
+    second.sent();
+    expect(paneWireText(903, 'thanks').text).toBe('thanks');
+    endSideChat(903);
+  });
+
+  it('leaves subagent and other chats alone', () => {
+    expect(noteSideMessage(904)).toBe(false);
+    expect(sideQuestionLocked(904)).toBe(false);
+    expect(paneWireText(904, 'do it').text).toBe('do it');
   });
 
   it('strips the block from an echoed prompt', () => {

@@ -70,6 +70,22 @@ export interface AgentToolContext {
 }
 
 /** Quiet time after a tool call before the agent is taken to be done with the tab. */
+/** Longest one field may take to type, letter by letter. */
+const TYPE_TOTAL_MS = 4_000;
+/** The same for all the fields of one form together. */
+const TYPE_FORM_TOTAL_MS = 10_000;
+
+/**
+ * How to type `count` letters so it looks like a person: one at a time, faster
+ * for longer text, and a few at a time only when it would not fit in `totalMs`.
+ */
+export function typingPace(count: number, totalMs = TYPE_TOTAL_MS): { perStep: number; stepMs: number } {
+  const minStepMs = 12;
+  const perStep = Math.max(1, Math.ceil((count * minStepMs) / totalMs));
+  const steps = Math.max(1, Math.ceil(count / perStep));
+  return { perStep, stepMs: Math.min(14, Math.max(minStepMs, totalMs / steps)) };
+}
+
 const AGENT_IDLE_RELEASE_MS = 2 * 60_000;
 
 export class AgentCdpController {
@@ -975,11 +991,11 @@ export class AgentCdpController {
         // Keep the navigation tool's normal error handling.
       }
       text = text.slice(0, 120);
-      const duration = Math.max(420, Math.min(1100, Array.from(text).length * 35));
-      await this.pauseForVisibleAction(tabId, 160);
+      const duration = Math.max(160, Math.min(350, Array.from(text).length * 10));
+      await this.pauseForVisibleAction(tabId, 40);
       this.browser.reportAgentActivity(tabId, 'typing');
       this.browser.reportAgentNavigation(tabId, text, duration);
-      await this.pauseForVisibleAction(tabId, duration + 160);
+      await this.pauseForVisibleAction(tabId, duration + 40);
     }
 
     this.browser.reportAgentActivity(tabId, 'waiting');
@@ -1135,7 +1151,7 @@ export class AgentCdpController {
     ).catch(() => null) as { result?: { value?: boolean } } | null;
     if (result?.result?.value === true) {
       this.browser.reportAgentActivity(tabId, 'scrolling');
-      await this.pauseForVisibleAction(tabId, 420);
+      await this.pauseForVisibleAction(tabId, 160);
     }
   }
 
@@ -1241,8 +1257,8 @@ export class AgentCdpController {
       await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x: to.x, y: to.y, buttons });
       return;
     }
-    const duration = Math.min(900, 260 + distance * 0.5);
-    const stepMs = 30;
+    const duration = Math.min(260, 100 + distance * 0.15);
+    const stepMs = 16;
     const steps = Math.max(4, Math.round(duration / stepMs));
     // One bend per move, up to ~12% of the distance, either side.
     const bend = (Math.random() < 0.5 ? -1 : 1) * Math.min(80, distance * 0.12) * (0.4 + Math.random() * 0.6);
@@ -1258,7 +1274,7 @@ export class AgentCdpController {
       if (i < steps) await this.pauseForVisibleAction(tabId, stepMs);
     }
     // A short settle before the hand commits to the click or the keys.
-    await this.pauseForVisibleAction(tabId, 90 + Math.random() * 70);
+    await this.pauseForVisibleAction(tabId, 20 + Math.random() * 20);
   }
 
   private async toolClick(tabId: string, args: Record<string, unknown>) {
@@ -1280,7 +1296,7 @@ export class AgentCdpController {
         clickCount: i,
       });
       // A real press is held for a moment before the finger lifts.
-      if (hostedClick) await this.pauseForVisibleAction(tabId, 60 + Math.random() * 50);
+      if (hostedClick) await this.pauseForVisibleAction(tabId, 25 + Math.random() * 15);
       await this.dispatchPointer(tabId, wc, {
         type: 'mouseReleased',
         x: pt.x,
@@ -1301,7 +1317,7 @@ export class AgentCdpController {
     return { content: [{ type: 'text', text: `Hovered ${target}` }] };
   }
 
-  private async toolType(tabId: string, args: Record<string, unknown>) {
+  private async toolType(tabId: string, args: Record<string, unknown>, totalMs = TYPE_TOTAL_MS) {
     const { wc, state } = await this.ensureDebugger(tabId);
     const target = String(args.target || args.ref || '');
     const text = String(args.text ?? '');
@@ -1362,33 +1378,31 @@ export class AgentCdpController {
     if (editable?.result?.value === false) {
       throw new Error(`Nothing editable is focused in this tab${target ? ` after clicking '${target}'` : ''}; click a text field first. Nothing was typed.`);
     }
-    if (args.clear) {
+    if (args.clear || (target && args.clear !== false && await this.holdsOldSearch(wc))) {
       await this.dispatchSelectAll(tabId, wc, state);
       await this.dispatchKey(tabId, wc, state, 'Backspace');
     }
 
     const hosted = this.browser.isHostedTab(tabId, wc);
-    if (hosted && text && text.length <= 400 && !args.slowly) {
-      // Type like a person: a few characters at a time with uneven timing and
-      // a slightly longer beat after spaces and punctuation. Capped at ~6s.
+    if (!args.slowly) {
+      // Type like a person: one letter at a time with uneven timing and a
+      // slightly longer beat at spaces and punctuation. Never pasted at once.
       const segments = Array.from(new Intl.Segmenter().segment(text), ({ segment }) => segment);
-      const perChar = Math.min(85, 6000 / segments.length);
-      for (let index = 0; index < segments.length; index++) {
-        const segment = segments[index];
-        await this.pauseForVisibleAction(tabId, perChar * (0.5 + Math.random()) * (/[\s.,;:!?]/.test(segment) ? 1.8 : 1));
-        await insertHostedText(wc, state.frameSessions, segment);
+      const { perStep, stepMs } = typingPace(segments.length, totalMs);
+      for (let index = 0; index < segments.length; index += perStep) {
+        const step = segments.slice(index, index + perStep).join('');
+        const beat = perStep === 1 && /[\s.,;:!?]/.test(step) ? 1.6 : 1;
+        await this.pauseForVisibleAction(tabId, stepMs * (0.5 + Math.random()) * beat);
+        if (hosted) await insertHostedText(wc, state.frameSessions, step);
+        else await wc.debugger.sendCommand('Input.insertText', { text: step });
       }
-    } else if (args.slowly) {
+    } else {
       for (const ch of text) {
         this.ensureAgentControl(tabId);
         // Only plain ASCII characters have a key of their own to press.
         if (hosted && !/^[ -~]$/.test(ch)) await insertHostedText(wc, state.frameSessions, ch);
         else await this.dispatchKey(tabId, wc, state, ch);
       }
-    } else if (hosted) {
-      await insertHostedText(wc, state.frameSessions, text);
-    } else {
-      await wc.debugger.sendCommand('Input.insertText', { text });
     }
 
     if (args.submit) {
@@ -1398,8 +1412,24 @@ export class AgentCdpController {
     return { content: [{ type: 'text', text: `Typed ${text.length} characters into ${target || 'focused element'}` }] };
   }
 
+  /** Whether the focused field is a search box with an earlier search in it, which a new one replaces. */
+  private async holdsOldSearch(wc: WebContents): Promise<boolean> {
+    const answer = await wc.debugger.sendCommand('Runtime.evaluate', {
+      expression: `(() => {
+        let el = document.activeElement;
+        while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+        if (!el || !/^(INPUT|TEXTAREA)$/.test(el.tagName) || !el.value) return false;
+        return el.type === 'search' || el.getAttribute('role') === 'searchbox' || !!el.closest('[role="search"]')
+          || /search/i.test([el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' '));
+      })()`,
+      returnByValue: true,
+    }).catch(() => undefined) as { result?: { value?: boolean } } | undefined;
+    return answer?.result?.value === true;
+  }
+
   private async toolFillForm(tabId: string, args: Record<string, unknown>) {
     const fields = Array.isArray(args.fields) ? (args.fields as Array<Record<string, unknown>>) : [];
+    const perField = Math.min(TYPE_TOTAL_MS, TYPE_FORM_TOTAL_MS / Math.max(1, fields.length));
     for (const f of fields) {
       const type = String(f.type || 'textbox');
       const target = String(f.target || f.ref || '');
@@ -1409,7 +1439,7 @@ export class AgentCdpController {
       } else if (type === 'checkbox' || type === 'radio') {
         await this.toolClick(tabId, { target });
       } else {
-        await this.toolType(tabId, { target, text: value });
+        await this.toolType(tabId, { target, text: value }, perField);
       }
     }
     return { content: [{ type: 'text', text: `Filled ${fields.length} form field(s).` }] };
@@ -1497,7 +1527,7 @@ export class AgentCdpController {
     if (!key) throw new Error('key is required');
     if (this.browser.isHostedTab(tabId, wc)) {
       this.browser.reportAgentActivity(tabId, 'typing');
-      await this.pauseForVisibleAction(tabId, 120 + Math.random() * 100);
+      await this.pauseForVisibleAction(tabId, 30 + Math.random() * 20);
     }
     await this.dispatchKey(tabId, wc, state, key);
     return { content: [{ type: 'text', text: `Pressed key ${key}` }] };

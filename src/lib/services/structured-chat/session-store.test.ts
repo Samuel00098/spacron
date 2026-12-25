@@ -145,6 +145,7 @@ import {
   listProjectListChatRecords,
   createStandaloneStructuredRecord,
   listStandaloneStructuredRecords,
+  revealPillChat,
   updateStandaloneStructuredRecord,
   deleteStandaloneStructuredRecord,
   migrateLegacyStandaloneRecords,
@@ -861,6 +862,13 @@ describe('structured session store', () => {
     // Once only: the new agent has its own session from here.
     expect(paneWireText(16, 'And a test').text).not.toContain('taking over');
     expect(get(structuredSessions)[record.id]).toMatchObject({ seedContext: false, handoverFrom: null });
+  });
+
+  it('keeps a chat run by the pill out of the list until it is opened', () => {
+    const task = createStandaloneStructuredRecord({ provider: 'codex', fromPill: true });
+    expect(listStandaloneStructuredRecords().map((r) => r.id)).not.toContain(task.id);
+    revealPillChat(task.id);
+    expect(listStandaloneStructuredRecords().map((r) => r.id)).toContain(task.id);
   });
 
   it('manages standalone records and migrates legacy standalone threads once idempotently', async () => {

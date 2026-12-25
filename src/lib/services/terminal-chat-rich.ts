@@ -154,6 +154,48 @@ export function parseApplyPatch(patch: string): FileChange[] {
   return changes;
 }
 
+/**
+ * Claude Code often edits files with a shell command instead of its edit tool,
+ * and reports what that changed beside the command's result.
+ */
+function shellEditChanges(diff: Record<string, unknown>): FileChange[] {
+  const changes = (Array.isArray(diff.files) ? diff.files : []).flatMap((value): FileChange[] => {
+    const file = record(value);
+    const path = str(file?.filePath);
+    if (!file || !path) return [];
+    const lines = (Array.isArray(file.hunks) ? file.hunks : []).flatMap((hunk): DiffLine[] => {
+      const raw = record(hunk)?.lines;
+      return (Array.isArray(raw) ? raw : []).flatMap((line): DiffLine[] => {
+        const text = str(line)?.replace(/\r$/, '');
+        if (!text || text.startsWith('\\')) return [];
+        return [{ type: text[0] === '+' ? 'add' : text[0] === '-' ? 'del' : 'ctx', text: text.slice(1) }];
+      });
+    });
+    // A long diff is shortened; the true totals then come separately.
+    const totals = record(file.changedLines);
+    const shown = count(lines);
+    return [{
+      path,
+      kind: file.deleted === true ? 'delete' : file.created === true ? 'write' : 'edit',
+      lines,
+      added: typeof totals?.added === 'number' ? totals.added : shown.added,
+      removed: typeof totals?.removed === 'number' ? totals.removed : shown.removed,
+    }];
+  });
+  // Files past the report's limit are only named.
+  const listed = new Set(changes.map((change) => change.path));
+  const created = new Set(Array.isArray(diff.createdFiles) ? diff.createdFiles : []);
+  for (const value of Array.isArray(diff.changedFiles) ? diff.changedFiles : []) {
+    const path = str(value);
+    if (!path || listed.has(path)) continue;
+    listed.add(path);
+    changes.push({ path, kind: created.has(path) ? 'write' : 'edit', lines: [], added: 0, removed: 0 });
+  }
+  return changes;
+}
+
+const PATCH_FILE = /^\*\*\* (Add|Update|Delete) File:/m;
+
 /** The file changes one tool call made, when it is an edit, write or patch. */
 export function fileChangesFor(item: TerminalChatItem): FileChange[] {
   if (item.kind !== 'tool' || item.toolStatus === 'error') return [];
@@ -162,7 +204,11 @@ export function fileChangesFor(item: TerminalChatItem): FileChange[] {
   if (!data && EDIT_TOOLS.has(toolName) && item.toolInput?.startsWith('{')) {
     try { data = record(JSON.parse(item.toolInput)); } catch { /* An older transcript may have clipped the input. */ }
   }
+  // Codex reports an edit as patch text.
+  if (!data && EDIT_TOOLS.has(toolName) && item.toolInput && PATCH_FILE.test(item.toolInput)) return parseApplyPatch(item.toolInput);
   if (!data) return [];
+  const shellDiff = record(data.bashEditDiff);
+  if (shellDiff) return shellEditChanges(shellDiff);
   if (Array.isArray(data.fileDiffs) && data.fileDiffs.length) {
     return data.fileDiffs.flatMap((value): FileChange[] => {
       const diff = record(value);
@@ -186,8 +232,8 @@ export function fileChangesFor(item: TerminalChatItem): FileChange[] {
     return [{ path: location, kind, lines: [], added: 0, removed: 0 }];
   });
   if (!path) return locationChanges();
-  const oldText = str(data.old_string) ?? str(data.oldString) ?? (toolName === 'edit_file' ? str(data.Target) : null);
-  const newText = str(data.new_string) ?? str(data.newString) ?? (toolName === 'edit_file' ? str(data.Replacement) : null);
+  const oldText = str(data.old_string) ?? str(data.oldString) ?? str(data.oldText) ?? (toolName === 'edit_file' ? str(data.Target) : null);
+  const newText = str(data.new_string) ?? str(data.newString) ?? str(data.newText) ?? (toolName === 'edit_file' ? str(data.Replacement) : null);
   if (oldText != null && newText != null) {
     const lines = lineDiff(oldText, newText);
     return [{ path, kind: 'edit', lines, ...count(lines) }];
@@ -197,8 +243,8 @@ export function fileChangesFor(item: TerminalChatItem): FileChange[] {
     for (const edit of data.edits) {
       const e = record(edit);
       if (!e) continue;
-      const before = str(e.old_string) ?? str(e.oldString) ?? '';
-      const after = str(e.new_string) ?? str(e.newString) ?? '';
+      const before = str(e.old_string) ?? str(e.oldString) ?? str(e.oldText) ?? '';
+      const after = str(e.new_string) ?? str(e.newString) ?? str(e.newText) ?? '';
       lines.push(...lineDiff(before, after));
     }
     return lines.length ? [{ path, kind: 'edit', lines, ...count(lines) }] : [];
@@ -220,6 +266,10 @@ export interface FileRollup {
   removed: number;
   created: boolean;
   deleted: boolean;
+  /** Changed by a terminal command, not by an edit the agent reported. */
+  byCommand?: boolean;
+  /** Set when this is a whole folder git ignores: how many files changed in it. */
+  count?: number;
 }
 
 /** Every file a run of items changed, merged per path, in first-touched order. */
@@ -247,9 +297,9 @@ export type TodoStatus = 'pending' | 'in_progress' | 'completed';
 export interface TodoItem { text: string; status: TodoStatus }
 
 function todoStatus(value: unknown): TodoStatus {
-  const s = String(value ?? '').toLowerCase().replace(/[\s-]/g, '_');
+  const s = String(value ?? '').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().replace(/[\s-]+/g, '_');
   if (s === 'completed' || s === 'done' || s === 'complete' || s === 'finished' || s === 'skipped' || s === 'cancelled' || s === 'canceled') return 'completed';
-  if (s === 'in_progress' || s === 'active' || s === 'running' || s === 'working' || s === 'doing') return 'in_progress';
+  if (s === 'in_progress' || s === 'inprogress' || s === 'active' || s === 'running' || s === 'working' || s === 'doing') return 'in_progress';
   return 'pending';
 }
 
@@ -848,6 +898,11 @@ const PLAN_TOOLS = new Set([
 ]);
 const COMMAND_TOOLS = new Set(['bash', 'shell', 'exec_command', 'local_shell', 'local_shell_call', 'exec', 'run_terminal_cmd', 'powershell', 'terminal', 'execute_command', 'run_shell_command', 'run_command', 'command', 'bashoutput', 'shell_command']);
 
+/** Whether this call ran a terminal command, whatever the agent calls that tool. */
+export function isCommandTool(item: TerminalChatItem): boolean {
+  return item.kind === 'tool' && (COMMAND_TOOLS.has((item.toolName ?? '').trim().toLowerCase()) || record(item.toolData)?.acpKind === 'execute');
+}
+
 /** What a command line does, the way Codex classifies its own shell calls. */
 function commandCategory(command: string): ToolCategory {
   const words = command.trim().replace(/^(?:cd\s+\S+\s*(?:&&|;)\s*)+/, '').split(/\s+/);
@@ -865,7 +920,9 @@ export function toolCategory(item: TerminalChatItem): ToolCategory {
   if (name.startsWith('mcp__') || name.startsWith('mcp_')) return 'mcp';
   if (subagentFor(item)) return 'subagent';
   if (todosFor(item)) return 'todoList';
-  if (fileChangesFor(item).length || EDIT_TOOLS.has(name)) return 'fileChange';
+  // A shell command that also changed files still reads as the command it ran.
+  const shellEdit = COMMAND_TOOLS.has(name) && record(record(item.toolData)?.bashEditDiff);
+  if (!shellEdit && (fileChangesFor(item).length || EDIT_TOOLS.has(name))) return 'fileChange';
   if (COMMAND_TOOLS.has(name)) return commandCategory(item.toolInput ?? '');
   if (READ_TOOLS.has(name) || acpKind === 'read') return 'read';
   if (SEARCH_TOOLS.has(name) || acpKind === 'search') return 'search';

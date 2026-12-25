@@ -1,7 +1,7 @@
 import { builtinAcpLauncher } from '$lib/services/acp-launchers';
 import { getAcpCommandOverride, getDiscoveredAcpCommand } from '$lib/stores/acpRegistry';
 /** One ACP client for agents whose CLI exposes `session/new`/`session/prompt`. */
-import { paneContextDelivered, paneWireText, stripSideChatContext } from '$lib/services/side-chat-context';
+import { paneContextDelivered, paneWireText, sideQuestionLocked, stripSideChatContext } from '$lib/services/side-chat-context';
 import { autoCompactDue, autoCompactNotice, offersCompact, resetAutoCompact } from './auto-compact';
 import {
   ACP_NO_CLIENT_TOOLS,
@@ -21,6 +21,7 @@ import { acpApprovalDecision } from '$lib/services/acp-approval-policy';
 import { chooseAntigravityAcpMode } from '$lib/services/acp-permission-modes';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
 import { get } from '$lib/stores/storeCompat';
+import { autoAllowsDesktopTool } from '$lib/services/desktop-tool-approval';
 import { chatAutoAnswerInline } from '$lib/stores/settings';
 import type { ContextTokenStats, TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredAccess, StructuredApproval, StructuredApprovalOption, StructuredChatState, StructuredModel } from './codex-session';
@@ -403,6 +404,11 @@ export function permissionModeFor(modes: readonly string[], access: StructuredAc
   // Only an explicit `default`: Cursor's `ask` mode is read-only Q&A, not
   // "ask before acting".
   return pick('default');
+}
+
+/** What a side chat that only answers a question may ask to do. */
+export function questionAllowsKind(kind: string | null): boolean {
+  return ['read', 'search', 'fetch', 'think'].includes(String(kind ?? '').toLowerCase());
 }
 
 /**
@@ -1098,6 +1104,11 @@ function makeProvider(agent: string): StructuredChatProvider {
         return;
       }
       const toolKind = str(toolCall?.kind);
+      // A side chat answering a question may read, and nothing else.
+      if (sideQuestionLocked(sessionId) && !questionAllowsKind(toolKind)) {
+        void sessions.get(sessionId)?.session.respond(request.requestId, permissionOutcome(options, 'decline')).catch(() => undefined);
+        return;
+      }
       const outcome = agent === 'antigravity'
         ? acpApprovalDecision(
             access === 'ask' ? 'supervised' : access,
@@ -1106,7 +1117,8 @@ function makeProvider(agent: string): StructuredChatProvider {
             { toolCallId: str(toolCall?.toolCallId) ?? undefined },
           )
         : null;
-      if (outcome || (agent !== 'antigravity' && autoApproves(access, toolKind, autoAnswer))) {
+      if (outcome || (agent !== 'antigravity' && autoApproves(access, toolKind, autoAnswer))
+        || (toolKind !== 'execute' && autoAllowsDesktopTool(str(toolCall?.title) ?? ''))) {
         void sessions.get(sessionId)?.session.respond(request.requestId, permissionOutcome(options, 'accept', outcome?.option.id)).catch(() => undefined);
         return;
       }

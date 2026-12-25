@@ -186,9 +186,13 @@ export const showAgentBrowserCursor = persistentWritable('showAgentBrowserCursor
 export const agentBrowserAutoShow = persistentWritable('agentBrowserAutoShow', true);
 export const agentBrowserTools = persistentWritable('agentBrowserTools', false);
 // Computer use (docs/computer-use.md): agents may ask to see the user's desktop
-// windows. OFF by default, and while off the tools are not even listed to
-// agents. Even when on, every window needs the user's per-agent permission.
-export const computerUse = persistentWritable('computerUse', false);
+// windows. ON by default; while off the tools are not even listed to agents.
+// Even when on, every window needs the user's per-agent permission, except for
+// the computer agent on full access (services/computer-agent.ts).
+export const computerUse = persistentWritable('computerUse', true);
+// Agents in the app use any window without asking. Payments, passwords and
+// account access still ask (services/computer-use-access.ts).
+export const computerUseFullAccess = persistentWritable('computerUseFullAccess', false);
 // Apps (image names like `slack.exe`) agents may never see or control, on top
 // of the built-in list of password managers and security prompts.
 export const computerUseBlockedApps = persistentWritable<string[]>('computerUseBlockedApps', []);
@@ -300,8 +304,8 @@ export const agentDefaultArgs = persistentWritable<Record<string, string>>('agen
 export const agentDefaultEnv = persistentWritable<Record<string, Record<string, string>>>('agentDefaultEnv', {});
 
 // Window
-export type CloseBehavior = 'quit' | 'minimize';
-export const closeBehavior = persistentWritable<CloseBehavior>('closeBehavior', 'quit');
+export type CloseBehavior = 'background' | 'quit' | 'minimize';
+export const closeBehavior = persistentWritable<CloseBehavior>('closeBehavior', 'background');
 
 // ── AI providers & models ──
 // Voice refinement and AI commit messages route through one of several
@@ -904,7 +908,7 @@ export function getDefaultVoiceInputModel(provider: VoiceInputProviderId): strin
   }
 }
 
-export const voiceRefinementEnabled = persistentWritable('voiceRefinementEnabled', false);
+export const voiceRefinementEnabled = persistentWritable('voiceRefinementEnabled', true);
 /**
  * Custom vocabulary for the AI polish pass, comma-separated ("Spacron,
  * Parakeet, zustand, onnxruntime"). WhisperFlow's accuracy trick: speech
@@ -975,12 +979,28 @@ export function voiceInputUsesModelTranscription(provider: VoiceInputProviderId)
   return isCustomProviderId(provider) || provider === 'google' || provider === 'openai' || provider === 'groq' || provider === 'openrouter' || provider === 'vercel' || provider === 'fish' || provider === 'ollama' || provider === 'lmstudio' || provider === 'local';
 }
 
+/**
+ * Models to clean up dictation with when the user has not picked one, best
+ * first. The cleanup sits between speaking and seeing the words, so these are
+ * the quick models, not each provider's general default.
+ */
+const FAST_VOICE_AI_MODELS: Partial<Record<AiProviderId, string[]>> = {
+  groq: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'],
+  google: ['gemini-2.5-flash-lite', 'gemini-2.5-flash'],
+  openai: ['gpt-4.1-mini', 'gpt-4o-mini'],
+  anthropic: ['claude-haiku-4-5-20251001'],
+};
+
+export function fastVoiceAiModels(provider: AiProviderId): string[] {
+  return FAST_VOICE_AI_MODELS[provider] ?? [];
+}
+
 export const currentVoiceAiModel = derived(
   [voiceAiProvider, voiceAiModelByProvider],
   ([$provider, $map]) => {
     const def = getProviderDef($provider);
     const remembered = $map[$provider];
-    return remembered && remembered.trim() ? remembered : def.defaultModel;
+    return remembered && remembered.trim() ? remembered : fastVoiceAiModels($provider)[0] ?? def.defaultModel;
   }
 );
 
@@ -1258,14 +1278,14 @@ export function resetSettingsToDefault() {
   keepSystemAwake.set(false);
   autoSettleEnabled.set(true);
   autoSettleIdleMs.set(5 * 60 * 1000);
-  closeBehavior.set('quit');
+  closeBehavior.set('background');
   aiProvider.set('chatgpt');
   aiModelByProvider.set({});
   aiBaseUrlByProvider.set({});
   aiGhostTextEnabled.set(false);
   aiCompletionProvider.set('groq');
   aiCompletionModelByProvider.set({});
-  voiceRefinementEnabled.set(false);
+  voiceRefinementEnabled.set(true);
   voiceInputProvider.set('webspeech');
   voiceInputModelByProvider.set({});
   voiceAiProvider.set('groq');

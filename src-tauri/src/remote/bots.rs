@@ -54,9 +54,10 @@ pub(crate) const BOX_TOOLS_KEY: &str = "spacron-box";
 /// Spacron's own MCP server on the desktop (`spacron-mcp`) and its desktop
 /// tools (computer use on this PC, Windows; see docs/computer-use.md).
 pub(crate) const SPACRON_TOOLS_KEY: &str = "spacron-mcp";
-const PC_DESKTOP_TOOLS: [&str; 10] = [
-    "desktop_list_windows", "desktop_ui_tree", "desktop_screenshot", "desktop_find", "desktop_click",
-    "desktop_type", "desktop_key", "desktop_scroll", "desktop_drag", "desktop_focus_window",
+const PC_DESKTOP_TOOLS: [&str; 12] = [
+    "desktop_list_windows", "desktop_ui_tree", "desktop_screenshot", "desktop_find", "desktop_annotate",
+    "desktop_click", "desktop_type", "desktop_key", "desktop_scroll", "desktop_drag",
+    "desktop_focus_window", "desktop_actions",
 ];
 const BOX_DESKTOP_TOOLS: [&str; 7] = [
     "desktop_screenshot", "desktop_list_windows", "desktop_click", "desktop_type", "desktop_key", "desktop_scroll", "desktop_launch",
@@ -335,7 +336,7 @@ fn browser_prompt(bot: &BoxBot) -> String {
         "\n\nYou have a web browser through the browser_* tools (browser_navigate, browser_snapshot, browser_click, browser_type, browser_take_screenshot, browser_tabs). Whenever the user or your job asks you to use the browser, open a website, or interact with web pages, use browser_navigate and the other browser_* tools."
     };
     format!(
-        "{introduction}\n\nAfter navigation or a page-changing action, use browser_snapshot to check the current page and verify the result. Use element refs from the latest snapshot. If a ref is stale or an element cannot be found, snapshot again and use the current ref for the intended control. Use browser_tabs with action=list when a link opens another tab or the active tab is unclear.\n\nIf you land on a wrong page or an error page, check the URL and the error before choosing a recovery. Use browser_navigate_back if the previous page was useful. If the error is in a disposable tab you opened for this job, list tabs and close that specific tab with browser_tabs action=close and its index, then select the working tab or navigate to the corrected URL. Close only tabs you opened for this job. Get a fresh snapshot after recovery. Retry only after correcting the URL, tab, or element ref, or after a transient condition has cleared. For an action with side effects, check whether it already succeeded before attempting it again. Respect access denials and report the blocker if recovery fails."
+        "{introduction}\n\nUse browser_navigate to open a site. To search a site that is open, such as YouTube or Google, use the search box on its page: browser_type with submit, not a results URL.\n\nAfter navigation or a page-changing action, use browser_snapshot to check the current page and verify the result. Use element refs from the latest snapshot. If a ref is stale or an element cannot be found, snapshot again and use the current ref for the intended control. Use browser_tabs with action=list when a link opens another tab or the active tab is unclear.\n\nIf you land on a wrong page or an error page, check the URL and the error before choosing a recovery. Use browser_navigate_back if the previous page was useful. If the error is in a disposable tab you opened for this job, list tabs and close that specific tab with browser_tabs action=close and its index, then select the working tab or navigate to the corrected URL. Close only tabs you opened for this job. Get a fresh snapshot after recovery. Retry only after correcting the URL, tab, or element ref, or after a transient condition has cleared. For an action with side effects, check whether it already succeeded before attempting it again. Respect access denials and report the blocker if recovery fails."
     )
 }
 
@@ -1159,13 +1160,53 @@ pub(crate) fn run_now(args: Value, root: &Path) -> Result<Value, String> {
 /// How long `ask_bot` waits for the other bot's answer.
 const ASK_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
-/// The other bots a bot may talk to: name, id and what they are for.
-pub(crate) fn peers(root: &Path, from_bot_id: &str) -> Vec<Value> {
+/// The bots a caller may talk to: name, id, what they are for, and whether busy.
+/// Pass `Some(bot_id)` when a bot is asking so it does not see itself; `None`
+/// for a project chat or other non-bot caller returns every bot.
+pub(crate) fn peers(root: &Path, from_bot_id: Option<&str>) -> Vec<Value> {
     let config: BotsConfig = read_json(&dir(root).join("bots.json"));
-    config.bots.iter().filter(|b| b.id != from_bot_id).map(|b| {
+    config.bots.iter().filter(|b| from_bot_id.map_or(true, |id| b.id != id)).map(|b| {
         let about: String = b.instructions.trim().chars().take(160).collect();
-        json!({ "id": b.id, "name": b.name, "about": about, "busy": is_running(root, &b.id) })
+        json!({
+            "id": b.id,
+            "name": b.name,
+            "about": about,
+            "agent": b.agent,
+            "busy": is_running(root, &b.id),
+        })
     }).collect()
+}
+
+/// Read recent completed chat exchanges for a bot, oldest first.
+pub(crate) fn read_bot_chat(root: &Path, target: &str, limit: usize) -> Result<Value, String> {
+    let config: BotsConfig = read_json(&dir(root).join("bots.json"));
+    let bot = find_peer(&config, target)
+        .ok_or_else(|| format!("No bot called \"{}\". Use list_bots to see who is there.", target.trim()))?;
+    let runs: Vec<BotRun> = read_json(&dir(root).join("runs.json"));
+    let take_n = limit.clamp(1, 20);
+    let mut recent: Vec<&BotRun> = runs.iter()
+        .filter(|r| r.bot_id == bot.id && r.status == "completed")
+        .take(take_n)
+        .collect();
+    recent.reverse();
+    let messages: Vec<Value> = recent.into_iter().map(|run| {
+        json!({
+            "runId": run.id,
+            "trigger": run.trigger,
+            "startedAt": run.started_at,
+            "finishedAt": run.finished_at,
+            "message": run.message,
+            "reply": reply_tail(root, run),
+        })
+    }).collect();
+    let about: String = bot.instructions.trim().chars().take(240).collect();
+    Ok(json!({
+        "id": bot.id,
+        "name": bot.name,
+        "about": about,
+        "busy": is_running(root, &bot.id),
+        "messages": messages,
+    }))
 }
 
 /// Only Full-access bots may start other bots, so a limited bot cannot lend
@@ -1181,24 +1222,45 @@ fn find_peer<'a>(config: &'a BotsConfig, target: &str) -> Option<&'a BoxBot> {
         .or_else(|| config.bots.iter().find(|b| b.name.trim().eq_ignore_ascii_case(t)))
 }
 
-/// One bot asks another a question and waits for its reply. The other bot
-/// runs once with the message, in its own home. A bot that is already running
-/// cannot be asked, which also stops two bots asking each other in a loop.
-pub(crate) async fn ask_bot(root: &Path, from_bot_id: &str, target: &str, message: &str) -> Result<String, String> {
+/// Ask a bot a question or give it a task. When `wait` is true, blocks until
+/// the bot finishes and returns its reply; when false, starts the run and
+/// returns immediately with `{ started, botId, botName, runId }`.
+/// A bot that is already running cannot be asked, which also stops loops.
+pub(crate) async fn ask_bot(
+    root: &Path,
+    from_bot_id: Option<&str>,
+    target: &str,
+    message: &str,
+    wait: bool,
+) -> Result<String, String> {
     let message = message.trim();
     if message.is_empty() {
         return Err("Say what you want to ask.".into());
     }
     let config: BotsConfig = read_json(&dir(root).join("bots.json"));
     let peer = find_peer(&config, target).ok_or_else(|| format!("No bot called \"{}\". Use list_bots to see who is there.", target.trim()))?;
-    if peer.id == from_bot_id {
+    if from_bot_id.is_some_and(|id| peer.id == id) {
         return Err("A bot cannot ask itself.".into());
     }
-    let from_name = config.bots.iter().find(|b| b.id == from_bot_id).map(|b| b.name.clone()).unwrap_or_else(|| "another bot".into());
-    let text = format!("Message from the bot \"{from_name}\" (reply with what it needs; it will read your answer):\n{message}");
+    let text = match from_bot_id {
+        Some(id) => {
+            let from_name = config.bots.iter().find(|b| b.id == id).map(|b| b.name.clone()).unwrap_or_else(|| "another bot".into());
+            format!("Message from the bot \"{from_name}\" (reply with what it needs; it will read your answer):\n{message}")
+        }
+        None => format!("Message from a Spacron project chat (reply with what it needs; it will read your answer):\n{message}"),
+    };
     let peer_id = peer.id.clone();
+    let peer_name = peer.name.clone();
     let started = run_now(json!({ "id": peer_id, "message": text }), root)?;
     let run_id = started["runId"].as_str().unwrap_or_default().to_string();
+    if !wait {
+        return serde_json::to_string_pretty(&json!({
+            "started": true,
+            "botId": peer_id,
+            "botName": peer_name,
+            "runId": run_id,
+        })).map_err(|e| e.to_string());
+    }
     let deadline = std::time::Instant::now() + ASK_TIMEOUT;
     loop {
         tokio::time::sleep(Duration::from_millis(1000)).await;
@@ -2193,13 +2255,17 @@ mod tests {
         write_json(&dir(root.path()).join("bots.json"), &json!({ "bots": [a, b] })).unwrap();
         assert!(may_talk_to_bots(root.path(), "a"));
         assert!(!may_talk_to_bots(root.path(), "b"));
-        let peers = peers(root.path(), "a");
-        assert_eq!(peers.len(), 1);
-        assert_eq!(peers[0]["id"], "b");
+        let peers_for_a = peers(root.path(), Some("a"));
+        assert_eq!(peers_for_a.len(), 1);
+        assert_eq!(peers_for_a[0]["id"], "b");
+        let all_peers = peers(root.path(), None);
+        assert_eq!(all_peers.len(), 2);
+        let chat = read_bot_chat(root.path(), "Writer", 5).unwrap();
+        assert_eq!(chat["id"], "b");
         let config: BotsConfig = read_json(&dir(root.path()).join("bots.json"));
         assert_eq!(find_peer(&config, " writer ").map(|p| p.id.as_str()), Some("b"));
         let err = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap()
-            .block_on(ask_bot(root.path(), "a", "a", "hi")).unwrap_err();
+            .block_on(ask_bot(root.path(), Some("a"), "a", "hi", true)).unwrap_err();
         assert!(err.contains("itself"));
     }
 

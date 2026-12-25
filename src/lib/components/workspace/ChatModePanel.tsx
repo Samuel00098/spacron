@@ -421,7 +421,7 @@ function InlineCard({ message, onOption }: { message: ChatMessage; onOption?: (l
       ? request.options?.find((option) => request.answer === option.label || request.answer === option.id)
       : null;
     return (
-      <div className={`chat-mode-inline-card request${answered ? ' answered' : ''}`}>
+      <div className={`chat-mode-inline-card request${answered ? ' answered' : ''}${message.type === 'approval' ? ' user-only' : ''}`} role="group" aria-label={message.type === 'approval' ? 'Approval needed' : 'Input needed'}>
         <strong>{message.type === 'approval' ? 'Approval needed' : 'Input needed'}</strong>
         <MessageBody text={request.prompt} />
         {answered ? (
@@ -592,7 +592,7 @@ function ChatInputDialog({
   busy: boolean;
 }) {
   return (
-    <div className="chat-mode-input-dialog" role="dialog" aria-label="Input needed">
+    <div className={`chat-mode-input-dialog${request.type === 'approval' ? ' user-only' : ''}`} role="dialog" aria-label="Input needed">
       <div className="chat-mode-input-dialog-copy">
         <strong>{request.type === 'approval' ? 'Approval needed' : request.taskId ? 'Your agent needs your input' : 'The orchestrator needs your input'}</strong>
         <ChatMarkdownBody text={request.prompt} />

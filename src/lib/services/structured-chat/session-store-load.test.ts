@@ -28,8 +28,12 @@ const texts = (journal: string) => {
   return [...parsed.base.items, ...parsed.events.flatMap((event) => event.payload.item ?? [])].map((item) => item.text);
 };
 
+let running: typeof import('./session-store') | null = null;
+
 /** The app just started: the chat's messages are on disk, and reading them is slow. */
 async function start() {
+  // The last test's store may still have a delayed save waiting, to the same names.
+  running?.flushSessionStore();
   vi.resetModules();
   h.data.clear();
   h.idb.clear();
@@ -47,7 +51,8 @@ async function start() {
       origin: 'chat', title: 'Settled chat', createdAt: 1, updatedAt: 2, lastSeq: 2, settledAt: 5, handoffTo: [],
     },
   }));
-  return import('./session-store');
+  running = await import('./session-store');
+  return running;
 }
 
 describe('a chat used before its saved messages are read back', () => {
@@ -110,4 +115,41 @@ describe('a chat used before its saved messages are read back', () => {
     await settle();
     expect(seen).toEqual([2]);
   });
+});
+
+it("keeps the main window's chats and Dash's apart, though both save and delete", async () => {
+  const main = await start();
+  h.release();
+  await settle();
+  main.flushSessionStore();
+  await settle();
+  const saved = () => [h.data.get('spacron_structured_sessions'), h.idb.get(KEY)];
+  const before = saved();
+  vi.resetModules();
+  vi.doMock('$lib/platform/page', () => ({ APP_PAGE: 'dash' }));
+  try {
+    const dash = await import('./session-store');
+    await settle();
+    expect(get(dash.structuredSessions)).toEqual({});
+    // The same id on purpose: even then nothing may be shared.
+    const chat = { ...get(main.structuredSessions).a, title: 'Dash', lastSeq: 0 };
+    dash.structuredSessions.set({ a: chat });
+    dash.syncTerminalTranscriptIntoRecord('a', [{ id: 'd1', kind: 'user', text: 'open Chrome' }]);
+    dash.flushSessionStore();
+    await settle();
+    expect(saved()).toEqual(before);
+    const dashChats = h.data.get('spacron_dash_structured_sessions');
+    const dashMessages = h.idb.get('spacron_dash_structured_journal:a');
+    expect(dashChats).toContain('Dash');
+    expect(dashMessages).toContain('open Chrome');
+
+    main.flushSessionStore();
+    expect(await main.deleteStandaloneStructuredRecord('a')).toBe(true);
+    await settle();
+    expect(h.idb.has(KEY)).toBe(false);
+    expect(h.data.get('spacron_dash_structured_sessions')).toBe(dashChats);
+    expect(h.idb.get('spacron_dash_structured_journal:a')).toBe(dashMessages);
+  } finally {
+    vi.doUnmock('$lib/platform/page');
+  }
 });

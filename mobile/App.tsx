@@ -5,6 +5,7 @@ import HandoverCard, { type Handover } from './src/HandoverCard';
 import ChatDetailsSheet, { askToMerge, type ChatAction, type ExportFormat } from './src/ChatDetailsSheet';
 import { WorkspaceBar, WorkspaceRow, type ChatPlace } from './src/ChatWorkspace';
 import { panelHistory } from './src/panelHistory';
+import { resolveSpacronTarget } from './src/spacronLink';
 import { serverChatNote, serverStatusLabel, type ServerControl } from './src/serverControl';
 import { QuestionCard, type ChatAsk } from './src/QuestionCard';
 import { AwayCard, BackgroundTasks, SubagentsSheet, TodoDock, type AwaySummary, type ChatTodo } from './src/ChatExtras';
@@ -857,6 +858,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     await Share.share({ title: item.title, message: result.text ?? '' });
   };
   const viewTask = async (chatId: string, taskId: string) => setTaskTerminal(await callFor<TerminalSession>(chatId, 'chats.task', { taskId }));
+  const readTaskOutput = (chatId: string, taskId: string) => callFor<{ text: string; running: boolean }>(chatId, 'chats.task.output', { taskId });
   const mergeChat = async (item: Row) => {
     const result = preview ? { merged: true, message: `Merged ${item.worktree} into main.` }
       : await callFor<{ merged: boolean; message: string }>(item.id, 'chats.merge');
@@ -1191,6 +1193,22 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return () => clearInterval(timer);
   }, [preview, pairing, state, source, tab, chatScope, openArenaRunId, refreshArena]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const renameArena = useCallback(async (run: ArenaRunView, name: string) => {
+    if (preview) {
+      setSampleArena((prev) => prev.map((entry) => entry.id === run.id ? { ...entry, matchName: name || undefined } : entry));
+      return;
+    }
+    const c = client.current;
+    if (!c || state !== 'online') return;
+    try {
+      const res = await c.call<{ ok: boolean; runs?: ArenaRunView[] }>('arena.rename', { runId: run.id, name }, 30_000);
+      if (Array.isArray(res.runs)) setArenaRuns(res.runs);
+      else void refreshArena(false);
+    } catch (e) {
+      setArenaError(e instanceof Error ? e.message : 'Could not rename Arena run.');
+    }
+  }, [preview, state, refreshArena]);
+
   const deleteArena = useCallback(async (run: ArenaRunView, competitor?: ArenaCompetitorView) => {
     if (preview) {
       setSampleArena((prev) => prev.flatMap((entry) => {
@@ -1514,6 +1532,49 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     ? (path, offset = 0) => desktop.call('chats.media', { id: openChat.id, path, offset }, 65_000) : undefined;
   const mediaOf = (media?: ChatMediaRef[]) => media?.length ? <ChatMedia chat={openChatId ?? ''} media={media} load={loadMedia} theme={t}
     onOpenImage={(uri, label) => setPreviewImage({ uri, label })}/> : null;
+  const resolveSpacronLink = useCallback((href: string): (() => void) | undefined => {
+    const target = resolveSpacronTarget(href, {
+      rows,
+      hiddenBots,
+      projects,
+      arenaRuns: preview ? sampleArena : arenaRuns,
+    });
+    if (!target) return undefined;
+    if (target.kind === 'thread') {
+      return () => {
+        setOpenArenaRunId(null);
+        setTab('chats');
+        setChatScope('chats');
+        setOpenChat(target.row ?? { id: target.id, title: 'Chat' });
+        setChatRefresh((v) => v + 1);
+      };
+    }
+    if (target.kind === 'bot') {
+      return () => {
+        setOpenArenaRunId(null);
+        setTab('bots');
+        setOpenChat(target.row ?? { id: target.id, title: 'Bot', bot: true });
+        setChatRefresh((v) => v + 1);
+      };
+    }
+    if (target.kind === 'project') {
+      return () => {
+        setOpenArenaRunId(null);
+        setOpenChat(null);
+        setTab('chats');
+        setChatScope('chats');
+        chooseFilter(target.project.id);
+      };
+    }
+    return () => {
+      setOpenChat(null);
+      setTab('chats');
+      setChatScope('arena');
+      setOpenArenaRunId(target.runId);
+      void refreshArena(false);
+    };
+  }, [rows, hiddenBots, projects, preview, sampleArena, arenaRuns, refreshArena]);
+
   const renderMessage = (item: ChatMessage): React.ReactElement => item.handover ? (
     <HandoverCard handover={item.handover} theme={t}/>
   ) : item.kind === 'turn' && item.turn ? (
@@ -1547,10 +1608,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   ) : (
     <View>
       {mediaOf(item.media)}
-      {!!item.text && <ChatReply chat={openChatId ?? ''} load={loadMedia} onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
-        const initial=fileLink(href,threadProject.path);
-        return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
-      }:undefined} text={item.text} onVisualCompose={text => visualDraft.current?.(text)} syncVisual={desktop && item.visuals ? (file, controls) =>
+      {!!item.text && <ChatReply chat={openChatId ?? ''} load={loadMedia} onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={(href) => {
+        const spacron = resolveSpacronLink(href);
+        if (spacron) return spacron;
+        if (!desktop || !threadProject) return undefined;
+        const initial = fileLink(href, threadProject.path);
+        return initial === undefined ? undefined : () => openFiles({ project: threadProject, initial });
+      }} text={item.text} onVisualCompose={text => visualDraft.current?.(text)} syncVisual={desktop && item.visuals ? (file, controls) =>
         chatCall('visuals.controls', { file, controls, bot: openChatIsBot }) : undefined} visuals={item.visuals} theme={t}/>}
       {item.pastQuestions && <View style={[s.card, { padding: 14 }]}>
         <Text style={s.muted}>Questions</Text>
@@ -1658,6 +1722,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             }}
             ListHeaderComponent={!preview && activeChat?.backgroundTasks?.length
               ? <BackgroundTasks tasks={activeChat.backgroundTasks} list={activeChat.taskList} theme={t}
+                readOutput={desktop ? (taskId) => readTaskOutput(openChat.id, taskId) : undefined}
                 view={desktop ? (taskId) => viewTask(openChat.id, taskId) : undefined} /> : null}
             ListEmptyComponent={historyStatus || newThread || !chatLoaded ? null : <Text style={s.muted}>No messages yet.</Text>}
             ListFooterComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
@@ -1815,7 +1880,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               setChatRefresh(value => value + 1);
             }}/>
           ) : null}
-          {!preview && !showQuestion && todos.length > 0 && <TodoDock key={'todos' + openChat.id} todos={todos} short={shortLandscape || chatKeyboardOpen} theme={t} />}
+          {!preview && !showQuestion && todos.length > 0 && <TodoDock key={'todos' + openChat.id} todos={todos} busy={openChatBusy} short={shortLandscape || chatKeyboardOpen} theme={t} />}
           {serverNote && <Text accessibilityLiveRegion="polite" style={[s.muted, { textAlign: 'center', paddingHorizontal: 16, paddingBottom: 6 }]}>{serverNote}</Text>}
           {newThread && !shortLandscape && <Text accessibilityRole="header" style={[s.newThreadHeading, detailWidth < 360 && { fontSize: 24 }]}>
             {threadProject ? `What should we build in ${threadProject.name}?` : 'What should we work on?'}
@@ -2546,8 +2611,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 layoutMode={arenaLayoutMode}
                 onLayoutModeChange={setArenaLayoutPref}
                 onClose={() => setOpenArenaRunId(null)}
+                onRenameRun={(run, name) => renameArena(run, name)}
                 onDeleteRun={(run) => void deleteArena(run)}
                 onDeleteCompetitor={(run, comp) => void deleteArena(run, comp)}
+                localLink={resolveSpacronLink}
               />
             )}
           </SafeAreaView>
@@ -2591,8 +2658,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               layoutMode={arenaLayoutMode}
               onLayoutModeChange={setArenaLayoutPref}
               onClose={() => setOpenArenaRunId(null)}
+              onRenameRun={(run, name) => renameArena(run, name)}
               onDeleteRun={(run) => void deleteArena(run)}
               onDeleteCompetitor={(run, comp) => void deleteArena(run, comp)}
+              localLink={resolveSpacronLink}
             />
           ) : openChat ? chatSurface : (
             <View style={s.detailEmpty}>

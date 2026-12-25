@@ -6,7 +6,7 @@
  * `get_available_models.data.models` the catalog, where ids repeat across
  * providers.
  */
-import { paneWireText } from '$lib/services/side-chat-context';
+import { paneWireText, sideQuestionLocked } from '$lib/services/side-chat-context';
 import { openAgentSession, stderrTail, withTimeout, type AcpSession } from '$lib/services/acp-transport';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
 import { askTitle } from './ask';
@@ -424,6 +424,10 @@ export const piProvider: StructuredChatProvider = {
           const autoAnswer = get(chatAutoAnswerInline);
           const isRead = /read|view|list|glob|grep|search/i.test(tool);
           const isWrite = /edit|write|create|replace/i.test(tool);
+          if (sideQuestionLocked(sessionId) && (!isRead || isWrite)) {
+            void startedRuntime.session.writeRaw(`${JSON.stringify({ type: 'response', id: reqId, confirmed: false, decision: 'decline', success: false })}\n`).catch(() => undefined);
+            return;
+          }
           const canAuto = access === 'full-access'
             || (access === 'auto' && (isRead || isWrite))
             || (autoAnswer && isRead);

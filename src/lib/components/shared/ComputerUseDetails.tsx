@@ -25,7 +25,7 @@ const REFRESH_MS = 3000;
 const SHOWN_ACTIVITY = 20;
 
 const KIND_LABEL: Record<DesktopGrant['kind'], string> = {
-  window_list: 'Can see the list of open windows',
+  window_list: 'Can see the list of open windows, the taskbar and desktop names',
   window: 'Can see',
   control: 'Can control',
 };

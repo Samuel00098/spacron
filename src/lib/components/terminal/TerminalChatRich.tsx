@@ -133,9 +133,43 @@ export function DiffCard({ change, onOpen, defaultOpen = true, bare = false }: {
   );
 }
 
+const DOCUMENT_FILE = /(^|[\\/])[^.\\/]+$|\.(md|mdx|markdown|txt|rst|pdf|docx?|rtf|csv|xlsx?|pptx?|log)$/i;
+
+function FileKindIcon({ path, folder = false }: { path: string; folder?: boolean }) {
+  return (
+    <svg className="tcr-turn-file-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {folder ? <path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" /> : DOCUMENT_FILE.test(path)
+        ? <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></>
+        : <path d="m8 7-5 5 5 5M16 7l5 5-5 5" />}
+    </svg>
+  );
+}
+
+/** Dash length for a line count: longer for more lines, levelling off. */
+function markWidth(lines: number): number {
+  return Math.min(16, Math.round(3 + 2.2 * Math.log2(lines)));
+}
+
+/** How much a file changed, as a green and a red dash. */
+function ChangeMarks({ file }: { file: FileRollup }) {
+  const label = `${file.added} added, ${file.removed} removed`;
+  return (
+    <span className="tcr-turn-marks" role="img" aria-label={label} title={label}>
+      {file.added > 0 && <span className="add" style={{ width: markWidth(file.added) }} />}
+      {file.removed > 0 && <span className="del" style={{ width: markWidth(file.removed) }} />}
+    </span>
+  );
+}
+
 /** The files one agent turn changed, under its last reply. */
-export function TurnChanges({ files, changesFor, onOpen, standalone = false }: {
+export function TurnChanges({ files, unclear = [], truncated = false, past = false, changesFor, onOpen, standalone = false }: {
   files: FileRollup[];
+  /** Changed during the turn, but it is not known by whom. */
+  unclear?: FileRollup[];
+  /** More files changed than were compared. */
+  truncated?: boolean;
+  /** The files by command were worked out from the chat, without their lines. */
+  past?: boolean;
   changesFor: (path: string) => FileChange[];
   onOpen: (path: string) => void;
   standalone?: boolean;
@@ -143,14 +177,16 @@ export function TurnChanges({ files, changesFor, onOpen, standalone = false }: {
   const listId = useId();
   const [collapsed, setCollapsed] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [showAllUnclear, setShowAllUnclear] = useState(false);
   const [expandedFiles, setExpandedFiles] = useState<ReadonlySet<string>>(() => new Set());
   function openReview(path: string) {
     chatDiffReview.set({
       kind: 'turn',
       standalone,
       initialPath: path,
-      files: files.map(({ path, added, removed }) => ({
+      files: [...files, ...unclear].filter((file) => !file.count).map(({ path, added, removed }) => ({
         path, added, removed, patches: changesFor(path).filter((change) => change.lines.length > 0),
+        ...(unclear.some((file) => file.path === path) ? { unclear: true } : {}),
       })),
       onOpenFile: onOpen,
     });
@@ -163,54 +199,77 @@ export function TurnChanges({ files, changesFor, onOpen, standalone = false }: {
       return next;
     });
   }
-  const added = files.reduce((n, f) => n + f.added, 0);
-  const removed = files.reduce((n, f) => n + f.removed, 0);
+  // Files nobody can be credited with stay out of the "Edited" totals.
+  const counted = files.length ? files : unclear;
+  const added = counted.reduce((n, f) => n + f.added, 0);
+  const removed = counted.reduce((n, f) => n + f.removed, 0);
+  const folders = counted.filter((file) => file.count).length;
+  const some = (n: number, name: string) => (n === 1 ? `1 ${name}` : `${n} ${name}s`);
+  const count = [some(counted.length - folders, 'file'), some(folders, 'folder')].filter((text) => !text.startsWith('0 ')).join(' and ');
+  const reviewable = counted.find((file) => !file.count);
   const previewCount = 3;
+  // Two files with one name (index.ts) also show their folder.
+  const names = [...files, ...unclear].map((file) => baseName(file.path));
+  const sharedNames = new Set(names.filter((name, index) => names.indexOf(name) !== index));
+  const row = (file: FileRollup) => {
+    const expanded = expandedFiles.has(file.path);
+    const patches = expanded ? changesFor(file.path).filter((change) => change.lines.length > 0) : [];
+    return (
+      <div key={file.path} className={`tcr-turn-file-item${expanded ? ' open' : ''}`}>
+        <button type="button" className="tcr-turn-file-row" title={`${file.path}${file.created ? ' (new)' : file.deleted ? ' (deleted)' : ''}${file.byCommand ? ', changed by a terminal command' : ''}`} aria-expanded={expanded} onClick={() => toggleFile(file.path)}>
+          <FileKindIcon path={file.path} folder={Boolean(file.count)} />
+          <span className={`tcr-turn-file-name${file.deleted ? ' gone' : ''}`}>{baseName(file.path)}</span>
+          {sharedNames.has(baseName(file.path)) && <span className="tcr-turn-file-dir">{baseName(dirName(file.path))}</span>}
+          {file.byCommand && <span className="tcr-turn-file-how">by command</span>}
+          {file.count ? <span className="tcr-turn-file-how">{some(file.count, 'file')}</span> : <ChangeMarks file={file} />}
+        </button>
+        {expanded && (
+          <div className="tcr-turn-file-diff">
+            {patches.length > 0
+              ? patches.map((change, index) => <DiffCard key={`${file.path}-${index}`} change={change} bare />)
+              : <div className="tcr-turn-file-empty">{file.count ? 'Git ignores this folder, so only the number of changed files is known.' : 'No diff preview available for this file.'}</div>}
+            {!file.count && <div className="tcr-turn-file-diff-actions">
+              {!file.deleted && <button type="button" className="tcr-link-btn" onClick={() => onOpen(file.path)}>Open file</button>}
+              <button type="button" className="tcr-link-btn" onClick={() => openReview(file.path)}>Open in diff view</button>
+            </div>}
+          </div>
+        )}
+      </div>
+    );
+  };
   return (
     <div className="tcr-turn-changes">
       <div className="tcr-turn-changes-head">
         <button type="button" className="tcr-turn-change-toggle" aria-expanded={!collapsed} aria-controls={listId}
           onClick={() => setCollapsed(!collapsed)}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 14h6M12 11v6" /></svg>
-          <span className="tcr-turn-summary">
-            <strong>{files.length === 1 ? 'Changed 1 file' : `Changed ${files.length} files`}</strong>
-            <Counts added={added} removed={removed} />
-          </span>
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+          <span className="tcr-turn-title">{files.length ? `Edited ${count}` : `${count} changed, not sure who`}</span>
+          <Counts added={added} removed={removed} />
         </button>
-        {files[0] && <button type="button" className="tcr-link-btn tcr-turn-review" onClick={() => openReview(files[0].path)}>View changes</button>}
+        {reviewable && <button type="button" className="tcr-link-btn tcr-turn-review" onClick={() => openReview(reviewable.path)}>View changes</button>}
       </div>
       <div id={listId} hidden={collapsed} className="tcr-turn-file-list">
-        {(showAll ? files : files.slice(0, previewCount)).map((file) => {
-          const expanded = expandedFiles.has(file.path);
-          const patches = expanded ? changesFor(file.path).filter((change) => change.lines.length > 0) : [];
-          return (
-            <div key={file.path} className={`tcr-turn-file-item${expanded ? ' open' : ''}`}>
-              <button type="button" className="tcr-turn-file-row" title={file.path} aria-expanded={expanded} onClick={() => toggleFile(file.path)}>
-                <svg className="tcr-chevron tcr-turn-file-chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5l-3 3" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                <span className={`tcr-file-badge${file.created ? ' new' : file.deleted ? ' gone' : ''}`}>{file.created ? 'A' : file.deleted ? 'D' : 'M'}</span>
-                <bdi className="tcr-turn-file-path">{file.path}</bdi>
-                <Counts added={file.added} removed={file.removed} />
-              </button>
-              {expanded && (
-                <div className="tcr-turn-file-diff">
-                  {patches.length > 0
-                    ? patches.map((change, index) => <DiffCard key={`${file.path}-${index}`} change={change} bare />)
-                    : <div className="tcr-turn-file-empty">No diff preview available for this file.</div>}
-                  <div className="tcr-turn-file-diff-actions">
-                    {!file.deleted && <button type="button" className="tcr-link-btn" onClick={() => onOpen(file.path)}>Open file</button>}
-                    <button type="button" className="tcr-link-btn" onClick={() => openReview(file.path)}>Open in diff view</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {(showAll ? files : files.slice(0, previewCount)).map(row)}
         {files.length > previewCount && (
           <button type="button" className="tcr-link-btn tcr-turn-more" onClick={() => setShowAll(!showAll)}>
-            {showAll ? 'Show fewer files' : `Show ${files.length - previewCount} more ${files.length - previewCount === 1 ? 'file' : 'files'}`}
+            {showAll ? 'Show less' : `Show ${files.length - previewCount} more`}
           </button>
         )}
+        {unclear.length > 0 && (
+          <div className="tcr-turn-unclear" role="group" aria-label="Not sure who changed these">
+            <p className="tcr-turn-note">
+              {files.length > 0 && <strong>{unclear.length === 1 ? '1 more file changed, not sure who. ' : `${unclear.length} more files changed, not sure who. `}</strong>}
+              Changed while this agent was running something. It could be its command, another agent or you.
+            </p>
+            {(showAllUnclear ? unclear : unclear.slice(0, previewCount)).map(row)}
+            {unclear.length > previewCount && (
+              <button type="button" className="tcr-link-btn tcr-turn-more" onClick={() => setShowAllUnclear(!showAllUnclear)}>
+                {showAllUnclear ? 'Show less' : `Show ${unclear.length - previewCount} more`}
+              </button>
+            )}
+          </div>
+        )}
+        {past && <p className="tcr-turn-note">Files marked “by command” were worked out from the commands in this chat. Their line changes were not recorded, and some may be missing.</p>}
+        {truncated && <p className="tcr-turn-note">There were too many files to check them all, so some may be missing.</p>}
       </div>
     </div>
   );
@@ -715,6 +774,7 @@ export interface ChatSkillEntry {
 
 export type ComposerSuggestion =
   | { kind: 'thread'; id: string; title: string; agent: string }
+  | { kind: 'bot'; id: string; name: string; about?: string }
   | { kind: 'command'; command: SlashCommand }
   | { kind: 'skill'; skill: ChatSkillEntry }
   | { kind: 'file'; path: string };
@@ -740,6 +800,7 @@ export function suggestionCommand(item: ComposerSuggestion | undefined): string 
 
 function suggestionKey(item: ComposerSuggestion): string {
   if (item.kind === 'thread') return 'thread:' + item.id;
+  if (item.kind === 'bot') return 'bot:' + item.id;
   if (item.kind === 'command') return `c:${item.command.name}`;
   if (item.kind === 'skill') return `s:${item.skill.kind}:${item.skill.name}`;
   return `f:${item.path}`;
@@ -747,6 +808,7 @@ function suggestionKey(item: ComposerSuggestion): string {
 
 function suggestionSection(item: ComposerSuggestion): string {
   if (item.kind === 'thread') return 'Threads';
+  if (item.kind === 'bot') return 'Bots';
   if (item.kind === 'command') return 'Commands';
   if (item.kind === 'skill') return SKILL_SECTIONS.find(([kind]) => kind === item.skill.kind)?.[1] ?? 'Skills';
   return 'Files and folders';
@@ -793,7 +855,7 @@ export function ComposerMenu({
             type="button"
             role="option"
             aria-selected={index === active}
-            className={`tcr-suggest-item${index === active ? ' active' : ''}`}
+            className={`tcr-suggest-item${index === active ? ' active' : ''}${item.kind === 'command' && item.command.name === '/permissions' ? ' user-only' : ''}`}
             onMouseDown={(e) => e.preventDefault()}
             onMouseEnter={() => onHover(index)}
             onClick={() => onPick(item)}
@@ -815,6 +877,10 @@ export function ComposerMenu({
             {item.kind === 'thread' && <>
               <span className="tcr-suggest-name">{item.title}</span>
               <span className="tcr-suggest-desc">{item.agent}</span>
+            </>}
+            {item.kind === 'bot' && <>
+              <span className="tcr-suggest-name">{item.name}</span>
+              <span className="tcr-suggest-desc">{item.about || 'Bot'}</span>
             </>}
             {item.kind === 'file' && (item.path.endsWith('/') ? (
               <>
@@ -1143,8 +1209,15 @@ function ReplyPlayback({ id, text }: { id: string; text: string }) {
   );
 }
 
-/** A "Quote" button over text selected in the conversation. */
-export function SelectionQuote({ container, onQuote }: { container: HTMLElement | null; onQuote: (text: string) => void }) {
+/**
+ * Buttons over text selected in the conversation: quote it in this chat, or
+ * (with `onAsk`) ask about it in a side chat.
+ */
+export function SelectionQuote({ container, onQuote, onAsk }: { container: HTMLElement | null; onQuote: (text: string) => void; onAsk?: (text: string, question: string) => void }) {
+  // Kept apart from the selection, which typing in the question box clears.
+  const [asking, setAsking] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [question, setQuestion] = useState('');
+  const pairWidth = onAsk ? 250 : 90;
   const [spot, setSpot] = useState<{ x: number; y: number; text: string } | null>(null);
   useEffect(() => {
     if (!container) return;
@@ -1157,7 +1230,7 @@ export function SelectionQuote({ container, onQuote }: { container: HTMLElement 
       }
       const rect = selection.getRangeAt(0).getBoundingClientRect();
       const box = container.getBoundingClientRect();
-      setSpot({ x: Math.min(box.width - 90, Math.max(8, rect.left - box.left + rect.width / 2 - 40)), y: rect.top - box.top - 34, text });
+      setSpot({ x: Math.max(8, Math.min(box.width - pairWidth, rect.left - box.left + rect.width / 2 - (onAsk ? 120 : 40))), y: rect.top - box.top - 34, text });
     };
     const onUp = () => requestAnimationFrame(update);
     container.addEventListener('mouseup', onUp);
@@ -1166,23 +1239,69 @@ export function SelectionQuote({ container, onQuote }: { container: HTMLElement 
       container.removeEventListener('mouseup', onUp);
       document.removeEventListener('selectionchange', onUp);
     };
-  }, [container]);
+  }, [container, pairWidth]);
+  if (asking && onAsk) {
+    const close = () => setAsking(null);
+    return (
+      <form
+        className="tcr-ask tcr-skip-find"
+        style={{ left: Math.max(8, Math.min(asking.x, (container?.clientWidth ?? 340) - 328)), top: Math.max(4, asking.y) }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onAsk(asking.text, question.trim());
+          close();
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          e.stopPropagation();
+          close();
+        }}
+      >
+        <input
+          autoFocus
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Ask about this, or leave empty to explain it"
+          aria-label="Question for the side chat"
+        />
+        <button type="submit">Ask</button>
+        <button type="button" className="tcr-ask-close" aria-label="Cancel" onClick={close}>×</button>
+      </form>
+    );
+  }
   if (!spot) return null;
   return (
-    <button
-      type="button"
-      className="tcr-quote tcr-skip-find"
-      style={{ left: spot.x, top: Math.max(4, spot.y) }}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        onQuote(spot.text);
-        window.getSelection()?.removeAllRanges();
-        setSpot(null);
-      }}
-    >
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h4v4c0 3-1.5 5-4 6l-.8-1.4C7.6 14.8 8.3 13.6 8.4 12H7zm8 0h4v4c0 3-1.5 5-4 6l-.8-1.4c1.4-.8 2.1-2 2.2-3.6H15z" /></svg>
-      Add to chat
-    </button>
+    <div className="tcr-quotes tcr-skip-find" style={{ left: spot.x, top: Math.max(4, spot.y) }}>
+      <button
+        type="button"
+        className="tcr-quote"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          onQuote(spot.text);
+          window.getSelection()?.removeAllRanges();
+          setSpot(null);
+        }}
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h4v4c0 3-1.5 5-4 6l-.8-1.4C7.6 14.8 8.3 13.6 8.4 12H7zm8 0h4v4c0 3-1.5 5-4 6l-.8-1.4c1.4-.8 2.1-2 2.2-3.6H15z" /></svg>
+        Add to chat
+      </button>
+      {onAsk && (
+        <button
+          type="button"
+          className="tcr-quote"
+          title="Ask about this in a side chat. It only answers; it does no work."
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setQuestion('');
+            setAsking(spot);
+            setSpot(null);
+          }}
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16v11h-8l-4 4v-4H4z" /></svg>
+          Ask in side chat
+        </button>
+      )}
+    </div>
   );
 }
 

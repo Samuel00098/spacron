@@ -14,7 +14,7 @@ resolver = "2"
 
 [package]
 name = "spacron"
-version = "6.0.6"
+version = "6.0.7"
 description = "A lightweight developer workspace built with Electron, Rust, and React"
 authors = ["samue"]
 edition = "2021"
@@ -159,6 +159,25 @@ strip = true
 lto = true
 codegen-units = 1
 
+# Development builds: agent screenshots go through these crates, and unoptimised
+# they take about 7 seconds each.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.xcap]
+opt-level = 3
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 objc2 = "0.6.4"
@@ -178,8 +197,12 @@ windows = { version = "0.61", features = [
     "Win32_Security_Credentials",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
     "Win32_System_Environment",
     "Win32_System_Memory",
+    "Win32_System_JobObjects",
+    "Win32_Security",
     # SetThreadExecutionState, for the keep-awake sleep inhibitor
     # (commands/keep_awake.rs).
     "Win32_System_Power",
@@ -191,4 +214,12 @@ windows = { version = "0.61", features = [
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
+    # Quick commands (src/desktop/win/quick.rs): the app list, volume, media, lock.
+    "Foundation",
+    "Media_Control",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Shutdown",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
 ] }

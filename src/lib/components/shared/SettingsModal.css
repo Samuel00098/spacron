@@ -1478,9 +1478,22 @@ details.settings-github-note pre {
 
 .window-close-options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   padding: 14px;
+}
+
+.voice-control-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+@container settings-modal (max-width: 760px) {
+  .voice-control-options {
+    grid-template-columns: 1fr;
+  }
 }
 
 .window-close-option .option-title {

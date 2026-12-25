@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { downsamplePcmChunks } from './voice-input';
 import type { LiveVoiceSettings } from './live-voice-settings';
+import { liveVoiceVocabulary } from './live-voice-vocabulary';
 
 const rate = 24000;
 // Google defaults to a 30-minute token lifetime. Leave time to complete setup.
@@ -44,6 +45,13 @@ class SpacronVoiceCaptureProcessor extends AudioWorkletProcessor {
 registerProcessor('${CAPTURE_WORKLET_NAME}', SpacronVoiceCaptureProcessor);
 `;
 
+/** Gemini hangs up after two minutes without input, which a muted call reaches. */
+const GEMINI_IDLE_MS = 60_000;
+/** Speech kept while there is no session to hear it: 15 seconds of 20 ms chunks. */
+const MAX_WAITING_AUDIO = 750;
+/** Quiet that ends the user's turn. Long enough to stop and think in the middle of a request; a cut-off request is acted on half heard. */
+const END_OF_SPEECH_MS = 1200;
+
 export function connectVoiceSocket(options: {
   settings: LiveVoiceSettings;
   instructions: string;
@@ -75,6 +83,8 @@ export function connectVoiceSocket(options: {
   let resumeTimeout: ReturnType<typeof setTimeout> | undefined;
   let geminiReady = false;
   let geminiAcceptsAudio = false;
+  let sessionOpen = false;
+  const waitingAudio: VoiceEvent[] = [];
   let geminiClosing = false;
   let geminiToken: { secret: string; requestedAt: number } | undefined;
 
@@ -107,6 +117,36 @@ export function connectVoiceSocket(options: {
 
   function write(event: VoiceEvent) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
+  }
+
+  /** Send microphone audio, or keep it until the session is there to hear it. */
+  function sendAudio(event: VoiceEvent) {
+    if (gemini ? geminiAcceptsAudio : sessionOpen) { write(event); return; }
+    waitingAudio.push(event);
+    if (waitingAudio.length > MAX_WAITING_AUDIO) waitingAudio.shift();
+  }
+
+  function sendWaitingAudio() {
+    for (const event of waitingAudio.splice(0)) write(event);
+  }
+
+  /** Show the live model one JPEG picture (Gemini video frame or OpenAI-compatible input_image). */
+  function sendImage(data: string): boolean {
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    if (gemini) {
+      if (!geminiAcceptsAudio) return false;
+      write({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } });
+      return true;
+    }
+    write({
+      type: 'conversation.item.create',
+      item: {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_image', image_url: `data:image/jpeg;base64,${data}` }],
+      },
+    });
+    return true;
   }
 
   function send(event: VoiceEvent) {
@@ -179,16 +219,24 @@ export function connectVoiceSocket(options: {
       geminiClosing = false;
       geminiAcceptsAudio = true;
       clearTimeout(resumeTimeout);
+      sendWaitingAudio();
       if (!geminiReady) {
         geminiReady = true;
-        startCapture();
         options.onOpen();
       } else {
         onEvent({ type: 'connection.resumed' });
       }
       return;
     }
-    for (const id of event.toolCallCancellation?.ids ?? []) toolNames.delete(id);
+    const cancelledIds: string[] = event.toolCallCancellation?.ids ?? [];
+    if (cancelledIds.length) {
+      for (const id of cancelledIds) toolNames.delete(id);
+      // Results that were only waiting for a call that will never answer.
+      if (!toolNames.size && geminiToolResponses.length) {
+        write({ toolResponse: { functionResponses: geminiToolResponses.splice(0) } });
+      }
+      onEvent({ type: 'tool_calls.cancelled', ids: cancelledIds });
+    }
     const calls = event.toolCall?.functionCalls ?? [];
     if (calls.length) {
       for (const { id, name } of calls) toolNames.set(id, name);
@@ -232,12 +280,21 @@ export function connectVoiceSocket(options: {
     if (!stream || capture || captureStarting || closed) return;
     captureStarting = true;
     let streaming = false;
+    let lastSentAt = Date.now();
     const sendChunk = (raw: Float32Array) => {
       if (closed) return;
       if (!stream.getAudioTracks().some((track) => track.enabled)) {
-        if (gemini && streaming) {
+        if (streaming) {
           streaming = false;
+          // The provider only knows the user has finished once it hears quiet, and
+          // a muted microphone sends nothing. A second of silence says so at once.
+          sendAudio(gemini ? { realtimeInput: { audioStreamEnd: true } }
+            : { type: gateway ? 'input-audio-append' : 'input_audio_buffer.append', audio: btoa('\0'.repeat(rate * 2)) });
+        } else if (gemini && geminiAcceptsAudio && Date.now() - lastSentAt > GEMINI_IDLE_MS) {
+          // A tenth of a second of made-up silence, nothing from the microphone.
+          write({ realtimeInput: { audio: { data: btoa('\0'.repeat(3200)), mimeType: 'audio/pcm;rate=16000' } } });
           write({ realtimeInput: { audioStreamEnd: true } });
+          lastSentAt = Date.now();
         }
         return;
       }
@@ -246,11 +303,9 @@ export function connectVoiceSocket(options: {
       const pcm16 = Int16Array.from(samples, (sample) => Math.max(-1, Math.min(1, sample)) * 32767);
       const audio = btoa(String.fromCharCode(...new Uint8Array(pcm16.buffer)));
       streaming = true;
-      if (gemini) {
-        if (geminiAcceptsAudio) write({ realtimeInput: { audio: { data: audio, mimeType: 'audio/pcm;rate=16000' } } });
-      } else {
-        write({ type: gateway ? 'input-audio-append' : 'input_audio_buffer.append', audio });
-      }
+      lastSentAt = Date.now();
+      sendAudio(gemini ? { realtimeInput: { audio: { data: audio, mimeType: 'audio/pcm;rate=16000' } } }
+        : { type: gateway ? 'input-audio-append' : 'input_audio_buffer.append', audio });
     };
 
     const startScriptFallback = () => {
@@ -303,6 +358,7 @@ export function connectVoiceSocket(options: {
       });
   }
 
+  let plainTranscription = false;
   async function connect(handle?: string) {
     await context.resume();
     const requestedAt = Date.now();
@@ -326,6 +382,13 @@ export function connectVoiceSocket(options: {
       if (closed) return;
       geminiAcceptsAudio = false;
       clearTimeout(resumeTimeout);
+      // An older model may not take the vocabulary: open the call without it.
+      if (gemini && code === 1007 && !handle && !setupComplete && !plainTranscription) {
+        plainTranscription = true;
+        geminiToken = undefined;
+        void connect().catch((failure) => { if (!closed) onError(String(failure)); });
+        return;
+      }
       if (gemini && resumeHandle && (!handle || setupComplete)) {
         const nextHandle = resumeHandle;
         resumeHandle = undefined;
@@ -410,8 +473,14 @@ export function connectVoiceSocket(options: {
             ...(voice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } : {}),
           },
           systemInstruction: { parts: [{ text: instructions }] },
-          inputAudioTranscription: {},
+          inputAudioTranscription: plainTranscription ? {} : { customVocabulary: liveVoiceVocabulary() },
           outputAudioTranscription: {},
+          ...(stream ? { realtimeInputConfig: { automaticActivityDetection: {
+            startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+            endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+            prefixPaddingMs: 100,
+            silenceDurationMs: END_OF_SPEECH_MS,
+          } } } : {}),
           contextWindowCompression: { slidingWindow: {} },
           sessionResumption: handle ? { handle } : {},
           ...(tools.length ? { tools: [{
@@ -425,20 +494,27 @@ export function connectVoiceSocket(options: {
       if (gateway) {
         write({ type: 'session-update', config: {
           instructions, tools, ...(voice ? { voice } : {}), outputModalities: ['audio'], inputAudioFormat: pcm, outputAudioFormat: pcm,
-          inputAudioTranscription: settings.model.startsWith('openai/') ? { model: 'gpt-4o-mini-transcribe' } : {},
-          turnDetection: stream ? { type: 'server-vad', threshold: 0.5, prefixPaddingMs: 300, silenceDurationMs: 700 } : null,
+          inputAudioTranscription: settings.model.startsWith('openai/') ? { model: 'gpt-4o-transcribe' } : {},
+          turnDetection: stream ? { type: 'server-vad', threshold: 0.5, prefixPaddingMs: 300, silenceDurationMs: END_OF_SPEECH_MS } : null,
         } });
       } else {
         write({ type: 'session.update', session: {
-          instructions, tools, voice, audio: { input: { format: pcm }, output: { format: pcm } },
+          instructions, tools, voice, audio: {
+            input: { format: pcm, transcription: { keyterms: liveVoiceVocabulary() } }, output: { format: pcm },
+          },
           turn_detection: stream ? { type: 'server_vad' } : null,
+          // Grok Voice 3 thinks hard before every answer unless told not to.
+          ...(/^grok-voice-(?:latest|3)/.test(settings.model) ? { reasoning: { effort: 'none' } } : {}),
         } });
       }
-      startCapture();
+      sessionOpen = true;
+      sendWaitingAudio();
       options.onOpen();
     };
   }
+  // Listen from the start, so words said while connecting are not lost.
+  startCapture();
   void connect().catch((failure) => { if (!closed) onError(String(failure)); });
 
-  return { close, send };
+  return { close, send, sendImage };
 }

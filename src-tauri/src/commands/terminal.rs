@@ -92,6 +92,7 @@ pub fn terminal_create(
         super::deepseek_harness::resolve_env_markers(&mut env);
         env
     });
+    let launch = (clean_cwd.clone(), env.clone());
     let pty_session = session::spawn(
         cols,
         rows,
@@ -102,6 +103,7 @@ pub fn terminal_create(
         env,
     )?;
     let id = state.pty_manager.insert(pty_session);
+    super::codex_terminal::remember_terminal(id, &launch.0, launch.1);
     Ok(id)
 }
 
@@ -186,6 +188,7 @@ pub fn terminal_close(id: u32, state: State<AppState>) -> Result<(), String> {
         .ok_or_else(|| format!("Session not found: {id}"))?;
     state.write_rate_limiter.remove(id);
     let _ = session.close();
+    super::codex_terminal::forget_terminal(id);
     Ok(())
 }
 

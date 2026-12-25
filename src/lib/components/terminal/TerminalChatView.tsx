@@ -4,6 +4,10 @@ import { useFloatingComposer } from './useFloatingComposer';
 import { stripSideChatContext, typedPrompt } from '$lib/services/side-chat-context';
 import { addSideChat } from '$lib/services/structured-chat/side-chats';
 import { canReference, samePlace, threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
+import { botIds, botPrompt, botToken } from '$lib/services/bots/bot-links';
+import { botHostState, bots, fetchBotLog, openBots, runsFor, visibleBots } from '$lib/services/bots/bots';
+import { botChatReply } from '$lib/services/bots/botVisuals';
+import { openSpacronLink } from '$lib/services/mcp-app-actions';
 import { resolveReferencedTerminalThreads } from '$lib/services/structured-chat/terminal-threads';
 import { forkStructuredSession, structuredSessions, recordItemsSnapshot, linkThreads, openStructuredRecordBeside, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
@@ -153,6 +157,7 @@ import {
   trailingUsageLimit,
   type FileChange,
 } from '$lib/services/terminal-chat-rich';
+import { turnCardFiles, turnFilesFor, usePastTurnFiles, useTurnFiles } from '$lib/services/turn-files';
 import { foldUserText } from '$lib/services/chat-fold';
 import { enqueue, moveQueued, removeQueued, shiftQueue, updateQueued, useQueue, type QueuedMessage } from '$lib/services/terminal-chat-queue';
 import { highlightCodeElement } from '$lib/services/chat-highlight';
@@ -176,13 +181,13 @@ import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-ch
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
 import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
-import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
+import { openSideChat, runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
 import { rememberStructuredSources } from '$lib/services/structured-chat/session-store';
 import type { StructuredAccess } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
-import RemoteControlBadge from './RemoteControlBadge';
+import RemoteControlBadge, { PhoneSwitchButton } from './RemoteControlBadge';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
 import { mediaCandidates, mediaKind, turnMedia } from '$lib/services/chat-media';
 import ChatMedia from './ChatMedia';
@@ -374,6 +379,7 @@ export default function TerminalChatView({
   worktree = null,
   structuredAgent = null,
   onOpenTerminal,
+  openTerminalDisabled = false,
   cwd = null,
   standalone = false,
   useWorkspaceTools = false,
@@ -415,6 +421,8 @@ export default function TerminalChatView({
   /** When set, the same chat UI is backed by the structured provider, not the PTY. */
   structuredAgent?: StructuredChatAgent | null;
   onOpenTerminal?: () => void;
+  /** The host cannot move this chat to a terminal right now, e.g. mid-reply. */
+  openTerminalDisabled?: boolean;
   /** Explicit working directory for `@` mentions & skills when there is no PTY (standalone/side chats). */
   cwd?: string | null;
   /** True when rendering an outside-of-project standalone structured chat. */
@@ -957,6 +965,8 @@ export default function TerminalChatView({
   const reachable = useMemo(() => source ? Object.values(records).filter(row => canReference(source, row))
     .sort((a, b) => b.updatedAt - a.updatedAt) : [], [records, source]);
   const threads = useMemo(() => source ? reachable.filter(row => samePlace(source, row)) : [], [reachable, source]);
+  const allBots = useStore(bots);
+  const availableBots = useMemo(() => (arenaLabel ? [] : visibleBots(allBots)), [allBots, arenaLabel]);
   const projectMap = useStore(projects);
   const chatProject = projectMap.get(structuredRecord?.projectId ?? '');
   const chatRepoPath = worktree?.path
@@ -1314,6 +1324,27 @@ export default function TerminalChatView({
         return;
       }
     }
+    if (availableBots.length && botIds(text, availableBots).length) {
+      try {
+        const hostState = get(botHostState);
+        text = await botPrompt(text, availableBots, async (id) => {
+          const target = availableBots.find((b) => b.id === id);
+          if (!target) return [];
+          const recent = runsFor(hostState, target)
+            .filter((r) => r.status === 'completed')
+            .slice(-6);
+          return Promise.all(recent.map(async (run) => {
+            const reply = run.log
+              ? await fetchBotLog(target, run.id).then((log) => botChatReply(log)).catch(() => '')
+              : '';
+            return { message: run.message, reply };
+          }));
+        });
+      } catch (err) {
+        setError(String(err));
+        return;
+      }
+    }
     const isCommand = Boolean(agent) && text.startsWith('/') && !images.length;
     if (willQueue) {
       enqueue(sessionId, text, images.map(({ path, preview, reference }) => ({ path, preview, reference })));
@@ -1571,6 +1602,8 @@ export default function TerminalChatView({
       ? commandMatches
       : [...threads.filter(row => (row.title || row.provider).toLowerCase().includes(mention?.query.toLowerCase() ?? ''))
           .slice(0, 5).map(row => ({ kind: 'thread' as const, id: row.id, title: row.title || 'Untitled', agent: row.provider })),
+        ...availableBots.filter(b => `${b.name} ${b.instructions}`.toLowerCase().includes(mention?.query.toLowerCase() ?? ''))
+          .slice(0, 5).map(b => ({ kind: 'bot' as const, id: b.id, name: b.name, about: b.instructions.trim().slice(0, 60) })),
         ...fileMatches.map((path) => ({ kind: 'file' as const, path }))]
     : [];
   useEffect(() => setMenuIndex(0), [menuKey]);
@@ -1606,6 +1639,9 @@ export default function TerminalChatView({
     } else if (mention && item.kind === 'thread') {
       const target = threads.find(row => row.id === item.id);
       if (target) replaceToken(mention.start, threadToken(target, reachable) + ' ');
+    } else if (mention && item.kind === 'bot') {
+      const target = availableBots.find(row => row.id === item.id);
+      if (target) replaceToken(mention.start, botToken(target, availableBots) + ' ');
     } else if (mention && item.kind === 'file') {
       replaceToken(mention.start, `@${/\s/.test(item.path) ? `"${item.path}"` : item.path} `);
     }
@@ -1761,6 +1797,19 @@ export default function TerminalChatView({
     });
   }
 
+  /** Ask about the selected text in a side chat; this chat and its turn carry on. */
+  async function askInSideChat(text: string, question: string) {
+    if (!structuredAgent) return;
+    const quoted = text.split('\n').map((line) => `> ${line}`).join('\n');
+    showToast('Opening a side chat…', 'info', 2500);
+    try {
+      const opened = await openSideChat(structuredAgent, sessionId, `${quoted}\n\n${question || 'Explain this.'}`, onEnsureStarted);
+      if (opened.error !== undefined) setError(opened.error);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
   const [chatFile, setChatFile] = useState<{ path: string; label: string; line?: number; resolving?: boolean } | null>(null);
   const [browsingChatFiles, setBrowsingChatFiles] = useState(false);
   const fileViewerResize = useChatFileViewerResize(STANDALONE_CHAT_FILE_VIEWER_WIDTH_KEY);
@@ -1816,16 +1865,20 @@ export default function TerminalChatView({
   ) : undefined;
 
   const turnRollups = useMemo(() => {
-    const out = new Map<number, TerminalChatItem[]>();
+    const out = new Map<number, { items: TerminalChatItem[]; prompt: TerminalChatItem | null }>();
     let turn: TerminalChatItem[] = [];
+    let prompt: TerminalChatItem | null = null;
     blocks.forEach((block, index) => {
-      if (block.type === 'user') turn = [];
+      if (block.type === 'user') { turn = []; prompt = block.item; }
       else if (block.type === 'activity') turn.push(...block.items);
       const next = blocks[index + 1];
-      if ((!next || next.type === 'user') && turn.length) out.set(index, turn);
+      if ((!next || next.type === 'user') && (turn.length || prompt)) out.set(index, { items: turn, prompt });
     });
     return out;
   }, [blocks]);
+  // Files the turn's commands changed, which the agent did not report.
+  const turnFiles = useTurnFiles(savedThreadId, boundSession);
+  const pastTurns = usePastTurnFiles(items, root, turnFiles, turnDiffs);
 
   // A turn's steps fold behind "Worked for …" once its answer is in.
   const turns = useMemo(() => chatTurns(blocks.map((block) => {
@@ -2589,7 +2642,7 @@ export default function TerminalChatView({
       {hoverLink && linkPreviews && (
         <LinkHoverCard url={hoverLink.url} rect={hoverLink.rect} onEnter={keepHoverCard} onLeave={() => onLinkHover(hoverLink.url, null)} />
       )}
-      <SelectionQuote container={scrollEl} onQuote={quoteIntoComposer} />
+      <SelectionQuote container={scrollEl} onQuote={quoteIntoComposer} onAsk={structuredMode && !arenaLabel ? (text, question) => void askInSideChat(text, question) : undefined} />
       <ChatScroller
         handle={scrollerRef}
         viewportRef={setScrollEl}
@@ -2616,13 +2669,16 @@ export default function TerminalChatView({
           {blocks.flatMap((block, index) => {
             const key = blockKey(block);
             const rollup = turnDiffs ? turnRollups.get(index) : undefined;
-            const files = rollup ? rollupChanges(rollup) : [];
-            const changes = files.length ? (
+            const card = rollup ? turnCardFiles(root, rollupChanges(rollup.items), turnFilesFor(turnFiles.compared, rollup.prompt) ?? turnFilesFor(pastTurns, rollup.prompt)) : null;
+            const changes = card && (card.files.length || card.unclear.length) ? (
               <TurnChanges
                 standalone={standalone}
                 key={`changes-${key}`}
-                files={files}
-                changesFor={(path) => rollup!.filter((item) => item.toolStatus !== 'running').flatMap((item) => fileChangesFor(item)).filter((c: FileChange) => c.path === path)}
+                files={card.files}
+                unclear={card.unclear}
+                truncated={card.truncated}
+                past={card.past}
+                changesFor={(path) => [...rollup!.items.filter((item) => item.toolStatus !== 'running').flatMap((item) => fileChangesFor(item)).filter((c: FileChange) => c.path === path), ...card.extra(path)]}
                 onOpen={openPath}
               />
             ) : null;
@@ -2783,6 +2839,7 @@ export default function TerminalChatView({
         {structuredMode && structuredAgent && (
           <BackgroundTasks
             tasks={structuredState?.backgroundTasks}
+            outputFor={(task) => structuredState?.items.find((item) => item.id === task.id)?.toolOutput}
             onViewInTerminal={(task) => {
               void openBackgroundTaskInTerminal({
                 chatSessionId: sessionId,
@@ -2919,6 +2976,20 @@ export default function TerminalChatView({
           const from = row && !samePlace(source, row) ? projectMap.get(row.projectId ?? '')?.name : null;
           return <small key={id}>Sharing recent messages from {row ? row.title || 'Untitled' : 'an unavailable chat'}{from ? ` in ${from}` : ''}</small>;
         })}
+        {availableBots.length > 0 && botIds(draft, availableBots).map(id => {
+          const target = availableBots.find(entry => entry.id === id);
+          return (
+            <small key={`bot-${id}`}>
+              Referencing bot {target ? target.name : 'unavailable'}
+              {target && (
+                <>
+                  {' · '}
+                  <button type="button" className="terminal-chat-inline-link" onClick={() => openBots(target.id)}>Open bot</button>
+                </>
+              )}
+            </small>
+          );
+        })}
         <div
           ref={composerRef}
           className={`terminal-chat-composer${isRunning ? '' : ' exited'}${dropOver ? ' drop-over' : ''}`}
@@ -3030,7 +3101,7 @@ export default function TerminalChatView({
             {!structuredMode && (
               <button
                 type="button"
-                className={`terminal-chat-icon-btn${showKeys ? ' active' : ''}`}
+                className={`terminal-chat-icon-btn user-only${showKeys ? ' active' : ''}`}
                 title="Keys for terminal prompts (approvals, pickers)"
                 aria-label="Keys for terminal prompts"
                 aria-pressed={showKeys}
@@ -3044,6 +3115,9 @@ export default function TerminalChatView({
             )}
             <span className="terminal-chat-bar-spacer" />
             {!arenaLabel && structuredMode && <RemoteControlBadge agent={structuredAgent} sessionId={sessionId} state={structuredState} />}
+            {!arenaLabel && structuredAgent === 'antigravity' && onOpenTerminal && (
+              <PhoneSwitchButton agent={structuredAgent} className="terminal-chat-pill" disabled={openTerminalDisabled} onSwitch={onOpenTerminal} />
+            )}
             {!arenaLabel && structuredMode && <AgentModeChip mode={structuredState?.mode ?? null} />}
             {context && (
               <ContextRing
@@ -3582,7 +3656,7 @@ function AccessMenu({
     <div className="terminal-chat-option" ref={rootRef}>
       <button
         type="button"
-        className={`terminal-chat-pill access${mode === 'full-access' ? ' full' : ''}${open ? ' open' : ''}`}
+        className={`terminal-chat-pill access user-only${mode === 'full-access' ? ' full' : ''}${open ? ' open' : ''}`}
         title={title}
         disabled={disabled}
         aria-haspopup="menu"
@@ -3596,7 +3670,7 @@ function AccessMenu({
         </svg>
       </button>
       {open && (
-        <div className="terminal-chat-menu access" role="menu" ref={menuRef}>
+        <div className="terminal-chat-menu access user-only" role="menu" ref={menuRef}>
           {modes.map((value) => (
             <button
               key={value}
@@ -4126,6 +4200,10 @@ export function Markdown({ text, onOpenImage }: { text: string; onOpenImage: (im
         if (!anchor) return;
         event.preventDefault();
         const href = anchor.getAttribute('href') ?? '';
+        if (/^spacron-(?:thread|bot|project|arena):\/\//i.test(href)) {
+          void openSpacronLink(href);
+          return;
+        }
         if (/^(?:https?:|mailto:)/i.test(href)) {
           if (/^https?:/i.test(href)) {
             if (rich?.onOpenUrl) rich.onOpenUrl(href);

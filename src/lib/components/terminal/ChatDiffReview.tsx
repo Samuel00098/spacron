@@ -17,9 +17,10 @@ export default function ChatDiffReview({ review }: { review: ChatDiffRequest }) 
       <header className="chat-diff-header"><strong ref={heading} tabIndex={-1}>{title}</strong></header>
       <div className="chat-diff-body">
         <nav aria-label="Changed files" className="chat-diff-files">
-          {review.files.map(({ path, added, removed }) => (
+          {review.files.map(({ path, added, removed, unclear }) => (
             <button key={path} type="button" title={path} aria-pressed={selected === path} onClick={() => setSelection({ review, path })}>
               <span>{path}</span>
+              {unclear && <span className="chat-diff-unclear">not sure who</span>}
               <span className="chat-diff-counts">
                 {added > 0 && <span className="add">+{added}</span>}
                 {removed > 0 && <span className="del">−{removed}</span>}

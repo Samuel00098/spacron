@@ -30,15 +30,22 @@ export interface DesktopGrantRequest {
   /** Set when the in-app chat asks; its grants end with the turn. */
   chatId: string | null;
   agentName: string | null;
-  kind: 'window_list' | 'window' | 'control';
+  kind: 'window_list' | 'window' | 'control' | 'confirm';
   windowTitle: string | null;
   process: string | null;
   /** The agent's own words. Untrusted: render as quoted text, never markup. */
   reason: string;
+  /** For `confirm`, the exact risky action Spacron paused before running. */
+  action?: string;
+  /** A `confirm` about money, a password or account access: only the user answers it. */
+  sensitive?: boolean;
 }
 
 /** Oldest first. The dialog shows the head. */
 export const desktopGrantQueue = writable<DesktopGrantRequest[]>([]);
+
+/** Bumps whenever the user triggers the global stop shortcut (Ctrl+Alt+Esc or Escape twice). */
+export const desktopStopCounter = writable(0);
 
 let initialized = false;
 
@@ -79,11 +86,57 @@ export function initComputerUse(): void {
     console.error('[computer-use] Failed to listen for notices:', e);
   });
 
+  // Global stop shortcut (Ctrl+Alt+Esc or pressing Escape twice while controlled).
+  listen('mcp:desktop-stopped', () => {
+    desktopStopCounter.update((count) => count + 1);
+  }).catch((e) => {
+    console.error('[computer-use] Failed to listen for stop shortcut:', e);
+  });
+
   listen<DesktopGrantRequest>('mcp:desktop-grant-request', (event) => {
     desktopGrantQueue.update((queue) => [...queue, event.payload]);
     // The agent is waiting on the user; the same soft cue as any other
-    // "needs you" moment rather than anything louder.
-    playNudge('blocked');
+    // "needs you" moment rather than anything louder. Not when the computer
+    // agent's full access just answered it (`agent-pill.ts`).
+    queueMicrotask(() => {
+      if (get(desktopGrantQueue).some((r) => r.requestId === event.payload.requestId)) playNudge('blocked');
+    });
+  }).catch((e) => {
+    console.error('[computer-use] Failed to listen for grant requests:', e);
+  });
+}
+
+/**
+ * Lighter startup for the hidden Dash engine page (`dash.html`): listens only
+ * for its own routed permission requests and global stop shortcut, without
+ * pushing MCP settings or raising main-window toasts (main owns both).
+ */
+export function initComputerUseForDash(): void {
+  if (initialized) return;
+  initialized = true;
+
+  let supported = false;
+  void computerUseSupported().then((ok) => {
+    supported = ok;
+    setDesktopToolsAvailable(ok && get(computerUse) === true);
+  });
+
+  computerUse.subscribe((on) => {
+    setDesktopToolsAvailable(supported && on === true);
+    if (on !== true) desktopGrantQueue.set([]);
+  });
+
+  listen('mcp:desktop-stopped', () => {
+    desktopStopCounter.update((count) => count + 1);
+  }).catch((e) => {
+    console.error('[computer-use] Failed to listen for stop shortcut:', e);
+  });
+
+  listen<DesktopGrantRequest>('mcp:desktop-grant-request', (event) => {
+    desktopGrantQueue.update((queue) => [...queue, event.payload]);
+    queueMicrotask(() => {
+      if (get(desktopGrantQueue).some((r) => r.requestId === event.payload.requestId)) playNudge('blocked');
+    });
   }).catch((e) => {
     console.error('[computer-use] Failed to listen for grant requests:', e);
   });

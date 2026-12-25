@@ -193,3 +193,66 @@ it('rejects short rewrites that change a version, port or command flag', () => {
   expect(refinementKeptTheContent('Port 8080', 'Port 8000')).toBe(false);
   expect(refinementKeptTheContent('Run with --dry-run', 'Run it')).toBe(false);
 });
+
+it('rejects a reply that answers the dictation instead of cleaning it', () => {
+  expect(refinementKeptTheContent('what is a mutex', `A mutex is ${'a lock '.repeat(20)}`)).toBe(false);
+});
+
+describe('refinement speed', () => {
+  const only = (...providers: string[]) =>
+    isProviderApiKeyConfiguredLocal.mockImplementation((provider) => providers.includes(provider));
+  const triedModels = () => invoke.mock.calls.map(([, args]) => args.model);
+
+  it('uses the quick model unless the user picked one', async () => {
+    only('groq');
+    invoke.mockImplementation(async () => 'Clean this up.');
+    await refineVoicePrompt('clean this up');
+    voiceAiModelByProvider.set({ groq: 'my-model' });
+    await refineVoicePrompt('clean this up');
+    expect(triedModels()).toEqual(['openai/gpt-oss-20b', 'my-model']);
+  });
+
+  it('starts the next model beside a slow one and takes the first answer', async () => {
+    vi.useFakeTimers();
+    try {
+      only('google');
+      voiceAiProvider.set('google');
+      invoke.mockImplementation((_c, args) =>
+        args.model === 'gemini-2.5-flash-lite' ? new Promise(() => {}) : Promise.resolve('Clean this up.'));
+      const pending = refineVoicePrompt('clean this up');
+      await vi.advanceTimersByTimeAsync(1_300);
+      expect(await pending).toEqual({ text: 'Clean this up.', aiRefined: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never races a cloud model against a chosen local one', async () => {
+    vi.useFakeTimers();
+    try {
+      only('groq');
+      voiceAiProvider.set('ollama');
+      invoke.mockImplementation((_c, args) => args.provider === 'ollama'
+        ? new Promise((resolve) => setTimeout(() => resolve('Clean this up.'), 4_000))
+        : Promise.resolve('From the cloud.'));
+      const pending = refineVoicePrompt('clean this up');
+      await vi.advanceTimersByTimeAsync(4_100);
+      expect((await pending).text).toBe('Clean this up.');
+      expect(invoke).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tries a model that just failed last the next time', async () => {
+    only('openai');
+    voiceAiProvider.set('openai');
+    invoke.mockImplementation(async (_c, args) => {
+      if (args.model === 'gpt-4.1-mini') throw new Error('no access');
+      return 'Clean this up.';
+    });
+    await refineVoicePrompt('clean this up');
+    await refineVoicePrompt('clean this up');
+    expect(triedModels()).toEqual(['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4o-mini']);
+  });
+});

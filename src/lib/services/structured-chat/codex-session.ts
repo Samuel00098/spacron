@@ -17,7 +17,7 @@ import { get as readStoreValue } from '$lib/stores/storeCompat';
  * State is kept per pane in this module, not in the view: the view unmounts
  * when its room is hidden, and the conversation must be there on return.
  */
-import { paneContextDelivered, paneWireText, stripSideChatContext } from '$lib/services/side-chat-context';
+import { paneContextDelivered, paneWireText, sideQuestionLocked, stripSideChatContext } from '$lib/services/side-chat-context';
 import { allAnswered, answerLabels, askTitle, type AskAnswer, type AskQuestion } from './ask';
 import { parseCodexQuestions, codexAnswers, type CodexQuestion } from './codex-questions';
 import { invoke } from '@tauri-apps/api/core';
@@ -253,6 +253,8 @@ export function chatItemFor(item: Json): TerminalChatItem | null {
         text: '',
         toolName: 'apply_patch',
         toolInput: patch,
+        // Kept whole here: saved chats shorten `toolInput`.
+        toolData: { patch },
         toolStatus: status === 'inProgress' ? 'running' : status === 'completed' ? 'done' : status === 'failed' || status === 'declined' ? 'error' : 'done',
       };
     }
@@ -298,8 +300,12 @@ export function chatItemFor(item: Json): TerminalChatItem | null {
  *
  * Outside a project (`outsideProject`), `ask` is read-only: Codex otherwise
  * writes inside its working folder without asking, and there it must ask.
+ *
+ * `questionOnly` (a side chat answering a question) can only read, and cannot
+ * ask for more.
  */
-export function accessPolicy(access: StructuredAccess, cwd: string, outsideProject = false): { approvalPolicy: string; sandboxPolicy: Json } {
+export function accessPolicy(access: StructuredAccess, cwd: string, outsideProject = false, questionOnly = false): { approvalPolicy: string; sandboxPolicy: Json } {
+  if (questionOnly) return { approvalPolicy: 'never', sandboxPolicy: { type: 'readOnly' } };
   if (access === 'full-access') return { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } };
   if (access === 'ask' && outsideProject) return { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } };
   const workspace = { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: true, excludeTmpdirEnvVar: false, excludeSlashTmp: false };
@@ -442,7 +448,7 @@ async function startCodexSession(sessionId: number, cwd: string, opts: { access?
     const effort = opts.effort
       ?? (requestedEffort && current?.efforts.includes(requestedEffort) ? requestedEffort : current?.defaultEffort ?? null);
     // Chats outside a project have no terminal pane, so their ids are negative.
-    const { approvalPolicy, sandboxPolicy } = accessPolicy(states.get(sessionId)!.access, cwd, sessionId < 0);
+    const { approvalPolicy, sandboxPolicy } = accessPolicy(states.get(sessionId)!.access, cwd, sessionId < 0, sideQuestionLocked(sessionId));
     // A conversation that ran in the terminal resumes by its thread id.
     const threadParams = {
       ...(opts.resumeId ? { threadId: opts.resumeId } : {}),
@@ -566,7 +572,7 @@ export async function sendCodexTurn(sessionId: number, text: string, images: str
   if (wire.text.trim()) input.push({ type: 'text', text: wire.text, text_elements: [] });
   for (const path of images) input.push({ type: 'localImage', path });
   if (!input.length) return;
-  const { approvalPolicy, sandboxPolicy } = accessPolicy(state.access, runtime.cwd, sessionId < 0);
+  const { approvalPolicy, sandboxPolicy } = accessPolicy(state.access, runtime.cwd, sessionId < 0, sideQuestionLocked(sessionId));
   runtime.interrupted = false;
   runtime.suppressNextUserMessage = false;
   update(sessionId, { status: 'working', error: null, stoppedTurn: null });
@@ -594,7 +600,7 @@ export async function resumeCodexTurn(sessionId: number): Promise<void> {
   const state = states.get(sessionId);
   const runtime = runtimes.get(sessionId);
   if (!state || !runtime?.session || !state.threadId) return;
-  const { approvalPolicy, sandboxPolicy } = accessPolicy(state.access, runtime.cwd, sessionId < 0);
+  const { approvalPolicy, sandboxPolicy } = accessPolicy(state.access, runtime.cwd, sessionId < 0, sideQuestionLocked(sessionId));
   runtime.interrupted = false;
   runtime.suppressNextUserMessage = true;
   update(sessionId, { status: 'working', error: null, stoppedTurn: null });
@@ -871,11 +877,13 @@ function onNotification(sessionId: number, n: AcpNotification) {
     case 'remoteControl/status/changed':
       update(sessionId, { remoteControl: str(p.status) === 'connected' });
       break;
-    case 'turn/plan/updated': {
-      const plan = Array.isArray(p.plan) ? p.plan : Array.isArray(p.entries) ? p.entries : null;
+    case 'turn/plan/updated':
+    case 'codex/event/plan_update': {
+      const body = rec(p.msg) ?? p;
+      const plan = Array.isArray(body.plan) ? body.plan : Array.isArray(body.entries) ? body.entries : null;
       if (plan && plan.length > 0) {
-        const turnId = str(p.turnId) ?? runtimes.get(sessionId)?.turnId ?? 'current';
-        const explanation = str(p.explanation);
+        const turnId = str(p.turnId) ?? str(body.turnId) ?? runtimes.get(sessionId)?.turnId ?? 'current';
+        const explanation = str(body.explanation) ?? str(p.explanation);
         upsertItem(sessionId, {
           id: `plan-${turnId}`,
           kind: 'tool',

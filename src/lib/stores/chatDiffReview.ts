@@ -5,6 +5,8 @@ interface ReviewFile {
   path: string;
   added: number;
   removed: number;
+  /** Changed during the turn, but it is not known by whom. */
+  unclear?: boolean;
 }
 
 export interface ChatWorkingTreeReview {

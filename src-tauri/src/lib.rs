@@ -96,6 +96,7 @@ pub fn boot_daemon_context(
         let grant_h = host.clone();
         let indicator_h = host.clone();
         let notice_h = host.clone();
+        let stopped_h = host.clone();
         desktop::DesktopHooks {
             grant: Arc::new(move |request| {
                 let _ = grant_h.emit("mcp:desktop-grant-request", request);
@@ -109,6 +110,9 @@ pub fn boot_daemon_context(
             }),
             notice: Arc::new(move |message| {
                 let _ = notice_h.emit("mcp:desktop-notice", message);
+            }),
+            stopped: Arc::new(move || {
+                let _ = stopped_h.emit("mcp:desktop-stopped", serde_json::json!({}));
             }),
         }
     };
