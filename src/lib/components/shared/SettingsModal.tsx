@@ -273,7 +273,7 @@ const tabs: { id: Tab; label: string; kicker: string; description: string }[] = 
   { id: 'voice', label: 'Voice', kicker: 'Transcription, conversation', description: 'Dictation, transcription and voice conversation.' },
   { id: 'terminal', label: 'Terminal', kicker: 'Shell and rendering', description: 'Default shell and how terminals render.' },
   { id: 'agents', label: 'Agents', kicker: 'Coding CLI tools', description: 'The coding CLI tools Spacron can launch.' },
-  { id: 'computer-agent', label: 'Computer agent (beta)', kicker: 'Beta · the pill', description: 'The agent that works in your apps from the pill at the top of the screen.' },
+  { id: 'computer-agent', label: 'Computer agent', kicker: 'The pill', description: 'The agent that works in your apps from the pill at the top of the screen.' },
   { id: 'chat', label: 'Chat', kicker: 'Agent chat view', description: 'How the chat view of an agent terminal opens, looks and behaves.' },
   { id: 'source-control', label: 'Source Control', kicker: 'GitHub and git', description: 'GitHub sign-in and source control provider choice.' },
   { id: 'orchestrator', label: 'Orchestrator', kicker: 'Skills and learning', description: 'Orchestrator skills and what it learns.' },
@@ -4273,6 +4273,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                             <path d={settingsTabIconPaths[tab.id]} />
                           </svg>
                           <span>{tab.label}</span>
+                          {tab.id === 'computer-agent' && <em className="settings-tab-beta">Beta</em>}
                         </button>
                       );
                     })}
