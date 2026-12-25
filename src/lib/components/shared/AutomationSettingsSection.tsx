@@ -8,6 +8,7 @@ import { AutomationDialog, scheduleLabel } from '$lib/components/automations/Aut
 import { getAgentRoster } from '$lib/stores/runs';
 import { showToast } from '$lib/stores/notification';
 import Dropdown from './Dropdown';
+import RunLimitControl from './RunLimitControl';
 import './AutomationSettingsSection.css';
 
 function key(value: string) { return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''); }
@@ -50,6 +51,9 @@ export default function AutomationSettingsSection() {
       <Row title="Catch up missed runs" detail="If Spacron was closed or the project wasn't open at the scheduled time, a run can still start this long afterwards.">
         <Dropdown ariaLabel="Catch up missed runs" value={String(settings.catchUpMinutes)} onChange={v => updateAutomationSettings({ catchUpMinutes: Number(v) })}
           options={[{ value: '0', label: 'Never' }, { value: '15', label: 'Within 15 minutes' }, { value: '60', label: 'Within 1 hour' }, { value: '240', label: 'Within 4 hours' }]} />
+      </Row>
+      <Row title="Stop a run after" detail="A box run still going after this long is stopped, so a stuck automation can't burn through your usage. Choose any time from 1 minute to 12 hours.">
+        <RunLimitControl ariaLabel="Stop an automation run after" value={settings.maxRunMinutes} onChange={maxRunMinutes => updateAutomationSettings({ maxRunMinutes })} />
       </Row>
       <Row title="Time zone" detail="Schedules follow this computer's time zone setting.">
         <span className="automation-settings-value">{timezone}</span>

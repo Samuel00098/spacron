@@ -28,8 +28,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-/// A run that has not finished after this long is stopped.
-const RUN_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// A run that has not finished after the configured time is stopped.
+fn run_limit(minutes: u64) -> Duration {
+    // 0 is a config that never saved a limit, not a one-minute limit.
+    let minutes = if minutes == 0 { 60 } else { minutes };
+    Duration::from_secs(minutes.clamp(1, 12 * 60) * 60)
+}
 const TICK: Duration = Duration::from_secs(30);
 
 /// The program to spawn for an agent CLI given by bare name on this box.
@@ -142,10 +146,14 @@ pub(super) struct BoxConfig {
     /// How late a run may still start; 0 means only on time (one tick of slack).
     #[serde(default = "fifteen")]
     pub catch_up_minutes: u64,
+    /// A run still going after this long is stopped (Settings > Automations).
+    #[serde(default = "sixty")]
+    pub max_run_minutes: u64,
 }
 
 fn yes() -> bool { true }
 fn fifteen() -> u64 { 15 }
+fn sixty() -> u64 { 60 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -238,7 +246,7 @@ pub(super) fn sync(args: Value, workspace: &Path) -> Result<Value, String> {
         a.cwd = Some(project.to_string_lossy().to_string());
         a
     }));
-    write_json(&path, &BoxConfig { automations, enabled: incoming.enabled, catch_up_minutes: incoming.catch_up_minutes })?;
+    write_json(&path, &BoxConfig { automations, enabled: incoming.enabled, catch_up_minutes: incoming.catch_up_minutes, max_run_minutes: incoming.max_run_minutes })?;
     Ok(json!({ "ok": true, "count": count }))
 }
 
@@ -259,12 +267,13 @@ pub(super) fn state(workspace: &Path) -> Result<Value, String> {
 pub(super) fn run_now(args: Value, workspace: &Path) -> Result<Value, String> {
     let id = args.get("id").and_then(|v| v.as_str()).ok_or("Missing automation id.")?;
     let config: BoxConfig = read_json(&dir(workspace).join("box.json"));
+    let max_run_minutes = config.max_run_minutes;
     let automation = config.automations.into_iter().find(|a| a.id == id)
         .ok_or("This automation has not been synced to the box yet.")?;
     if is_running(workspace, id) {
         return Err("This automation already has an active run.".into());
     }
-    let run_id = start_run(workspace.to_path_buf(), automation);
+    let run_id = start_run(workspace.to_path_buf(), automation, max_run_minutes);
     Ok(json!({ "runId": run_id }))
 }
 
@@ -320,7 +329,7 @@ fn tick(workspace: &Path) {
                 status: "missed".into(), detail: Some("The scheduled time passed while the box could not run it.".into()), log: None,
             }));
         } else if !is_running(workspace, &a.id) {
-            start_run(workspace.to_path_buf(), a);
+            start_run(workspace.to_path_buf(), a, config.max_run_minutes);
         }
     }
     if changed {
@@ -351,7 +360,7 @@ pub(crate) fn agent_command(agent: &str, prompt: &str, model: Option<&str>) -> R
     Ok(cmd)
 }
 
-fn start_run(workspace: PathBuf, automation: BoxAutomation) -> String {
+fn start_run(workspace: PathBuf, automation: BoxAutomation, max_run_minutes: u64) -> String {
     let run_id = uuid::Uuid::new_v4().to_string();
     let log_rel = format!(".spacron/automations/logs/{run_id}.log");
     let run = BoxRun {
@@ -361,7 +370,7 @@ fn start_run(workspace: PathBuf, automation: BoxAutomation) -> String {
     update_runs(&workspace, |runs| runs.insert(0, run));
     let id = run_id.clone();
     tokio::spawn(async move {
-        let (status, detail) = match execute(&workspace, &automation, &workspace.join(&log_rel)).await {
+        let (status, detail) = match execute(&workspace, &automation, &workspace.join(&log_rel), max_run_minutes).await {
             Ok(0) => ("completed", None),
             Ok(code) => ("failed", Some(format!("The agent exited with code {code}. See the log."))),
             Err(e) => ("failed", Some(e)),
@@ -377,7 +386,7 @@ fn start_run(workspace: PathBuf, automation: BoxAutomation) -> String {
     run_id
 }
 
-async fn execute(workspace: &Path, a: &BoxAutomation, log_path: &Path) -> Result<i32, String> {
+async fn execute(workspace: &Path, a: &BoxAutomation, log_path: &Path, max_run_minutes: u64) -> Result<i32, String> {
     let argv = agent_command(&a.agent, &a.prompt, a.model.as_deref())?;
     // The account selected for this agent in Spacron, as bots and the desktop use.
     let program = Path::new(&argv[0]).file_stem().and_then(|s| s.to_str()).unwrap_or(&argv[0]).to_ascii_lowercase();
@@ -386,7 +395,7 @@ async fn execute(workspace: &Path, a: &BoxAutomation, log_path: &Path) -> Result
     crate::commands::agent_accounts::add_account_secrets(&mut account_env);
     let mut env: Vec<(&str, &str)> = vec![("SPACRON_AUTOMATION", a.name.as_str())];
     env.extend(account_env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    spawn_headless(&argv, &run_dir(workspace, a.cwd.as_deref()), log_path, &env, RUN_TIMEOUT, None).await
+    spawn_headless(&argv, &run_dir(workspace, a.cwd.as_deref()), log_path, &env, run_limit(max_run_minutes), None).await
 }
 
 /// Windows process flag: run without opening a console window.

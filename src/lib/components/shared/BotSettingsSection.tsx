@@ -15,6 +15,7 @@ import {
 } from '$lib/stores/botChatSettings';
 import { ChatAppearanceRows } from './ChatSettingsPane';
 import Dropdown from './Dropdown';
+import RunLimitControl from './RunLimitControl';
 import { ABOUT_YOU_MAX, aboutYou } from '$lib/stores/aboutYou';
 import './ChatSettingsPane.css';
 import './AutomationSettingsSection.css';
@@ -62,9 +63,8 @@ export default function BotSettingsSection({ onOpenBots }: { onOpenBots?: () => 
         <Dropdown ariaLabel="Catch up missed bot runs" value={String(settings.catchUpMinutes)} onChange={(v) => updateBotSettings({ catchUpMinutes: Number(v) })}
           options={[{ value: '0', label: 'Never' }, { value: '15', label: 'Within 15 minutes' }, { value: '60', label: 'Within 1 hour' }, { value: '240', label: 'Within 4 hours' }]} />
       </Row>
-      <Row title="Stop a run after" detail="A run still going after this long is stopped, so a stuck bot can't burn through your usage.">
-        <Dropdown ariaLabel="Stop a bot run after" value={String(settings.maxRunMinutes)} onChange={(v) => updateBotSettings({ maxRunMinutes: Number(v) })}
-          options={[{ value: '10', label: '10 minutes' }, { value: '30', label: '30 minutes' }, { value: '60', label: '1 hour' }, { value: '120', label: '2 hours' }, { value: '240', label: '4 hours' }]} />
+      <Row title="Stop a run after" detail="A run still going after this long is stopped, so a stuck bot can't burn through your usage. Choose any time from 1 minute to 12 hours.">
+        <RunLimitControl ariaLabel="Stop a bot run after" value={settings.maxRunMinutes} onChange={(maxRunMinutes) => updateBotSettings({ maxRunMinutes })} />
       </Row>
       <Row title="Time zone" detail="Schedules follow this computer's time zone, also for bots on a box.">
         <span className="automation-settings-value">{timezone}</span>

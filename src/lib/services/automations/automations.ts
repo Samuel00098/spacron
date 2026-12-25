@@ -44,11 +44,13 @@ export interface AutomationSettings {
   enabled: boolean;
   /** How late a scheduled run may still start; 0 means never catch up. */
   catchUpMinutes: number;
+  /** A box run still going after this long is stopped. */
+  maxRunMinutes: number;
   historyLimit: number;
   /** Show a notice when a run finishes or needs approval. */
   notify: boolean;
 }
-export const DEFAULT_AUTOMATION_SETTINGS: AutomationSettings = { enabled: true, catchUpMinutes: 15, historyLimit: 100, notify: true };
+export const DEFAULT_AUTOMATION_SETTINGS: AutomationSettings = { enabled: true, catchUpMinutes: 15, maxRunMinutes: 60, historyLimit: 100, notify: true };
 interface State { automations: Automation[]; runs: AutomationRun[]; settings: AutomationSettings }
 const KEY = 'spacron_automations_v1';
 let state: State = { automations: [], runs: [], settings: DEFAULT_AUTOMATION_SETTINGS };
@@ -71,7 +73,7 @@ function commit(next: State) {
 
 /** The part of the state the box cares about, to skip no-op syncs. */
 function boxView(s: State) {
-  return { a: s.automations.filter(a => a.runOn === 'box'), e: s.settings?.enabled, c: s.settings?.catchUpMinutes };
+  return { a: s.automations.filter(a => a.runOn === 'box'), e: s.settings?.enabled, c: s.settings?.catchUpMinutes, m: s.settings?.maxRunMinutes };
 }
 
 /** How far ahead run times are sent to the box. The desktop recomputes them on
@@ -104,7 +106,7 @@ export async function syncBoxAutomations(): Promise<void> {
     .map(a => ({ id: a.id, name: a.name, prompt: a.prompt, agent: a.agent, model: a.model ?? null, enabled: a.enabled, occurrences: upcomingOccurrences(a, now) }));
   const { backendInvoke } = await import('$lib/services/backend');
   // Scoped to this project's folder: the box keeps other folders' automations.
-  await backendInvoke('box_automations_sync', { projectRoot: project.root_path, automations, enabled: state.settings.enabled, catchUpMinutes: state.settings.catchUpMinutes });
+  await backendInvoke('box_automations_sync', { projectRoot: project.root_path, automations, enabled: state.settings.enabled, catchUpMinutes: state.settings.catchUpMinutes, maxRunMinutes: state.settings.maxRunMinutes });
 }
 
 /** Runs the box recorded, newest first; empty when no remote is active. */
