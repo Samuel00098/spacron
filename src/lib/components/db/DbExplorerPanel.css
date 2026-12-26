@@ -266,7 +266,9 @@
 .db-explorer .results-grid th {
   position: sticky;
   top: 0;
-  background: var(--bg-secondary);
+  /* Opaque base: rows scroll underneath and the tint can be see-through. */
+  background-color: var(--app-surface);
+  background-image: linear-gradient(var(--bg-secondary) 0 0);
   padding: 8px 10px;
   font-weight: 600;
   color: var(--text-primary);

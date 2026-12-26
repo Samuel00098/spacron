@@ -401,8 +401,9 @@
 .stats-sessions th {
   position: sticky;
   top: 0;
-  /* Opaque (it is sticky), in the card colour. */
-  background: var(--bg-hover);
+  /* Opaque base (it is sticky); --bg-hover alone is see-through. */
+  background-color: var(--app-surface);
+  background-image: linear-gradient(var(--bg-hover) 0 0);
   color: var(--text-muted);
   font-size: 10px;
   font-weight: 700;

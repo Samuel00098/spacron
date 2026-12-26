@@ -2207,6 +2207,11 @@ html:root.has-bg-media .settings-modal.settings-page .settings-topbar {
   -webkit-backdrop-filter: var(--wallpaper-glass-filter) !important;
 }
 
+/* Minimum opacity has no blur, so rows would show sharp behind the title. */
+html:root.has-bg-media.wallpaper-panels-minimum .settings-modal.settings-page .settings-topbar {
+  background: var(--app-surface) !important;
+}
+
 /* The main panel's frost comes from a layer beside it, not from the panel: a
    panel with its own backdrop-filter stops its header blurring the rows that
    scroll under it. */
@@ -2249,12 +2254,14 @@ html:root.has-bg-media .app-shell .stage-layers > .stage-empty-cta {
   backdrop-filter: var(--wallpaper-glass-filter);
   -webkit-backdrop-filter: var(--wallpaper-glass-filter);
 }
-/* Keep wallpaper readback separate from scrolling chat glyphs. Blurring the
+/* Keep wallpaper readback separate from scrolling text, in chats and lists alike. Blurring the
    text's ancestor can leave stale/clipped glyph tiles in Chromium/WebView2.
    Paint the tint on the panel itself so it stays visible if Chromium drops
    the blurred layer during a layout change. */
 html:root.has-bg-media .app-shell :is(
-  .room-panel:has(.terminal-chat-view),
+  .room-panel,
+  .left-utility-panel,
+  .right-utility-panel,
   .chat-mode-panel,
   .side-files-dock > .chat-file-viewer,
   .bots-layer:not(:has(> .side-files-dock-host:not(:empty))),
@@ -2270,7 +2277,9 @@ html:root.has-bg-media .app-shell :is(
   border-radius: var(--bento-radius, 16px);
 }
 html:root.has-bg-media .app-shell :is(
-  .room-panel:has(.terminal-chat-view),
+  .room-panel,
+  .left-utility-panel,
+  .right-utility-panel,
   .chat-mode-panel,
   .side-files-dock > .chat-file-viewer,
   .bots-layer:not(:has(> .side-files-dock-host:not(:empty))),
@@ -2311,10 +2320,10 @@ html:root.has-bg-media .app-shell .rooms-table:has(> :is(.bots-layer, .standalon
   transition: none !important;
 }
 /* A named view-transition element is a "backdrop root": its own ::before can
-   then only blur what is inside it, so the picture stayed sharp behind chat
-   panes while every other panel frosted it. Chat panes give up the name (and
+   then only blur what is inside it, so the picture stayed sharp behind room
+   panels while every other panel frosted it. Room panels give up the name (and
    with it the morph animation between layouts) while an image is showing. */
-html:root.has-bg-media .app-shell .room-panel:has(.terminal-chat-view) {
+html:root.has-bg-media .app-shell .room-panel {
   view-transition-name: none !important;
 }
 /* Preserve the existing off-stage and moving-panel blur budget. */

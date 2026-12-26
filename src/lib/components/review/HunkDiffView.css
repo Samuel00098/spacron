@@ -60,7 +60,9 @@
   align-items: center;
   gap: 8px;
   padding: 4px 10px;
-  background: var(--bg-tertiary);
+  /* Opaque base: lines scroll underneath and the tint can be see-through. */
+  background-color: var(--app-surface);
+  background-image: linear-gradient(var(--bg-tertiary) 0 0);
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   position: sticky;

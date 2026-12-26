@@ -1321,10 +1321,11 @@
 :root:not(.solid-theme) .app-shell .left-utility-panel,
 :root:not(.solid-theme) .app-shell .right-utility-panel {
   background: var(--major-panel-surface) !important;
-  /* A modest blur rather than the base 40px: the tint is now carrying the
-     readability, so the wallpaper only needs softening, not erasing. */
-  backdrop-filter: blur(18px) saturate(130%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(130%) !important;
+  /* The surface is opaque, so a blur here is invisible, and Chromium can leave
+     stale glyphs on top of each other when text scrolls inside a blurred panel.
+     Custom-image glass blurs from a separate ::before layer (global.css). */
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* ── When the glass is allowed to re-sample the wallpaper ──────────────────

@@ -146,14 +146,16 @@
   cursor: pointer;
   position: sticky;
   top: 0;
-  background: var(--bg-primary, var(--bg-secondary));
+  /* Opaque: matches scroll underneath, and the --bg-* tokens can be see-through. */
+  background: var(--app-surface);
   z-index: 1;
   font: inherit;
   text-align: left;
 }
 
 .search-panel .file-row:hover {
-  background: var(--bg-hover);
+  background-color: var(--app-surface);
+  background-image: linear-gradient(var(--bg-hover) 0 0);
 }
 
 .search-panel .chevron {
