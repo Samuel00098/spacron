@@ -1455,10 +1455,19 @@ html.has-bg-media .bots-panel .bots-chat-suggestions button:hover:not(:disabled)
   border-radius: 9px;
 }
 .bots-shortcuts .bots-sidebar-row { flex-direction: column; gap: 5px; padding: 10px 5px 7px; font-size: 12px; }
-.bots-pinned .bots-sidebar-row-wrap { max-width: 116px; }
-.bots-pinned .bots-sidebar-row { min-height: 46px; gap: 2px; padding: 5px 4px; }
+.bots-pinned { grid-template-columns: repeat(auto-fill, minmax(min(78px, 100%), 1fr)); }
+.bots-pinned .bots-sidebar-row { min-height: 44px; gap: 1px; padding: 3px; }
 .bots-shortcuts .bots-sidebar-row > span:last-child { max-width: 100%; }
 .bots-shortcuts .bots-sidebar-row-actions { position: absolute; top: 1px; right: 1px; padding: 0; flex-direction: column; background: var(--bg-secondary); border-radius: 6px; }
+.bots-pinned .bots-sidebar-row-actions {
+  left: 1px;
+  flex-direction: row;
+  justify-content: space-between;
+  background: transparent;
+}
 .bots-shortcuts .bots-sidebar-row-actions:not(:focus-within) { pointer-events: none; }
 .bots-shortcuts .bots-sidebar-row-wrap:hover .bots-sidebar-row-actions { pointer-events: auto; }
 @media (hover: none) { .bots-sidebar-row-actions { opacity: 1; } .bots-shortcuts .bots-sidebar-row-actions:not(:focus-within) { pointer-events: auto; } }
+/* Keep the avatar clickable between the two corner buttons. */
+.bots-shortcuts.bots-pinned .bots-sidebar-row-wrap .bots-sidebar-row-actions { pointer-events: none; }
+.bots-pinned .bots-sidebar-row-actions button { pointer-events: auto; }
