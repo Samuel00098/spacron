@@ -30,6 +30,54 @@
   color: var(--text-primary);
 }
 
+.file-explorer .explorer-worktree-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.file-explorer .explorer-worktree-tag {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.file-explorer .explorer-worktree-branch {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.file-explorer .explorer-worktree-reset {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.file-explorer .explorer-worktree-reset:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .file-explorer .explorer-content {
   flex: 1;
   min-height: 0;

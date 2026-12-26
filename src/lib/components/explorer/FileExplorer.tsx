@@ -28,6 +28,7 @@ import {
   startRename,
 } from '$lib/stores/explorer';
 import { activeProject } from '$lib/stores/workspace';
+import { clearViewedWorktree, viewedWorktreeByProject } from '$lib/stores/worktreeView';
 import { createTerminalSession } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
 import './FileExplorer.css';
@@ -105,7 +106,9 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
 } = {}) {
   const menu = useStore(contextMenu);
   const project = useStore(activeProject);
-  const effectiveRoot = rootOverride || (noProject ? null : project?.root_path) || null;
+  const allViewedWorktrees = useStore(viewedWorktreeByProject);
+  const viewedWorktree = !rootOverride && !noProject && project ? allViewedWorktrees[project.id] ?? null : null;
+  const effectiveRoot = rootOverride || (noProject ? null : viewedWorktree?.path || project?.root_path) || null;
   const rootNodesByPath = useStore(projectRootNodes);
   const loadingRoots = useStore(loadingProjectRoots);
   const createPath = useStore(creatingPath);
@@ -298,6 +301,21 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
           </>
         )}
       </div>
+
+      {viewedWorktree && project && (
+        <div className="explorer-worktree-bar" title={viewedWorktree.path}>
+          <span className="explorer-worktree-tag">Worktree</span>
+          <span className="explorer-worktree-branch">{viewedWorktree.branch}</span>
+          <button
+            type="button"
+            className="explorer-worktree-reset"
+            onClick={() => clearViewedWorktree(project.id)}
+            title="Return to main checkout"
+          >
+            Main
+          </button>
+        </div>
+      )}
 
       <div className="explorer-content">
         {effectiveRoot ? (

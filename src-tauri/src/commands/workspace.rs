@@ -508,18 +508,13 @@ pub fn workspace_git_commit(
 }
 
 #[spacron_rpc_macro::spacron_command(async)]
-pub fn workspace_git_push(project_id: String, state: State<AppState>) -> Result<String, String> {
-    let projects = state.workspace_manager.list_projects();
-    let project = projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "Project not found".to_string())?;
-
-    let root_path = &project.root_path;
-
-    if !root_path.join(".git").exists() {
-        return Err("This project is not a Git repository.".to_string());
-    }
+pub fn workspace_git_push(
+    project_id: String,
+    repo_path: Option<String>,
+    state: State<AppState>,
+) -> Result<String, String> {
+    let root_path = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    let root_path = &root_path;
 
     // Surface a clear, cross-platform "install Git" message instead of a cryptic
     // "program not found" if the git binary is missing on this machine.
@@ -572,18 +567,13 @@ pub fn workspace_git_push(project_id: String, state: State<AppState>) -> Result<
 }
 
 #[spacron_rpc_macro::spacron_command(async)]
-pub fn workspace_git_pull(project_id: String, state: State<AppState>) -> Result<(), String> {
-    let projects = state.workspace_manager.list_projects();
-    let project = projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "Project not found".to_string())?;
-
-    let root_path = &project.root_path;
-
-    if !root_path.join(".git").exists() {
-        return Err("This project is not a Git repository.".to_string());
-    }
+pub fn workspace_git_pull(
+    project_id: String,
+    repo_path: Option<String>,
+    state: State<AppState>,
+) -> Result<(), String> {
+    let root_path = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    let root_path = &root_path;
 
     // Surface a clear, cross-platform "install Git" message instead of a cryptic
     // "program not found" if the git binary is missing on this machine.
@@ -908,16 +898,14 @@ pub struct GitStatus {
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_status(
     project_id: String,
+    repo_path: Option<String>,
     state: State<AppState>,
 ) -> Result<GitStatus, String> {
-    let projects = state.workspace_manager.list_projects();
-    let project = projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "Project not found".to_string())?;
+    let root_path = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    git_status_in_repo(&root_path)
+}
 
-    let root_path = &project.root_path;
-
+fn git_status_in_repo(root_path: &std::path::Path) -> Result<GitStatus, String> {
     if !root_path.join(".git").exists() {
         return Err("This project is not a Git repository.".to_string());
     }
@@ -1372,6 +1360,8 @@ pub fn workspace_git_create_worktree(
     branch: String,
     require_clean_source: Option<bool>,
     base_ref: Option<String>,
+    preferred_branch: Option<String>,
+    thread_id: Option<String>,
     state: State<AppState>,
 ) -> Result<WorktreeInfo, String> {
 
@@ -1422,9 +1412,16 @@ pub fn workspace_git_create_worktree(
         ),
     };
 
-    let safe_branch = branch.replace('/', "-");
-    let worktree_path =
-        crate::commands::clean_path_buf(worktree_area(root_path).join(&safe_branch));
+    let chat = preferred_branch.as_deref().map(str::trim).zip(thread_id.as_deref());
+    let (branch, folder) = match chat {
+        Some((preferred, _)) if !is_valid_branch_name(preferred) => return Err("Invalid branch name".to_string()),
+        Some((preferred, thread_id)) => {
+            crate::commands::project_worktrees::thread_checkout(root_path, &worktree_area(root_path), thread_id, preferred, branch)
+        }
+        None => (branch.to_string(), worktree_area(root_path).join(branch.replace('/', "-"))),
+    };
+    let branch = branch.as_str();
+    let worktree_path = crate::commands::clean_path_buf(folder);
     let path_str = worktree_path.to_string_lossy().to_string();
 
     // Do this before `git worktree add` so the checkout is never briefly visible
@@ -1474,6 +1471,9 @@ pub fn workspace_git_create_worktree(
     // in a directory that doesn't exist.
     if !worktree_path.is_dir() {
         return Err("Worktree directory was not created.".to_string());
+    }
+    if let Some((_, thread_id)) = chat {
+        crate::commands::project_worktrees::remember_thread_branch(root_path, branch, thread_id);
     }
 
     Ok(WorktreeInfo {
@@ -1559,6 +1559,7 @@ fn rename_worktree_at(
     worktree_path: &str,
     branch: &str,
     new_branch: &str,
+    unique: bool,
 ) -> Result<String, String> {
     let new_branch = new_branch.trim();
     if !is_valid_branch_name(new_branch) {
@@ -1589,6 +1590,8 @@ fn rename_worktree_at(
             "Worktree is on '{current}', not '{branch}', so the rename was refused."
         ));
     }
+    let numbered = unique.then(|| crate::commands::project_worktrees::free_branch_name(root_path, new_branch, Some(&current), None));
+    let new_branch = numbered.as_deref().unwrap_or(new_branch);
 
     // Rename from INSIDE the worktree: git only lets you rename the branch that
     // worktree has checked out (`git branch -m <new>` renames the current one),
@@ -1626,6 +1629,7 @@ pub fn workspace_git_rename_worktree(
     worktree_path: String,
     branch: String,
     new_branch: String,
+    unique: Option<bool>,
     state: State<AppState>,
 ) -> Result<String, String> {
     check_git_available().map_err(|e| format!("Git not available: {e}"))?;
@@ -1635,7 +1639,7 @@ pub fn workspace_git_rename_worktree(
         .iter()
         .find(|p| p.id == project_id)
         .ok_or_else(|| "Project not found".to_string())?;
-    rename_worktree_at(&project.root_path, &worktree_path, &branch, &new_branch)
+    rename_worktree_at(&project.root_path, &worktree_path, &branch, &new_branch, unique.unwrap_or(false))
 }
 
 /// List worktree directories currently on disk in the project's managed area.
@@ -2846,19 +2850,11 @@ fn index_mismatch_paths(stderr: &str) -> Option<Vec<String>> {
 pub fn workspace_git_diff(
     project_id: String,
     file_path: Option<String>,
+    repo_path: Option<String>,
     state: State<AppState>,
 ) -> Result<String, String> {
-    let projects = state.workspace_manager.list_projects();
-    let project = projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "Project not found".to_string())?;
-
-    let root_path = &project.root_path;
-
-    if !root_path.join(".git").exists() {
-        return Err("This project is not a Git repository.".to_string());
-    }
+    let root_path = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    let root_path = &root_path;
 
     if let Some(ref path) = file_path {
         if !path.trim().is_empty() {
@@ -3073,16 +3069,14 @@ pub struct GitLogEntry {
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_log(
     project_id: String,
+    repo_path: Option<String>,
     state: State<AppState>,
 ) -> Result<Vec<GitLogEntry>, String> {
-    let projects = state.workspace_manager.list_projects();
-    let project = projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "Project not found".to_string())?;
+    let root_path = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    git_log_in_repo(&root_path)
+}
 
-    let root_path = &project.root_path;
-
+fn git_log_in_repo(root_path: &std::path::Path) -> Result<Vec<GitLogEntry>, String> {
     if !root_path.join(".git").exists() {
         return Err("This project is not a Git repository.".to_string());
     }
@@ -3192,8 +3186,10 @@ pub struct GitBranchInfo {
     pub current: String,
     pub local: Vec<String>,
     pub remote: Vec<String>,
-    /// Local branches currently checked out in another linked git worktree.
+    /// Local branches currently checked out in a linked git worktree.
     pub worktree_branches: Vec<String>,
+    /// Local branch currently checked out in the project's main checkout, if any.
+    pub main_branch: Option<String>,
     /// Tracking branch (e.g. "origin/main"), or None if the current branch isn't
     /// published / has no upstream configured.
     pub upstream: Option<String>,
@@ -3322,9 +3318,18 @@ fn classify_checkout_error(branch: &str, stderr: &str) -> String {
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_branches(
     project_id: String,
+    repo_path: Option<String>,
     state: State<AppState>,
 ) -> Result<GitBranchInfo, String> {
-    let root_path = get_project_path(&project_id, &state)?;
+    let main_root = get_project_path(&project_id, &state)?;
+    let root_path = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    branches_in_repo(&root_path, &main_root)
+}
+
+fn branches_in_repo(
+    root_path: &std::path::Path,
+    main_root: &std::path::Path,
+) -> Result<GitBranchInfo, String> {
     if !root_path.join(".git").exists() {
         return Err("Not a git repository".to_string());
     }
@@ -3340,7 +3345,7 @@ pub fn workspace_git_branches(
             "refs/heads",
             "refs/remotes",
         ])
-        .current_dir(&root_path)
+        .current_dir(root_path)
         .output()
         .map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -3349,13 +3354,47 @@ pub fn workspace_git_branches(
 
     // A detached HEAD marks no ref, so nothing above set `current`.
     if current.is_empty() {
-        current = git_capture(&root_path, &["rev-parse", "--abbrev-ref", "HEAD"])
+        current = git_capture(root_path, &["rev-parse", "--abbrev-ref", "HEAD"])
             .unwrap_or_else(|| "HEAD".to_string());
+    }
+
+    // Identify which branch belongs to the main checkout vs. linked worktrees
+    // by comparing each branch's `%(worktreepath)` to `main_root`. This keeps
+    // `worktree_branches` accurate even when `branches_in_repo` is queried from
+    // inside a linked worktree (where `%(HEAD)` is on the worktree branch and
+    // the main checkout's branch also reports a non-empty `%(worktreepath)`).
+    let main_norm = std::fs::canonicalize(main_root)
+        .map(crate::commands::clean_path_buf)
+        .unwrap_or_else(|_| crate::commands::clean_path_buf(main_root.to_path_buf()));
+    let mut main_branch: Option<String> = None;
+    let mut linked_worktree_branches: Vec<String> = Vec::new();
+    for line in stdout.lines() {
+        let parts: Vec<&str> = line.split("|||").collect();
+        if parts.len() < 6 {
+            continue;
+        }
+        let full_ref = parts[0].trim();
+        if full_ref.starts_with("refs/remotes/") {
+            continue;
+        }
+        let wt_raw = parts[5].trim();
+        if wt_raw.is_empty() {
+            continue;
+        }
+        let name = parts[1].trim().to_string();
+        let wt_norm = std::fs::canonicalize(PathBuf::from(wt_raw))
+            .map(crate::commands::clean_path_buf)
+            .unwrap_or_else(|_| crate::commands::clean_path_buf(PathBuf::from(wt_raw)));
+        if wt_norm == main_norm {
+            main_branch = Some(name);
+        } else {
+            linked_worktree_branches.push(name);
+        }
     }
 
     // Kept as its own call: a remote can be configured with nothing fetched yet,
     // so the presence of refs/remotes entries is not a substitute.
-    let has_remote = git_capture(&root_path, &["remote"])
+    let has_remote = git_capture(root_path, &["remote"])
         .map(|s| !s.is_empty())
         .unwrap_or(false);
 
@@ -3363,7 +3402,8 @@ pub fn workspace_git_branches(
         current,
         local: parsed.local,
         remote: parsed.remote,
-        worktree_branches: parsed.worktree_branches,
+        worktree_branches: linked_worktree_branches,
+        main_branch,
         upstream: parsed.upstream,
         ahead: parsed.ahead,
         behind: parsed.behind,
@@ -3645,6 +3685,7 @@ pub(crate) fn resolve_repo(
         return Ok(candidate);
     }
     let allowed = is_under(&candidate, &worktree_area(&root_path))
+        || is_under(&candidate, &root_path.join(".spacron").join("trees"))
         || legacy_worktree_area(&root_path)
             .is_some_and(|area| is_under(&candidate, &area));
     if !allowed {
@@ -5713,6 +5754,7 @@ refs/remotes/origin/master|||origin/master||| |||||||||
             &wt_str,
             "thread/new-thread-abc123",
             "thread/login-redirect-fix-abc123",
+            false,
         )
         .unwrap();
         assert_eq!(renamed, "thread/login-redirect-fix-abc123");
@@ -5727,9 +5769,17 @@ refs/remotes/origin/master|||origin/master||| |||||||||
             &wt_str,
             "thread/login-redirect-fix-abc123",
             "feat/outside-prefix",
+            false,
         )
         .unwrap_err();
         assert!(err.contains("prefix"));
+
+        // A chat's rename takes the next number when the name is in use, and
+        // keeps the number it has when asked again.
+        branch_at_head(&repo, "thread/login");
+        let rename = |from: &str| rename_worktree_at(repo.path(), &wt_str, from, "thread/login", true).unwrap();
+        assert_eq!(rename("thread/login-redirect-fix-abc123"), "thread/login-2");
+        assert_eq!(rename("thread/login-2"), "thread/login-2");
     }
 
     #[test]
@@ -5753,5 +5803,57 @@ refs/remotes/origin/master|||origin/master||| |||||||||
         assert!(remaining.contains("my-feature"));
         assert!(remaining.contains("thread/live-9"));
         assert!(!remaining.contains("thread/fix-login-abc123"));
+    }
+
+    #[test]
+    fn scopes_status_log_and_branches_to_linked_worktree() {
+        let repo = TestRepo::new();
+        repo.write(".gitignore", ".spacron/\n");
+        repo.write("main.txt", "root\n");
+        repo.commit_all("initial on main");
+
+        let wt = repo
+            .path()
+            .join(".spacron")
+            .join("worktrees")
+            .join("thread-agent-scoped");
+        let status = git_base()
+            .args(["worktree", "add", "-b", "thread/agent-scoped"])
+            .arg(&wt)
+            .current_dir(repo.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        // Commit a change inside the worktree and leave an untracked file there.
+        std::fs::write(wt.join("wt-committed.txt"), "hello\n").unwrap();
+        let add = git_base().args(["add", "wt-committed.txt"]).current_dir(&wt).status().unwrap();
+        assert!(add.success());
+        let commit = git_base()
+            .args(["commit", "-m", "worktree commit"])
+            .current_dir(&wt)
+            .status()
+            .unwrap();
+        assert!(commit.success());
+        std::fs::write(wt.join("wt-dirty.txt"), "draft\n").unwrap();
+
+        // Main status must stay clean; worktree status must report wt-dirty.txt.
+        let main_status = git_status_in_repo(repo.path()).unwrap();
+        assert!(main_status.untracked.is_empty());
+        let wt_status = git_status_in_repo(&wt).unwrap();
+        assert_eq!(wt_status.branch, "thread/agent-scoped");
+        assert_eq!(wt_status.untracked, vec!["wt-dirty.txt".to_string()]);
+
+        // Worktree log must start with the worktree's commit.
+        let wt_log = git_log_in_repo(&wt).unwrap();
+        assert_eq!(wt_log[0].subject.as_deref(), Some("worktree commit"));
+
+        // Branch info queried from the worktree reports the worktree branch as current,
+        // keeps main_branch on the main checkout, and lists only linked worktrees in worktree_branches.
+        let main_branch_name = git_capture(repo.path(), &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap();
+        let wt_branches = branches_in_repo(&wt, repo.path()).unwrap();
+        assert_eq!(wt_branches.current, "thread/agent-scoped");
+        assert_eq!(wt_branches.main_branch.as_deref(), Some(main_branch_name.as_str()));
+        assert_eq!(wt_branches.worktree_branches, vec!["thread/agent-scoped".to_string()]);
     }
 }

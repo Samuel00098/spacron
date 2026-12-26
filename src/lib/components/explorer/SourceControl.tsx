@@ -27,14 +27,15 @@ import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { createGithubRepo } from '$lib/services/github';
 import { useGithubSignIn } from '$lib/react/useGithubSignIn';
 import { useStore } from '$lib/react/useStore';
-import { useGitStatusCache, type GitStatusData as GitStatus, type GitLogEntry } from '$lib/stores/zustand/gitStatus';
+import { useGitStatusCache, gitStatusCacheKey, type GitStatusData as GitStatus, type GitLogEntry } from '$lib/stores/zustand/gitStatus';
 import { cleanupStaleWorktrees } from '$lib/stores/orchestrator';
 import { getAgentRoster } from '$lib/stores/runs';
 import { allProjectSettings, getProjectConfig, projectConfigFor, DEFAULT_SOURCE_CONTROL_SETTINGS } from '$lib/stores/projectSettings';
 import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
+import { clearViewedWorktree, setViewedWorktree, viewedWorktreeByProject } from '$lib/stores/worktreeView';
 import { deleteProjectWorktree } from '$lib/services/project-worktrees';
 import { get } from '$lib/stores/storeCompat';
-import { openSettings } from '$lib/stores/layout';
+import { openSettings, setSidebarTab } from '$lib/stores/layout';
 import { IssueIcon } from '../workspace/tasks/TasksIcons';
 import HunkDiffView from '../review/HunkDiffView.tsx';
 import { findBranchWorktree, openChatInWorktree } from './branchWorktreeChat';
@@ -87,14 +88,18 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const projectId = useStore(activeProjectId);
   const branches = useStore(branchInfo);
   const allWorktrees = useStore(worktreesByProject);
+  const allViewedWorktrees = useStore(viewedWorktreeByProject);
+  const viewedWorktree = projectId ? allViewedWorktrees[projectId] ?? null : null;
+  const activeRepoPath = viewedWorktree?.path ?? null;
+  const statusCacheKey = projectId ? gitStatusCacheKey(projectId, activeRepoPath) : null;
   const provider = useStore(aiProvider);
   const model = useStore(currentAiModel);
   const github = useGithubSignIn();
 
-  // Read git status/history from the persistent per-project cache so reopening
-  // the panel shows the last-known state instantly (no remount-cold skeleton).
-  const gitStatus = useGitStatusCache((s) => (projectId ? s.statusByProject[projectId] ?? null : null));
-  const gitHistory = useGitStatusCache((s) => (projectId ? s.historyByProject[projectId] ?? null : null));
+  // Read git status/history from the persistent per-project (and per-worktree)
+  // cache so reopening the panel or switching worktrees shows the right state.
+  const gitStatus = useGitStatusCache((s) => (statusCacheKey ? s.statusByProject[statusCacheKey] ?? null : null));
+  const gitHistory = useGitStatusCache((s) => (statusCacheKey ? s.historyByProject[statusCacheKey] ?? null : null));
   const [isFetchingStatus, setIsFetchingStatus] = useState(false);
   const [isFetchingHistory, setIsFetchingHistory] = useState(false);
   const [commitMessage, setCommitMessage] = useState('');
@@ -124,8 +129,6 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const [stagingBusy, setStagingBusy] = useState<Set<string>>(new Set());
   const [amendMode, setAmendMode] = useState(false);
   const [branchPickerOpen, setBranchPickerOpen] = useState(false);
-  const [worktreeOffer, setWorktreeOffer] = useState<{ projectId: string; branch: string; path: string } | null>(null);
-  const worktreeOfferRequestRef = useRef(0);
   const [newBranchMode, setNewBranchMode] = useState(false);
   const [newBranchName, setNewBranchName] = useState('');
   const [newBranchFrom, setNewBranchFrom] = useState('');
@@ -146,6 +149,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const silentRefreshTimerRef = useRef<number | null>(null);
   const projectRef = useRef(project);
   const projectIdRef = useRef(projectId);
+  const activeRepoPathRef = useRef<string | null>(activeRepoPath);
+  const viewedWorktreeRef = useRef(viewedWorktree);
+  const lastMainBranchRef = useRef<string | null>(null);
   const branchesRef = useRef<GitBranchInfo | null>(branches);
   const providerRef = useRef(provider);
   const modelRef = useRef(model);
@@ -162,6 +168,11 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
 
   projectRef.current = project;
   projectIdRef.current = projectId;
+  activeRepoPathRef.current = activeRepoPath;
+  viewedWorktreeRef.current = viewedWorktree;
+  if (!viewedWorktree && branches?.current) {
+    lastMainBranchRef.current = branches.current;
+  }
   branchesRef.current = branches;
   providerRef.current = provider;
   modelRef.current = model;
@@ -236,7 +247,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       setPublishError(null);
       setPublishCopied(false);
       void refreshAll();
-      void refreshBranches(projectId);
+      void refreshBranches(projectId, activeRepoPath);
     } else {
       setExpandedFile(null);
       setSelectedFiles(new Set());
@@ -245,11 +256,15 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       setStagingBusy(new Set());
       setErrorMsg(null);
     }
-  }, [projectId]);
+  }, [projectId, activeRepoPath]);
 
   useEffect(() => {
     if (!project) return;
-    const root = project.root_path;
+    const root = activeRepoPath ?? project.root_path;
+    const watchingWorktree = Boolean(activeRepoPath && activeRepoPath !== project.root_path);
+    if (watchingWorktree) {
+      void invoke('start_fs_watch', { path: root }).catch(() => {});
+    }
     const scheduleSilentRefresh = () => {
       if (typeof document !== 'undefined' && document.hidden) {
         dirtyWhileHiddenRef.current = true;
@@ -260,11 +275,11 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       }
       silentRefreshTimerRef.current = window.setTimeout(() => {
         silentRefreshTimerRef.current = null;
-        if (typeof document !== 'undefined' && document.hidden) {
+        if (typeof document === 'undefined' || !document.hidden) {
+          void refreshAll(true);
+        } else {
           dirtyWhileHiddenRef.current = true;
-          return;
         }
-        void refreshAll(true);
       }, 400);
     };
     const onVisibility = () => {
@@ -289,9 +304,12 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibility);
       }
+      if (watchingWorktree) {
+        void invoke('stop_fs_watch', { path: root }).catch(() => {});
+      }
       void unlisten.then((fn) => fn());
     };
-  }, [project]);
+  }, [project, activeRepoPath]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -433,7 +451,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     const refresh = Promise.allSettled([
       changes,
       fetchHistory(generation, silent),
-      id ? refreshBranches(id) : Promise.resolve(),
+      id ? refreshBranches(id, activeRepoPathRef.current) : Promise.resolve(),
     ]).then(() => {
       if (generation !== refreshGenerationRef.current) return;
       refreshInFlightRef.current = false;
@@ -452,8 +470,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function fetchStagedPaths(generation: number) {
     const id = projectIdRef.current;
     if (!id) return;
+    const repoPath = activeRepoPathRef.current;
     try {
-      const paths = await invoke<string[]>('workspace_git_staged_paths', { projectId: id, repoPath: null });
+      const paths = await invoke<string[]>('workspace_git_staged_paths', { projectId: id, repoPath });
       if (generation !== refreshGenerationRef.current) return;
       setStagedPaths(new Set(paths));
     } catch (err) {
@@ -466,9 +485,10 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function stagePaths(paths: string[]) {
     const id = projectIdRef.current;
     if (!id || paths.length === 0) return;
+    const repoPath = activeRepoPathRef.current;
     setStagingBusy((current) => new Set([...current, ...paths]));
     try {
-      await invoke('workspace_git_stage_paths', { projectId: id, paths, repoPath: null });
+      await invoke('workspace_git_stage_paths', { projectId: id, paths, repoPath });
       const generation = refreshGenerationRef.current;
       await Promise.all([fetchStatus(generation), fetchStagedPaths(generation)]);
     } catch (err) {
@@ -485,9 +505,10 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function unstagePaths(paths: string[]) {
     const id = projectIdRef.current;
     if (!id || paths.length === 0) return;
+    const repoPath = activeRepoPathRef.current;
     setStagingBusy((current) => new Set([...current, ...paths]));
     try {
-      await invoke('workspace_git_unstage_paths', { projectId: id, paths, repoPath: null });
+      await invoke('workspace_git_unstage_paths', { projectId: id, paths, repoPath });
       const generation = refreshGenerationRef.current;
       await Promise.all([fetchStatus(generation), fetchStagedPaths(generation)]);
     } catch (err) {
@@ -508,13 +529,18 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function fetchStatus(generation: number, silent = false) {
     const id = projectIdRef.current;
     if (!id) return;
+    const repoPath = activeRepoPathRef.current;
+    const cacheKey = gitStatusCacheKey(id, repoPath);
 
     const requestGeneration = ++statusRequestGenerationRef.current;
     if (!silent) setIsFetchingStatus(true);
     try {
-      const status = await invoke<GitStatus>('workspace_git_status', { projectId: id });
+      const status = await invoke<GitStatus>(
+        'workspace_git_status',
+        repoPath ? { projectId: id, repoPath } : { projectId: id },
+      );
       if (generation !== refreshGenerationRef.current || requestGeneration !== statusRequestGenerationRef.current) return;
-      useGitStatusCache.getState().setStatus(id, status);
+      useGitStatusCache.getState().setStatus(cacheKey, status);
 
       const files = [...status.modified, ...status.added, ...status.deleted, ...status.untracked];
       const nextSelection = new Set<string>();
@@ -549,8 +575,13 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       }
     } catch (err) {
       if (generation !== refreshGenerationRef.current || requestGeneration !== statusRequestGenerationRef.current) return;
+      const msg = String(err);
+      if (repoPath && msg.toLowerCase().includes('does not exist')) {
+        clearViewedWorktree(id);
+        return;
+      }
       console.error('Failed to get git status:', err);
-      setErrorMsg(String(err));
+      setErrorMsg(msg);
     } finally {
       if (generation === refreshGenerationRef.current && requestGeneration === statusRequestGenerationRef.current) {
         setIsFetchingStatus(false);
@@ -561,13 +592,18 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function fetchHistory(generation: number, silent = false) {
     const id = projectIdRef.current;
     if (!id) return;
+    const repoPath = activeRepoPathRef.current;
+    const cacheKey = gitStatusCacheKey(id, repoPath);
 
     const requestGeneration = ++historyRequestGenerationRef.current;
     if (!silent) setIsFetchingHistory(true);
     try {
-      const history = await invoke<GitLogEntry[]>('workspace_git_log', { projectId: id });
+      const history = await invoke<GitLogEntry[]>(
+        'workspace_git_log',
+        repoPath ? { projectId: id, repoPath } : { projectId: id },
+      );
       if (generation !== refreshGenerationRef.current || requestGeneration !== historyRequestGenerationRef.current) return;
-      useGitStatusCache.getState().setHistory(id, history);
+      useGitStatusCache.getState().setHistory(cacheKey, history);
     } catch (err) {
       if (generation !== refreshGenerationRef.current || requestGeneration !== historyRequestGenerationRef.current) return;
       console.error('Failed to get git history:', err);
@@ -606,19 +642,20 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
 
     commitInFlightRef.current = true;
     setIsCommitting(true);
+    const repoPath = activeRepoPathRef.current;
     showToast(amendMode ? 'Amending last commit...' : 'Committing changes...', 'info');
     try {
       if (toStage.length > 0) {
-        await invoke('workspace_git_stage_paths', { projectId: id, paths: toStage, repoPath: null });
+        await invoke('workspace_git_stage_paths', { projectId: id, paths: toStage, repoPath });
       }
       if (toUnstage.length > 0) {
-        await invoke('workspace_git_unstage_paths', { projectId: id, paths: toUnstage, repoPath: null });
+        await invoke('workspace_git_unstage_paths', { projectId: id, paths: toUnstage, repoPath });
       }
       await invoke<string>('workspace_git_commit_staged', {
         projectId: id,
         message: commitMessage.trim(),
         amend: amendMode,
-        repoPath: null,
+        repoPath,
       });
       showToast(amendMode ? 'Amended the last commit!' : 'Successfully committed changes!', 'success');
       setCommitMessage('');
@@ -646,11 +683,15 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function triggerGitPush() {
     const id = projectIdRef.current;
     if (!id) return;
+    const repoPath = activeRepoPathRef.current;
 
     setIsPushing(true);
     showToast('Pushing to GitHub...', 'info');
     try {
-      const response = await invoke<string>('workspace_git_push', { projectId: id });
+      const response = await invoke<string>(
+        'workspace_git_push',
+        repoPath ? { projectId: id, repoPath } : { projectId: id },
+      );
       showToast(response || 'Successfully pushed to GitHub!', 'success');
       await refreshAll();
     } catch (err) {
@@ -664,11 +705,15 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function triggerGitPull() {
     const id = projectIdRef.current;
     if (!id || isPulling) return;
+    const repoPath = activeRepoPathRef.current;
 
     setIsPulling(true);
     showToast('Pulling remote changes...', 'info');
     try {
-      await invoke<void>('workspace_git_pull', { projectId: id });
+      await invoke<void>(
+        'workspace_git_pull',
+        repoPath ? { projectId: id, repoPath } : { projectId: id },
+      );
       showToast('Pull complete.', 'success');
     } catch (err) {
       console.error(err);
@@ -682,8 +727,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function handleFileClick(relativePath: string) {
     const currentProject = projectRef.current;
     if (!currentProject) return;
+    const root = activeRepoPathRef.current ?? currentProject.root_path;
     try {
-      await openFile(`${currentProject.root_path}/${relativePath}`);
+      await openFile(`${root}/${relativePath}`);
     } catch (err) {
       console.error('Failed to open file:', err);
       showToast('Failed to open file', 'error');
@@ -700,10 +746,14 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function generateCommitMessage() {
     const id = projectIdRef.current;
     if (!id) return;
+    const repoPath = activeRepoPathRef.current;
 
     setIsGeneratingMsg(true);
     try {
-      const diff = await invoke<string>('workspace_git_diff', { projectId: id, filePath: null });
+      const diff = await invoke<string>(
+        'workspace_git_diff',
+        repoPath ? { projectId: id, filePath: null, repoPath } : { projectId: id, filePath: null },
+      );
       const untrackedSection = gitStatus?.untracked.length ? `\n\nNew untracked files:\n${gitStatus.untracked.join('\n')}` : '';
       const context = (diff || '') + untrackedSection;
       if (!context.trim()) {
@@ -711,7 +761,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
         return;
       }
 
-      const currentBranch = branchesRef.current?.current ?? '(detached)';
+      const currentBranch = viewedWorktreeRef.current?.branch ?? branchesRef.current?.current ?? '(detached)';
       const changedSummary = allChangedFiles.length > 0 ? allChangedFiles.join('\n') : 'Modified project files';
       const prompt = [
         'You are generating a single concise git commit message for this repository.',
@@ -747,7 +797,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       try {
         const message = await invoke<string>('agent_cli_generate_commit_message', {
           projectId: id,
-          worktreePath: projectRef.current?.root_path || null,
+          worktreePath: repoPath || projectRef.current?.root_path || null,
           agent: targetAgentCmd,
           model: targetModel,
           prompt,
@@ -844,22 +894,16 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     );
   }
 
-  function clearWorktreeOffer() {
-    worktreeOfferRequestRef.current += 1;
-    setWorktreeOffer(null);
-  }
-
-  /** The branch cannot be switched to here, so offer a chat in the worktree that has it. */
-  async function offerWorktreeChat(branch: string) {
+  /** Switch Files and Source Control directly into the worktree holding `branch`. */
+  async function openWorktreeBranch(branch: string) {
     const currentProject = projectRef.current;
     if (!currentProject) return;
-    clearWorktreeOffer();
     setBranchError(null);
-    const request = worktreeOfferRequestRef.current;
     const path = await findBranchWorktree(currentProject.id, currentProject.root_path, branch);
-    if (request !== worktreeOfferRequestRef.current || projectRef.current?.id !== currentProject.id) return;
+    if (projectRef.current?.id !== currentProject.id) return;
     if (path) {
-      setWorktreeOffer({ projectId: currentProject.id, branch, path });
+      setViewedWorktree(currentProject.id, { path, branch });
+      setBranchPickerOpen(false);
       return;
     }
     setBranchError(
@@ -870,17 +914,31 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function switchBranch(branch: string) {
     const currentProject = projectRef.current;
     if (!currentProject) return;
-    clearWorktreeOffer();
-    if (worktreeBranchSet.has(branch)) {
-      await offerWorktreeChat(branch);
+    const currentViewed = viewedWorktreeRef.current;
+    if (currentViewed && branch === currentViewed.branch) {
+      setBranchPickerOpen(false);
+      setBranchError(null);
       return;
     }
-    if (branch === branchesRef.current?.current) {
+    if (currentViewed && mainCheckoutBranch && branch === mainCheckoutBranch) {
+      clearViewedWorktree(currentProject.id);
+      setBranchPickerOpen(false);
+      setBranchError(null);
+      return;
+    }
+    if (worktreeBranchSet.has(branch)) {
+      await openWorktreeBranch(branch);
+      return;
+    }
+    if (!currentViewed && branch === branchesRef.current?.current) {
       setBranchPickerOpen(false);
       setBranchError(null);
       return;
     }
     try {
+      if (currentViewed) {
+        clearViewedWorktree(currentProject.id);
+      }
       await checkoutBranch(currentProject.id, branch);
       setBranchPickerOpen(false);
       setBranchError(null);
@@ -896,13 +954,27 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     const localName = slashIdx > 0 ? branch.slice(slashIdx + 1).trim() : '';
     if (!localName || localName === 'HEAD') return;
     const currentBranches = branchesRef.current;
+    const currentViewed = viewedWorktreeRef.current;
     const hasLocal = currentBranches?.local.includes(localName) ?? false;
-    clearWorktreeOffer();
+    if (hasLocal && currentViewed && localName === currentViewed.branch) {
+      setBranchPickerOpen(false);
+      setBranchError(null);
+      return;
+    }
+    if (hasLocal && currentViewed && mainCheckoutBranch && localName === mainCheckoutBranch) {
+      clearViewedWorktree(currentProject.id);
+      setBranchPickerOpen(false);
+      setBranchError(null);
+      return;
+    }
     if (hasLocal && worktreeBranchSet.has(localName)) {
-      await offerWorktreeChat(localName);
+      await openWorktreeBranch(localName);
       return;
     }
     try {
+      if (currentViewed) {
+        clearViewedWorktree(currentProject.id);
+      }
       if (hasLocal) {
         if (currentBranches?.current !== localName) {
           await checkoutBranch(currentProject.id, localName);
@@ -936,6 +1008,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
           }
           setBranchError(res.error);
           return;
+        }
+        if (viewedWorktreeRef.current?.branch === branch) {
+          clearViewedWorktree(currentProject.id);
         }
         if (res.preservedBranch) {
           if (force) {
@@ -987,6 +1062,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
         await refreshBranches(currentProject.id);
       }
 
+      if (viewedWorktreeRef.current?.branch === branch) {
+        clearViewedWorktree(currentProject.id);
+      }
       void refreshProjectWorktrees(currentProject.id, currentProject.root_path);
       setBranchError(null);
     } catch (err) {
@@ -1156,6 +1234,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                 <div className="sc-file-diff-side-label">Staged for commit</div>
                 <HunkDiffView
                   projectId={id}
+                  repoPath={activeRepoPath}
                   filePath={file}
                   side="staged"
                   onIndexChanged={() => {
@@ -1169,6 +1248,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
               {isStaged && <div className="sc-file-diff-side-label">Not staged yet</div>}
               <HunkDiffView
                 projectId={id}
+                repoPath={activeRepoPath}
                 filePath={file}
                 side="unstaged"
                 onIndexChanged={() => {
@@ -1193,17 +1273,30 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     return <span key={idx} className="graph-space">{char}</span>;
   }
 
+  const mainCheckoutBranch =
+    branches?.main_branch ??
+    (projectId ? (allWorktrees[projectId] ?? []).find((wt) => wt.is_main)?.branch ?? null : null) ??
+    lastMainBranchRef.current;
+
+  const activeBranchLabel = viewedWorktree?.branch ?? branches?.current ?? 'no branch';
+
   const worktreeBranchSet = useMemo(() => {
     const set = new Set<string>(branches?.worktree_branches ?? []);
+    if (viewedWorktree?.branch) {
+      set.add(viewedWorktree.branch);
+    }
     if (projectId) {
       for (const wt of allWorktrees[projectId] ?? []) {
-        if (!wt.is_main && wt.branch && wt.branch !== branches?.current) {
+        if (!wt.is_main && wt.branch) {
           set.add(wt.branch);
         }
       }
     }
+    if (mainCheckoutBranch) {
+      set.delete(mainCheckoutBranch);
+    }
     return set;
-  }, [branches?.worktree_branches, branches?.current, allWorktrees, projectId]);
+  }, [branches?.worktree_branches, viewedWorktree?.branch, allWorktrees, projectId, mainCheckoutBranch]);
 
   const filteredLocalBranches = (branches?.local ?? []).filter((branch) => branch.toLowerCase().includes(branchSearch.toLowerCase()));
   const filteredRemoteBranches = (branches?.remote ?? []).filter(
@@ -1250,8 +1343,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
           <>
             <div className="branch-bar">
               <BranchIcon className="branch-icon" />
-              <button className="branch-name-btn" onClick={() => { setBranchPickerOpen((open) => !open); setBranchSearch(''); clearWorktreeOffer(); }} title="Switch branch">
-                <span className="branch-name-text">{branches?.current || 'no branch'}</span>
+              <button className="branch-name-btn" onClick={() => { setBranchPickerOpen((open) => !open); setBranchSearch(''); }} title="Switch branch or worktree">
+                <span className="branch-name-text">{activeBranchLabel}</span>
+                {viewedWorktree && <span className="branch-worktree-badge">worktree</span>}
               </button>
               {branches?.has_remote && (
                 isUnpublished ? (
@@ -1273,36 +1367,24 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
             {branchPickerOpen && (
               <div className="branch-picker">
                 <input className="branch-search" type="text" placeholder="Filter branches..." value={branchSearch} onChange={(event) => setBranchSearch(event.target.value)} />
-                {worktreeOffer && worktreeOffer.projectId === projectId && worktreeBranchSet.has(worktreeOffer.branch) && (
-                  <div className="branch-worktree-offer" role="status">
-                    <span title={worktreeOffer.path}><strong>{worktreeOffer.branch}</strong> is open in its own worktree.</span>
-                    <div className="new-branch-actions">
-                      <button
-                        className="branch-create-btn"
-                        onClick={() => {
-                          openChatInWorktree(worktreeOffer.projectId, worktreeOffer.path);
-                          clearWorktreeOffer();
-                          setBranchPickerOpen(false);
-                        }}
-                      >
-                        Start a chat there
-                      </button>
-                      <button className="branch-cancel-btn" onClick={clearWorktreeOffer}>Cancel</button>
-                    </div>
-                  </div>
-                )}
                 <div className="branch-list">
                   {filteredLocalBranches.map((branch) => {
-                    const isCurrent = branch === branches?.current;
-                    const inWorktree = !isCurrent && worktreeBranchSet.has(branch);
+                    const isCurrent = branch === activeBranchLabel;
+                    const inWorktree = worktreeBranchSet.has(branch);
+                    const isMainCheckout = Boolean(viewedWorktree && mainCheckoutBranch && branch === mainCheckoutBranch);
+                    const canDelete = !isCurrent && !isMainCheckout;
                     return (
                       <div key={branch} className={`branch-item${isCurrent ? ' current' : ''}${inWorktree ? ' in-worktree' : ''}`}>
                         <button
                           className="branch-item-name"
                           title={
                             inWorktree
-                              ? `Branch '${branch}' is open in another worktree. Click to start a chat there.`
-                              : undefined
+                              ? isCurrent
+                                ? `Viewing worktree for '${branch}'`
+                                : `Open worktree for '${branch}' in Files & Source Control`
+                              : isMainCheckout
+                                ? `Return to main checkout ('${branch}')`
+                                : undefined
                           }
                           onClick={() => void switchBranch(branch)}
                         >
@@ -1313,8 +1395,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                           )}
                           <span className="branch-label">{branch}</span>
                           {inWorktree && <span className="branch-worktree-badge">worktree</span>}
+                          {isMainCheckout && <span className="branch-worktree-badge main">main</span>}
                         </button>
-                        {!isCurrent && (
+                        {canDelete && (
                           deleteConfirmBranch === branch ? (
                             <span className="delete-confirm-row">
                               <button className="delete-yes" onClick={() => void confirmDeleteBranch(branch)}>Delete</button>
@@ -1402,11 +1485,44 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
               </div>
             )}
 
-            <div className="sc-scope-note">
-              <span>Project</span>
-              <strong title={project.root_path}>{project.name}</strong>
-              <em>Git actions run against this open project folder.</em>
-            </div>
+            {viewedWorktree ? (
+              <div className="sc-scope-note is-worktree">
+                <span>Worktree</span>
+                <strong title={viewedWorktree.path}>{viewedWorktree.branch}</strong>
+                <div className="sc-scope-actions">
+                  <button
+                    type="button"
+                    className="sc-scope-btn"
+                    title="Browse this worktree's folders and files"
+                    onClick={() => setSidebarTab('files')}
+                  >
+                    Files
+                  </button>
+                  <button
+                    type="button"
+                    className="sc-scope-btn"
+                    title="Start a new chat in this worktree"
+                    onClick={() => openChatInWorktree(project.id, viewedWorktree.path)}
+                  >
+                    New chat
+                  </button>
+                  <button
+                    type="button"
+                    className="sc-scope-btn"
+                    title={`Return to main checkout (${mainCheckoutBranch ?? project.name})`}
+                    onClick={() => clearViewedWorktree(project.id)}
+                  >
+                    Main
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="sc-scope-note">
+                <span>Project</span>
+                <strong title={project.root_path}>{project.name}</strong>
+                <em>Git actions run against this open project folder.</em>
+              </div>
+            )}
           </>
         )}
 

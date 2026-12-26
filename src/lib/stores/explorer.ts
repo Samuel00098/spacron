@@ -6,6 +6,7 @@ import { backendInvoke as invoke } from '$lib/services/backend';
 import type { FileEntry, FileNode, ContextMenuState } from '$lib/types/explorer';
 import { showHidden, uiZoom } from './settings';
 import { activeProject } from './workspace';
+import { getViewedWorktree } from './worktreeView';
 import { showToast } from './notification';
 import { useExplorerStore } from './zustand/explorer';
 
@@ -239,7 +240,8 @@ function flattenVisible(nodes: FileNode[], out: string[]) {
 
 /** Visible tree rows in render order — the basis for range selection. */
 function getVisibleOrder(): string[] {
-  const root = get(activeProject)?.root_path;
+  const project = get(activeProject);
+  const root = (project ? getViewedWorktree(project.id)?.path : null) ?? project?.root_path;
   if (!root) return [];
   const out: string[] = [];
   flattenVisible(get(projectRootNodes).get(root) ?? [], out);

@@ -5,6 +5,7 @@ export interface GitBranchInfo {
   local: string[];
   remote: string[];
   worktree_branches?: string[];
+  main_branch?: string | null;
   upstream: string | null;
   ahead: number;
   behind: number;

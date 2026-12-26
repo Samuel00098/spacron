@@ -24,6 +24,10 @@ interface GitStatusCacheState {
   setHistory: (projectId: string, history: GitLogEntry[]) => void;
 }
 
+export function gitStatusCacheKey(projectId: string, repoPath?: string | null): string {
+  return repoPath ? `${projectId}::${repoPath}` : projectId;
+}
+
 // Persisted, per-project cache of git status + log so the Source Control panel
 // can show its last-known state the instant it's reopened — mirroring the
 // VS Code / Cursor "it's already loaded" feel — instead of remounting cold,

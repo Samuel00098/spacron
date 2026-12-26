@@ -32,12 +32,15 @@ export const branchLoading = derived([branchLoadingByProject, activeProjectId], 
 );
 let branchRequestGeneration = 0;
 
-export async function refreshBranches(projectId: string) {
+export async function refreshBranches(projectId: string, repoPath?: string | null) {
   if (!projectId) return;
   const generation = ++branchRequestGeneration;
   branchLoadingByProject.update((state) => ({ ...state, [projectId]: true }));
   try {
-    const info = await invoke<GitBranchInfo>('workspace_git_branches', { projectId });
+    const info = await invoke<GitBranchInfo>(
+      'workspace_git_branches',
+      repoPath ? { projectId, repoPath } : { projectId },
+    );
     if (generation !== branchRequestGeneration) return;
     branchInfoByProject.update((state) => ({ ...state, [projectId]: info }));
   } catch {
