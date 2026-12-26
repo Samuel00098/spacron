@@ -1,5 +1,22 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
+// The isolated permission window cannot inherit the app's CSS variables.
+function extensionDialogColors() {
+  const style = getComputedStyle(document.body);
+  const canvas = document.createElement('canvas').getContext('2d');
+  if (!canvas) return {};
+  const colors: Record<string, string> = {};
+  for (const token of ['surface-menu', 'text-primary', 'text-secondary', 'border', 'bg-hover', 'bg-active',
+    'button-bg', 'button-hover-bg', 'button-text', 'warning', 'accent']) {
+    const value = style.getPropertyValue('--' + token).trim();
+    if (value && CSS.supports('color', value)) {
+      canvas.fillStyle = value;
+      colors[token] = canvas.fillStyle;
+    }
+  }
+  return colors;
+}
+
 type EventCallback = (payload: unknown) => void;
 type ChannelCallback = (payload: unknown) => void;
 
@@ -279,7 +296,9 @@ const bridge = {
       ipcRenderer.invoke('spacron:browser:setDesignMode', tabId, enabled),
     captureScreenshot: (opts?: Record<string, unknown>) =>
       ipcRenderer.invoke('spacron:browser:captureScreenshot', opts ?? {}),
-    profileTools: (partition: string, request: unknown) => ipcRenderer.invoke('spacron:browser:profileTools', partition, request),
+    profileTools: (partition: string, request: { action: string }) =>
+      ipcRenderer.invoke('spacron:browser:profileTools', partition, request,
+        request.action === 'store' || request.action === 'folder' ? extensionDialogColors() : undefined),
     clearBrowsingData: (partition?: string) =>
       ipcRenderer.invoke('spacron:browser:clearBrowsingData', partition),
     pauseAgentControl: (tabId: string) =>

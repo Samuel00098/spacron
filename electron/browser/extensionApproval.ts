@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -44,7 +44,34 @@ function escape(value: string) {
     .replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
 
-export function approvalHtml(manifest: Manifest, name: string, source: string, icon: string) {
+const defaults = {
+  'surface-menu': '#111113', 'text-primary': '#ffffff', 'text-secondary': '#a1a1aa',
+  border: 'rgba(255,255,255,0.07)', 'bg-hover': 'rgba(255,255,255,0.05)', 'bg-active': 'rgba(255,255,255,0.09)',
+  'button-bg': '#ffffff', 'button-hover-bg': '#f4f4f5', 'button-text': '#000000', warning: '#fbbf24', accent: '#ffffff',
+};
+
+export function dialogColors(input: unknown) {
+  const colors = { ...defaults };
+  if (!input || typeof input !== 'object') return colors;
+  for (const key of Object.keys(colors) as (keyof typeof colors)[]) {
+    const value = (input as Record<string, unknown>)[key];
+    if (typeof value === 'string' && /^(?:#[a-f0-9]{6}|rgba?\([0-9., ]+\))$/i.test(value)) colors[key] = value;
+  }
+  return colors;
+}
+
+async function dialogFonts() {
+  const root = path.join(app.getAppPath(), app.isPackaged ? 'dist' : 'static', 'fonts');
+  return (await Promise.all([400, 600].map(async weight => {
+    try {
+      const data = await fs.readFile(path.join(root, 'inter-' + weight + '.woff2'), 'base64');
+      return '@font-face{font-family:Inter;font-weight:' + weight + ';src:url(data:font/woff2;base64,' + data + ')}';
+    } catch { return ''; }
+  }))).join('');
+}
+
+export function approvalHtml(manifest: Manifest, name: string, source: string, icon: string,
+  colors = defaults, fonts = '') {
   const permissions = new Set<string>();
   const sites = new Set<string>();
   for (const permission of manifest.permissions ?? []) {
@@ -56,29 +83,31 @@ export function approvalHtml(manifest: Manifest, name: string, source: string, i
   const broad = [...sites].some(site => ['<all_urls>', '*://*/*', 'http://*/*', 'https://*/*'].includes(site));
   const list = (values: Set<string>) => [...values].map(value => '<span>' + escape(value) + '</span>').join('') || 'None requested';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'">
 <title>Install extension</title>
 <style>
+${fonts}
+:root{${Object.entries(colors).map(([key, value]) => '--' + key + ':' + value).join(';')}}
 *{box-sizing:border-box}
-body{margin:0;background:#111113;color:#f6f6f7;font:14px/1.5 "Segoe UI",sans-serif;height:100vh;display:flex;flex-direction:column}
+body{margin:0;background:var(--surface-menu);color:var(--text-primary);font:14px/1.5 Inter,system-ui,"Segoe UI",sans-serif;height:100vh;display:flex;flex-direction:column}
 header,footer,.identity,.tags{display:flex;align-items:center;gap:12px}
 header,footer{padding:16px 24px;flex:none}
-header{border-bottom:1px solid #29292d;font-weight:600}
+header{border-bottom:1px solid var(--border);font-weight:600}
 header small{margin-left:auto}
-main{padding:20px 24px;overflow:auto;overflow-wrap:anywhere}
+main{padding:16px 24px;overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin;scrollbar-color:var(--text-secondary) transparent}
 img,.icon{width:46px;height:46px;flex:none;object-fit:contain}
-.icon{border-radius:12px;background:#28282e;display:grid;place-items:center;font-size:24px}
-h1{font-size:19px;line-height:1.3;margin:0 0 4px}
-small,p{color:#afafb9;font-size:12px;margin:0}
+.icon{border-radius:12px;background:var(--bg-active);display:grid;place-items:center;font-size:24px}
+h1{font-size:17px;line-height:1.3;margin:0 0 4px}
+small,p{color:var(--text-secondary);font-size:12px;margin:0}
 p{margin-top:10px}
-h2{font-size:14px;margin:18px 0 8px}
-.tags{flex-wrap:wrap;gap:6px;font-size:12px;color:#dedee5}
-span{background:#222226;border:1px solid #333338;border-radius:6px;padding:3px 8px;max-width:100%}
-aside{color:#ffcf85;background:#2b2319;padding:9px 12px;border-radius:8px;margin-bottom:8px;font-size:13px}
-footer{margin-top:auto;justify-content:flex-end;border-top:1px solid #29292d}
-a{background:#29292e;color:white;text-decoration:none;border-radius:8px;padding:8px 16px;font-weight:600;font-size:13px}
-a:last-child{background:#f4f4f6;color:#151517}
-a:hover{opacity:.85}a:focus-visible{outline:2px solid #9ab9ff;outline-offset:2px}
+h2{font-size:14px;margin:14px 0 8px}
+.tags{flex-wrap:wrap;gap:6px;font-size:12px;color:var(--text-primary)}
+span{background:var(--bg-hover);border:1px solid var(--border);border-radius:6px;padding:3px 8px;max-width:100%}
+aside{color:var(--text-primary);background:color-mix(in srgb,var(--warning) 12%,transparent);border-left:3px solid var(--warning);padding:9px 12px;border-radius:8px;margin-bottom:8px;font-size:13px}
+footer{margin-top:auto;justify-content:flex-end;border-top:1px solid var(--border)}
+a{background:var(--bg-hover);color:var(--text-primary);text-decoration:none;border-radius:8px;padding:6px 14px;min-height:34px;display:flex;align-items:center;font-weight:600;font-size:12px}
+a:last-child{background:var(--button-bg);color:var(--button-text)}
+a:hover{background:var(--bg-active)}a:last-child:hover{background:var(--button-hover-bg)}a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style></head><body>
 <header>Spacron <small>Extension permissions</small></header>
 <main><div class="identity">${icon ? '<img alt="" src="data:image/png;base64,' + icon + '">' : '<div class="icon">&#x1F9E9;</div>'}
@@ -94,13 +123,14 @@ ${broad ? '<aside>Requests access across websites, including pages where you are
 </body></html>`;
 }
 
-export async function approveExtension(parent: BrowserWindow, directory: string, manifest: Manifest, id?: string) {
+export async function approveExtension(parent: BrowserWindow, directory: string, manifest: Manifest, id?: string, theme?: unknown) {
+  const colors = dialogColors(theme);
   const name = await extensionName(directory, manifest, id || path.basename(directory));
   const html = approvalHtml(manifest, name, id ? 'Chrome Web Store ID · ' + id : 'Local folder · ' + directory,
-    await iconData(directory, manifest.icons));
+    await iconData(directory, manifest.icons), colors, await dialogFonts());
   const modal = new BrowserWindow({
     parent, modal: true, show: false, frame: false, width: 510, height: 560, resizable: false,
-    backgroundColor: '#111113', title: 'Install extension',
+    backgroundColor: colors['surface-menu'], title: 'Install extension',
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false },
   });
   let approved = false;

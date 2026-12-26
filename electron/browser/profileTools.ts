@@ -74,7 +74,7 @@ async function chromeCatalog(win: BrowserWindow) {
   return choices.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function install(win: BrowserWindow, s: Electron.Session, entries: Entry[], request: Request) {
+async function install(win: BrowserWindow, s: Electron.Session, entries: Entry[], request: Request, colors: unknown) {
   let managed: string | undefined;
   let directory: string;
   let expected: string | undefined;
@@ -99,7 +99,7 @@ async function install(win: BrowserWindow, s: Electron.Session, entries: Entry[]
     const manifest = JSON.parse(await fs.readFile(path.join(directory, 'manifest.json'), 'utf8'));
     if (!manifest.name || !manifest.version) throw new Error('Invalid extension manifest.');
     if (entries.some(e => e.directory === directory)) throw new Error('Already installed in this profile.');
-    if (!await approveExtension(win, directory, manifest, expected)) return;
+    if (!await approveExtension(win, directory, manifest, expected, colors)) return;
     const extension = await s.extensions.loadExtension(directory);
     if (expected && extension.id !== expected) {
       s.extensions.removeExtension(extension.id);
@@ -183,7 +183,7 @@ export async function registerProfileTools(window: () => BrowserWindow | null) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Could not restore browser extensions');
   }
   let busy = false;
-  ipcMain.handle('spacron:browser:profileTools', async (event, partition: string, request: Request) => {
+  ipcMain.handle('spacron:browser:profileTools', async (event, partition: string, request: Request, colors: unknown) => {
     const win = window();
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
         typeof partition !== 'string' || !valid(partition)) throw new Error('Invalid profile request.');
@@ -217,7 +217,7 @@ export async function registerProfileTools(window: () => BrowserWindow | null) {
         case 'import': message = await importSession(win, s); break;
         case 'folder':
         case 'store':
-          await install(win, s, entries, request);
+          await install(win, s, entries, request, colors);
           await save();
           break;
         case 'toggle':

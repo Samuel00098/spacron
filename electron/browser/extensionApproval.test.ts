@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { approvalHtml, extensionName } from './extensionApproval';
+import { approvalHtml, dialogColors, extensionName } from './extensionApproval';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,4 +29,17 @@ it('escapes untrusted text, highlights broad access and groups duplicate sites',
   expect(html).toContain('Requests access across websites');
   expect(html).toContain('Bookmark features');
   expect(html).toContain('<span>bookmarks</span>');
+});
+
+it('uses app colors for light surfaces and custom actions, accepting only known color tokens', () => {
+  const colors = dialogColors({
+    'surface-menu': '#efefef', 'button-bg': '#2366cc', 'button-text': '#ffffff',
+    'bg-hover': 'rgba(0, 0, 0, 0.05)', border: 'red;</style>', unexpected: '#123456',
+  });
+  const html = approvalHtml({ name: 'Fixture', version: '1' }, 'Fixture', 'id', '', colors);
+  expect(html).toContain('--surface-menu:#efefef');
+  expect(html).toContain('--button-bg:#2366cc');
+  expect(html).toContain('--bg-hover:rgba(0, 0, 0, 0.05)');
+  expect(html).not.toContain('red;</style>');
+  expect(html).not.toContain('unexpected');
 });
