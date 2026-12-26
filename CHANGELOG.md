@@ -2,6 +2,25 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.8] - 2026-12-26
+
+Spacron 6.0.8 brings diffs and source control together in Changes. You can start a chat worktree from local commits or the latest remote branch on desktop and Android. Android 1.0.14 also lets you edit a message you already sent.
+
+### Desktop
+
+- **Review and commit in Changes.** Open a file to expand its diff, switch worktrees, wrap long lines, or expand all files. You can pop out the commit prompt while reviewing edits.
+- **Choose where a worktree starts.** Keep your local commits or fetch the remote branch when you send the first message. Spacron names the branch from the prompt and adds a number only when the name is taken.
+- **Return to the right conversation.** New project chats remember the last agent and model. Forking a conversation opens a separate chat. A chat that ends with a question keeps its Needs input status after a restart.
+- **Edit messages with images.** Resend a corrected prompt in place without losing its attachments. Sent images now survive restarts.
+- **Follow background work.** More agents report running commands, including Cursor, Copilot, Grok, OpenCode and Antigravity. Claude Code and Codex can show their to-do lists.
+- **Separate browser profiles.** Choose a profile per project or tab, import cookies and manage extensions for each profile. Open tabs keep their place when you switch projects.
+- **Manage longer runs.** Set bot and automation time limits from one minute to twelve hours. You can also enable automatic pull request merging and have the thread settle when the merge completes.
+
+### Android 1.0.14
+
+- **Edit a sent message.** Correct a prompt from your phone and resend it with its images.
+- **Choose a worktree starting point.** Select New worktree, then tap the branch to choose local or remote. Local is the default. The remote choice appears when the paired desktop finds a matching remote branch.
+
 ## [v6.0.7] - 2026-12-25
 
 Spacron 6.0.7 adds Dash, a computer agent (in beta) that works your desktop for you, and keeps Spacron running in the background when you close the window. Long chats now keep their messages. Android moves to 1.0.13 with links that open chats, bots, projects and Arena runs, and Arena run renaming.

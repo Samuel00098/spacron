@@ -14,7 +14,7 @@ resolver = "2"
 
 [package]
 name = "spacron"
-version = "6.0.7"
+version = "6.0.8"
 description = "A lightweight developer workspace built with Electron, Rust, and React"
 authors = ["samue"]
 edition = "2021"
