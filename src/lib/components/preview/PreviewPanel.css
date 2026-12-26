@@ -2106,10 +2106,17 @@
 .browser-profiles .profile-field { display: grid; grid-template-columns: 94px minmax(0, 1fr); align-items: center; }
 .browser-profiles .profile-actions { display: flex; gap: 5px; }
 .browser-profiles .profile-actions button { flex: 1; background: var(--bg-secondary); }
-.browser-profiles .extension-summary { border-top: 1px solid var(--border); margin-top: 5px; padding-top: 5px; }
+.browser-profiles .extension-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  margin-top: 5px;
+  padding-top: 5px;
+}
 .browser-profiles .extension-summary div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .browser-profiles .extension-summary span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.browser-profiles .extension-summary small { color: var(--text-secondary); font-size: 11px; }
+.browser-profiles .extension-summary small { color: var(--text-secondary); font-size: 11px; line-height: 1.45; }
 .preview-panel .browser-profiles button:not(.dd-trigger) {
   color: inherit;
   font: inherit;
