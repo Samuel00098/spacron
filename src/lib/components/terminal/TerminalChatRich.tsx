@@ -1082,6 +1082,7 @@ export function MessageActions({
   replyId,
   onResend,
   canResend = true,
+  resendNote = 'Sends as a new message.',
   onFork,
   onReply,
   onSavePrompt,
@@ -1093,6 +1094,8 @@ export function MessageActions({
   replyId?: string;
   onResend?: (text: string) => Promise<boolean | void>;
   canResend?: boolean;
+  /** What sending the edit does, shown under the editor. */
+  resendNote?: string;
   onFork?: () => void;
   onReply?: (text: string) => void;
   onSavePrompt?: (text: string) => void;
@@ -1184,7 +1187,7 @@ export function MessageActions({
           }} />
         {editError && <p role="alert">{editError}</p>}
         <div className="tcr-request-editor-footer">
-          <span>Sends as a new message.</span>
+          <span>{resendNote}</span>
           <button type="button" disabled={sending} onClick={closeEditor}>Cancel</button>
           <button className="tcr-send-revision" type="submit" disabled={!canResend || !changed || sending}>{sending ? 'Sending…' : 'Send revision'}</button>
         </div>

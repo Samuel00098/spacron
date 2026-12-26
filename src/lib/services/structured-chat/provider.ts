@@ -102,6 +102,8 @@ export interface StructuredChatProvider {
       effort?: string | null;
       accountId?: string | null;
       forkSession?: boolean;
+      /** With `forkSession`: carry the history only up to this message (see `resumePoint`). */
+      resumeAt?: string | null;
       standaloneBrowser?: { ownerId: string; label?: string };
     },
   ): Promise<void>;
@@ -124,8 +126,14 @@ export interface StructuredChatProvider {
   conversationId?(sessionId: number): string | null;
   /** The agent process's id where it runs, so a server can match it to its chat. */
   processId?(sessionId: number): number | null;
-  /** Native rewind when supported by the provider. */
+  /**
+   * Native rewind: drop the prompt `turnId` and everything after it from the
+   * provider's own thread, and its `items` from the state. False, with nothing
+   * changed, when it cannot; the store then restarts the agent instead.
+   */
   rewind?(sessionId: number, target?: { turnId?: string; checkpointId?: string } | number): Promise<boolean>;
+  /** The message a rewound chat can resume from (`resumeAt`), given the items it keeps. */
+  resumePoint?(items: readonly TerminalChatItem[]): string | null;
   /** Native conversation fork when supported by the provider. */
   fork?(sessionId: number, newSessionId?: number): Promise<{ nativeSessionId: string | null; forkSourceId?: string | null } | boolean>;
   /** Mid-turn steering / prompt injection when supported. */

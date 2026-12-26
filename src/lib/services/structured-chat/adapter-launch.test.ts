@@ -16,6 +16,8 @@ describe('agent launch lines', () => {
     expect(args).toEqual(expect.arrayContaining(['--permission-prompt-tool', 'stdio', '--permission-mode', 'acceptEdits', '--effort', 'high', '--resume', 'abc']));
     expect(claudeArgs({ resumeId: 'abc', forkSession: true })).toEqual(expect.arrayContaining(['--resume', 'abc', '--fork-session']));
     expect(claudeArgs({ forkSession: true })).not.toContain('--fork-session');
+    expect(claudeArgs({ resumeId: 'abc', forkSession: true, resumeAt: 'm1' }).join(' ')).toContain('--fork-session --resume-session-at m1');
+    expect(claudeArgs({ resumeId: 'abc', resumeAt: 'm1' })).not.toContain('--resume-session-at');
     expect(claudeArgs({ effort: 'ultra' })).not.toContain('--effort');
     expect(claudeArgs({})).not.toContain('--permission-mode');
     expect(claudeArgs({ access: 'full-access' })).toEqual(expect.arrayContaining(['--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions']));

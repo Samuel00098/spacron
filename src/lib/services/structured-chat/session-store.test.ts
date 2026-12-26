@@ -582,6 +582,89 @@ describe('structured session store', () => {
     expect((get(panes.structuredChatHistory)[10] as { id: string }[]).map((i) => i.id)).toEqual(['u1', 'a1']);
   });
 
+  describe('rewinding to a named message', () => {
+    const items = [
+      { id: 'u1', kind: 'user', text: 'first', images: ['data:image/png;base64,AA'] },
+      { id: 'a1', kind: 'assistant', text: 'first reply' },
+      { id: 'u2', kind: 'user', text: 'second' },
+      { id: 'a2', kind: 'assistant', text: 'second reply' },
+      { id: 'u3', kind: 'user', text: 'third' },
+    ];
+    const open = async (pane: number, agent: 'codex' | 'claude' = 'codex') => {
+      terminal.sessions = [{ id: pane, isRunning: true }];
+      fake.set(pane, ready({ threadId: `thread-${pane}`, items }));
+      panes.markStructuredChatPane(pane, agent);
+      await tick();
+      fake.provider.start.mockClear();
+      fake.claudeProvider.start.mockClear();
+    };
+    const history = (pane: number) => get(panes.structuredChatHistory)[pane] as { id: string; text: string; images?: string[] }[];
+
+    it('restarts with the kept messages as context, and keeps their images on screen', async () => {
+      await open(31);
+      expect(await rewindStructuredSession(31, { turnId: 'u2' })).toBe(true);
+      expect(history(31).map((item) => item.id)).toEqual(['u1', 'a1']);
+      expect(history(31)[0]).toMatchObject({ text: 'first', images: ['data:image/png;base64,AA'] });
+      expect(fake.provider.start).toHaveBeenCalledWith(31, '/repo', expect.objectContaining({ resumeId: null }));
+      const wire = paneWireText(31, 'edited').text;
+      expect(wire).toContain('first reply');
+      expect(wire).not.toContain('second');
+      clearPaneContext(31);
+    });
+
+    it('sends no context when the first message is the one edited', async () => {
+      await open(32);
+      expect(await rewindStructuredSession(32, { turnId: 'u1' })).toBe(true);
+      expect(history(32)).toEqual([]);
+      expect(paneWireText(32, 'edited').text).not.toContain('first');
+    });
+
+    it('changes nothing for a message that is not in the chat', async () => {
+      await open(33);
+      expect(await rewindStructuredSession(33, { turnId: 'gone' })).toBe(false);
+      expect(fake.provider.start).not.toHaveBeenCalled();
+      expect(fake.states.get(33).items).toHaveLength(5);
+    });
+
+    it('uses the native rewind without a restart, on the new thread', async () => {
+      const rewind = vi.fn(async (id: number) => { fake.set(id, { items: [], threadId: 'forked' }); return true; });
+      Object.assign(fake.provider, { capabilities: { rewind: true }, rewind });
+      try {
+        await open(34);
+        expect(await rewindStructuredSession(34, { turnId: 'u2' })).toBe(true);
+        await tick();
+        expect(rewind).toHaveBeenCalledWith(34, { turnId: 'u2' });
+        expect(fake.provider.start).not.toHaveBeenCalled();
+        expect(history(34).map((item) => item.id)).toEqual(['u1', 'a1']);
+        expect(recordForPane(34)!.nativeSessionId).toBe('forked');
+        expect(replayStructuredEvents(recordForPane(34)!.id, 0).events.some((event) => event.type === 'session.cleared')).toBe(false);
+      } finally {
+        delete (fake.provider as Record<string, unknown>).capabilities;
+        delete (fake.provider as Record<string, unknown>).rewind;
+      }
+    });
+
+    it('resumes from the last kept reply when the provider can', async () => {
+      Object.assign(fake.claudeProvider, { resumePoint: () => 'a1' });
+      try {
+        await open(35, 'claude');
+        expect(await rewindStructuredSession(35, { turnId: 'u2' })).toBe(true);
+        expect(fake.claudeProvider.start).toHaveBeenCalledWith(35, '/repo', expect.objectContaining({ resumeId: 'thread-35', forkSession: true, resumeAt: 'a1' }));
+        expect(paneWireText(35, 'edited').text).not.toContain('first reply');
+      } finally {
+        delete (fake.claudeProvider as Record<string, unknown>).resumePoint;
+      }
+    });
+
+    it('goes back to the whole conversation when the agent will not restart', async () => {
+      await open(36);
+      fake.provider.start.mockImplementationOnce(async (id: number) => { fake.set(id, ready({ status: 'failed', error: 'no network' })); });
+      expect(await rewindStructuredSession(36, { turnId: 'u2' })).toBe(false);
+      expect(history(36).map((item) => item.id)).toEqual(['u1', 'a1', 'u2', 'a2', 'u3']);
+      expect(fake.provider.start).toHaveBeenLastCalledWith(36, '/repo', expect.objectContaining({ resumeId: 'thread-36' }));
+    });
+  });
+
   it('leaves a chat unnamed when automatic chat names are turned off', async () => {
     chatAutoNames.set(false);
     try {

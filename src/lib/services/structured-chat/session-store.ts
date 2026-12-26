@@ -120,6 +120,8 @@ export interface StructuredSessionRecord {
   forkMode?: 'native' | 'journal-branch' | null;
   /** Provider session to fork from on first start, until the fork has its own id. */
   forkSourceId?: string | null;
+  /** The last message to take from `forkSourceId`; everything when unset. */
+  forkAt?: string | null;
   /** The agent has not seen this chat's history: send it with the next prompt. */
   seedContext?: boolean;
   /** Shown in the right sidebar; never restored or reclaimed as a pane of its own. */
@@ -1122,7 +1124,7 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   const forkSource = record.nativeSessionId ? null : record.forkSourceId ?? null;
   let resumeId = record.nativeSessionId ?? forkSource;
   let seed = record.seedContext === true;
-  await provider.start(paneId, record.cwd, { ...options, resumeId, ...(forkSource ? { forkSession: true } : {}) });
+  await provider.start(paneId, record.cwd, { ...options, resumeId, ...(forkSource ? { forkSession: true, ...(record.forkAt ? { resumeAt: record.forkAt } : {}) } : {}) });
   let state = provider.get(paneId);
 
   // The source cannot be forked (never saved, or gone): send the history instead.
@@ -1940,6 +1942,7 @@ export async function forkStructuredSession(
     } : {}),
     forkMode,
     forkSourceId,
+    forkAt: null,
     // A source still waiting to be sent its history cannot pass it on natively.
     seedContext: current.seedContext === true || (!nativeSessionId && !forkSourceId && snap.items.some((item) => item.kind === 'user')),
     lifecycle: 'closed',
@@ -1958,68 +1961,91 @@ export async function forkStructuredSession(
 }
 
 /**
- * Roll back the conversation to a previous turn or checkpoint.
- * If the provider supports native rollback (e.g. Codex thread/rollback),
- * it rolls back context on the backend server.
- * Otherwise, it rolls back the event journal and restarts the provider
- * with the sliced history so the model's context window does not retain the undone turn.
+ * Take a prompt and everything after it out of the conversation: the one named
+ * by `turnId`, or the last one. A provider that can do it natively (Codex)
+ * drops them from its own thread. Otherwise the agent restarts without them,
+ * resumed from its last kept reply (Claude) or seeded with the kept history.
+ * False leaves the conversation as it was.
  */
 export async function rewindStructuredSession(
   paneId: number,
   target?: { turnId?: string } | number,
 ): Promise<boolean> {
+  const attachment = attachments.get(paneId);
+  const provider = structuredChatProvider(recordForPane(paneId)?.provider);
+  if (!attachment || !provider) return false;
+  recordState(paneId);
   const current = recordForPane(paneId);
   if (!current) return false;
-  const provider = structuredChatProvider(current.provider);
-  if (!provider) return false;
-
-  let nativeOk = false;
-  if (provider.capabilities?.rewind && provider.rewind) {
-    try {
-      nativeOk = await provider.rewind(paneId, target);
-    } catch {
-      nativeOk = false;
-    }
-  }
 
   const journal = journalFor(current);
   const items = journal.snapshot().items;
-  const userIndexes = items.map((it, idx) => (it.kind === 'user' ? idx : -1)).filter((idx) => idx !== -1);
-  // Rewind to a message: the named prompt and everything after it go. Without
-  // one, the last turn goes, which is what a bare /rewind means.
-  const named = typeof target === 'object' && target?.turnId
-    ? items.findIndex((it) => it.kind === 'user' && it.id === target.turnId)
-    : -1;
-  const cut = named >= 0 ? named : userIndexes[userIndexes.length - 1] ?? -1;
-  if (cut >= 0) {
-    const sliced = items.slice(0, cut);
-    const rolledJournal = new StructuredEventJournal(current.id, provider.agent, { v: 1, base: { seq: 0, items: sliced, turns: 0 }, events: [] });
-    journals.set(current.id, rolledJournal);
+  const named = typeof target === 'object' ? target?.turnId : undefined;
+  const cut = items.map((item) => item.kind === 'user' && (!named || item.id === named)).lastIndexOf(true);
+  if (cut < 0) return false;
+
+  // The journal drops images. Keep showing the ones on screen now.
+  const history = get(structuredChatHistory)[paneId] ?? [];
+  const pictured = new Map([...history, ...(provider.get(paneId)?.items ?? [])]
+    .filter((item) => item.images?.length).map((item) => [item.id, item]));
+  const shown = items.map((item) => {
+    const live = pictured.get(item.id);
+    return live ? { ...item, text: live.text, images: live.images } : item;
+  });
+  const kept = items.slice(0, cut);
+  const shorten = () => {
+    journals.set(current.id, new StructuredEventJournal(current.id, provider.agent, { v: 1, base: { seq: 0, items: kept, turns: 0 }, events: [] }));
     dirtyJournals.add(current.id);
-    setStructuredChatHistory(paneId, sliced);
-    clearPaneContext(paneId);
-    patchRecord(current.id, { lastSeq: 0, forkSourceId: null, seedContext: false, updatedAt: Date.now() });
+  };
 
-    // If the provider lacks native rollback RPC, restart the process with
-    // clean state so its token context window does not retain the undone turn.
-    if (!nativeOk) {
-      const attachment = attachments.get(paneId);
-      if (attachment && provider.close && provider.start) {
-        attachment.last = null;
-        await provider.close(paneId).catch(() => {});
-        patchRecord(current.id, { nativeSessionId: null, lifecycle: 'starting', turnId: null });
-        await provider.start(paneId, current.cwd, {
-          access: accessFor(current),
-          model: current.model,
-          effort: current.effort,
-        }).catch(() => {});
-      }
-    }
-
+  let nativeOk = false;
+  if (provider.capabilities?.rewind && provider.rewind) {
+    nativeOk = await provider.rewind(paneId, { turnId: items[cut].id }).catch(() => false);
+  }
+  if (nativeOk) {
+    // The provider's items just went; that is not a clear to record.
+    attachment.last = provider.get(paneId);
+    shorten();
+    setStructuredChatHistory(paneId, shown.slice(0, cut));
+    patchRecord(current.id, {
+      nativeSessionId: provider.conversationId?.(paneId) ?? current.nativeSessionId,
+      lastSeq: 0, turnId: null, updatedAt: Date.now(),
+    });
     scheduleSave();
     return true;
   }
-  return nativeOk;
+
+  const source = current.nativeSessionId ?? current.forkSourceId ?? null;
+  const forkAt = source && !current.seedContext ? provider.resumePoint?.(kept) ?? null : null;
+  await provider.close(paneId).catch(() => {});
+  attachment.last = null;
+  shorten();
+  patchRecord(current.id, {
+    nativeSessionId: null, forkSourceId: forkAt ? source : null, forkAt,
+    seedContext: !forkAt && kept.some((item) => item.kind === 'user'),
+    lastSeq: 0, turnId: null, lifecycle: 'starting', updatedAt: Date.now(),
+  });
+  const reopen = async () => {
+    await openRecordInPane(paneId, get(structuredSessions)[current.id] ?? current).catch(() => {});
+    const status = provider.get(paneId)?.status;
+    return status !== undefined && status !== 'failed' && status !== 'closed';
+  };
+  const ok = await reopen();
+  if (!ok) {
+    // Nothing was sent, so the old conversation is still whole: go back to it.
+    await provider.close(paneId).catch(() => {});
+    attachment.last = null;
+    journals.set(current.id, journal);
+    dirtyJournals.add(current.id);
+    patchRecord(current.id, {
+      nativeSessionId: current.nativeSessionId, forkSourceId: current.forkSourceId, forkAt: current.forkAt,
+      seedContext: current.seedContext, lastSeq: journal.lastSeq, turnId: current.turnId,
+    });
+    await reopen();
+  }
+  setStructuredChatHistory(paneId, ok ? shown.slice(0, cut) : shown);
+  scheduleSave();
+  return ok;
 }
 
 /** Claim the latest closed chat in this project, worktree, and provider account. */

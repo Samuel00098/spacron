@@ -180,7 +180,7 @@ import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
-import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, rewindStructuredSession, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { openSideChat, runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
@@ -1129,13 +1129,13 @@ export default function TerminalChatView({
   }, [structuredMode, structuredState?.approvals]);
 
   /** Put text and images into the CLI's prompt and press Enter. */
-  async function deliver(text: string, files: (QueuedMessage['images'][number] & { revoke?: string })[]) {
+  async function deliver(text: string, files: (QueuedMessage['images'][number] & { revoke?: string })[], shownKeys = userKeys) {
     const images = files.filter((file) => !file.reference);
     const references = files.filter((file) => file.reference).map((file) => file.path);
     if (references.length) text = [text, quotedPaths(references)].filter(Boolean).join('\n\n');
     const displayText = structuredMode ? stripSideChatContext(text) : text;
     const key = sendMatchKey(displayText);
-    const seenBefore = userKeys.filter((k) => k === key || k.startsWith(key.slice(0, 60))).length;
+    const seenBefore = shownKeys.filter((k) => k === key || k.startsWith(key.slice(0, 60))).length;
     const id = ++pendingIdRef.current;
     // Settings > Chat > "Scroll to latest when sending"; off keeps the reader's place.
     // On, the message moves to the top and its reply grows into the space below.
@@ -1143,7 +1143,7 @@ export default function TerminalChatView({
     const anchor = toLatest && itemsRef.current.length > 0;
     if (anchor) anchoredSendsRef.current.add(id);
     else if (toLatest) followLatest();
-    setPending((list) => [...list, { id, text: displayText, key, seenBefore, usersBefore: userKeys.length, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
+    setPending((list) => [...list, { id, text: displayText, key, seenBefore, usersBefore: shownKeys.length, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
     setNewMarker(null);
     setSending(true);
     try {
@@ -1156,7 +1156,7 @@ export default function TerminalChatView({
           } else {
             await sendStructuredChat(structuredAgent, sessionId, text, images.map((image) => image.path));
           }
-          rememberStructuredSources(sessionId, files.map((file) => file.path));
+          rememberStructuredSources(sessionId, files.map((file) => file.path).filter((path) => !path.startsWith('data:')));
         } finally {
           forgetInflightSend(draftOwner);
         }
@@ -1182,6 +1182,40 @@ export default function TerminalChatView({
     } finally {
       setSending(false);
       textareaRef.current?.focus();
+    }
+  }
+
+  /**
+   * Send an edited message in place of the original: the original and everything
+   * after it leave the conversation, then the new text goes out with its images.
+   */
+  async function reviseMessage(item: TerminalChatItem, text: string): Promise<boolean> {
+    if (!isRunning || busy || sending || relaunchingRef.current) return false;
+    const images = item.images ?? [];
+    if (!images.length && /\[\d+ image attachments?\]\s*$/.test(text)) {
+      throw new Error('The image on this message is no longer saved. Delete the "[image attachment]" line to send the text alone, or attach the image to a new message.');
+    }
+    const kept = items.slice(0, items.findIndex((entry) => entry.id === item.id));
+    // Keeps the thread on screen while the agent restarts.
+    relaunchingRef.current = true;
+    setRelaunching(true);
+    try {
+      let ok = false;
+      try {
+        const pane = lazyStart ? await onEnsureStarted?.() : sessionId;
+        ok = pane != null && await rewindStructuredSession(pane, { turnId: item.id });
+      } finally {
+        relaunchingRef.current = false;
+        setRelaunching(false);
+      }
+      if (!ok) throw new Error('Could not go back to this message. Nothing was sent.');
+      // In the same render as the pending row, so the old message is swapped for it.
+      setItems(kept);
+      await deliver(text, images.map((url) => ({ path: url, preview: url })),
+        kept.filter((entry) => entry.kind === 'user').map((entry) => sendMatchKey(entry.text)));
+      return true;
+    } finally {
+      applyQueuedPick();
     }
   }
 
@@ -2148,12 +2182,16 @@ export default function TerminalChatView({
     } finally {
       relaunchingRef.current = false;
       setRelaunching(false);
-      const queued = pendingAgentPickRef.current;
-      if (queued) {
-        pendingAgentPickRef.current = null;
-        applyStructuredSelection(queued.agent, queued.model, queued.effort);
-      }
+      applyQueuedPick();
     }
+  }
+
+  /** An agent picked during a restart is applied once it is over. */
+  function applyQueuedPick() {
+    const queued = pendingAgentPickRef.current;
+    if (!queued) return;
+    pendingAgentPickRef.current = null;
+    applyStructuredSelection(queued.agent, queued.model, queued.effort);
   }
 
   // The F9 dictation, aimed at this composer: focus it first so the capture's
@@ -2695,7 +2733,9 @@ export default function TerminalChatView({
                     text={block.item.text}
                     time={itemTime(block.item.time)}
                     canResend={isRunning && !busy && !sending}
+                    resendNote={structuredMode ? 'Replaces this message and everything after it. File changes stay.' : undefined}
                     onResend={async (text) => {
+                      if (structuredMode) return reviseMessage(block.item, text);
                       if (!isRunning || busy || sending) return false;
                       await deliver(text, []);
                     }}

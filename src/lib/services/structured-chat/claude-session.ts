@@ -96,7 +96,7 @@ function permissionMode(access: StructuredAccess | undefined): string | null {
 }
 
 /** The CLI arguments for a structured Claude session. Exported for tests. */
-export function claudeArgs(options: { effort?: string | null; resumeId?: string | null; access?: StructuredAccess; forkSession?: boolean; mcpConfigPath?: string | null }): string[] {
+export function claudeArgs(options: { effort?: string | null; resumeId?: string | null; access?: StructuredAccess; forkSession?: boolean; resumeAt?: string | null; mcpConfigPath?: string | null }): string[] {
   const args = [
     '-p',
     '--input-format', 'stream-json',
@@ -115,6 +115,7 @@ export function claudeArgs(options: { effort?: string | null; resumeId?: string 
   if (options.resumeId) args.push('--resume', options.resumeId);
   // A new session id with the resumed history; the source stays untouched.
   if (options.resumeId && options.forkSession) args.push('--fork-session');
+  if (options.resumeId && options.forkSession && options.resumeAt) args.push('--resume-session-at', options.resumeAt);
   if (options.mcpConfigPath) args.push('--mcp-config', options.mcpConfigPath);
   return args;
 }
@@ -332,7 +333,7 @@ function watchRemoteSetting(): void {
   } catch { /* settings are not available outside the app */ }
 }
 
-type ClaudeStartOptions = { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; forkSession?: boolean; standaloneBrowser?: { ownerId: string; label?: string } };
+type ClaudeStartOptions = { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; forkSession?: boolean; resumeAt?: string | null; standaloneBrowser?: { ownerId: string; label?: string } };
 const claudeStartGate = createStartGate();
 /** A second start for a pane joins the one in flight instead of spawning a rival CLI. */
 function start(sessionId: number, cwd: string, options: ClaudeStartOptions = {}): Promise<void> {
@@ -375,7 +376,7 @@ async function startSession(sessionId: number, cwd: string, options: ClaudeStart
     } catch {
       // Best-effort: Claude still starts if MCP config preparation is unavailable.
     }
-    const session = await openAgentSession('claude', claudeArgs({ effort: targetEffort, resumeId: options.resumeId ?? null, access, forkSession: options.forkSession, mcpConfigPath }), cwd, { ...mcpEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv(), ...tokenSaverEnv('claude') });
+    const session = await openAgentSession('claude', claudeArgs({ effort: targetEffort, resumeId: options.resumeId ?? null, access, forkSession: options.forkSession, resumeAt: options.resumeAt, mcpConfigPath }), cwd, { ...mcpEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv(), ...tokenSaverEnv('claude') });
     runtime = {
       session,
       cwd,
@@ -947,8 +948,8 @@ export const claudeProvider: StructuredChatProvider = {
   agent: 'claude',
   label: 'Claude',
   capabilities: {
-    // Stream-json has no rollback RPC: `rewind` re-seeds a fresh process from
-    // the shortened journal. `fork` is the CLI's own `--fork-session`, applied
+    // Stream-json has no rollback RPC: `rewind` restarts the process from the
+    // last kept reply, or re-seeds a fresh one from the shortened journal. `fork` is the CLI's own `--fork-session`, applied
     // when the new chat first starts.
     rewind: true,
     fork: true,
@@ -980,9 +981,18 @@ export const claudeProvider: StructuredChatProvider = {
   conversationId: (sessionId) => stores.get(sessionId)?.threadId ?? null,
   rewind: async (sessionId, target) => {
     // Claude stream-json does not expose a native rollback RPC.
-    // Returning false signals session-store to perform clean process restart
-    // with re-seeded history so the model's context window does not retain the undone turn.
+    // Returning false signals session-store to restart the process, from
+    // `resumePoint` or with re-seeded history, without the undone turn.
     return false;
+  },
+  // The last reply, by the uuid its item is named after (see `chatItemsForClaude`).
+  // None when the last prompt got no reply: resuming earlier would lose that prompt.
+  resumePoint: (items) => {
+    for (let i = items.length - 1; i >= 0 && items[i].kind !== 'user'; i -= 1) {
+      const uuid = items[i].kind === 'assistant' ? /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.exec(items[i].id)?.[0] : null;
+      if (uuid) return uuid;
+    }
+    return null;
   },
   fork: async (sessionId) => {
     // No id exists until the fork runs; hand back the session to fork from.

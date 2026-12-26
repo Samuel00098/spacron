@@ -167,4 +167,48 @@ describe('Codex thread items in the chat', () => {
   });
 });
 
+describe('rewinding a Codex chat', () => {
+  const user = (id: string) => ({ type: 'userMessage', id, content: [] });
+  async function start(pane: number) {
+    const requests: Array<{ method: string; params: any }> = [];
+    const responses: Record<string, unknown> = {
+      'model/list': { data: [{ id: 'gpt-default', isDefault: true }] },
+      'thread/start': { thread: { id: 'thread-1' } },
+      'turn/start': { turn: { id: 'turn-9' } },
+      'thread/read': { thread: { turns: [{ id: 't1', items: [user('u1')] }, { id: 't2', items: [user('u2'), user('steered')] }] } },
+      'thread/fork': { thread: { id: 'thread-2' } },
+    };
+    vi.mocked(listen).mockResolvedValue(() => {});
+    vi.mocked(invoke).mockImplementation(async (command, args: any) => {
+      if (command === 'codex_app_server_launch') return { command: 'codex', args: [], env: {} };
+      if (command === 'acp_start') return { id: 1 };
+      if (command === 'acp_request') {
+        requests.push({ method: args.method, params: args.params });
+        return { result: responses[args.method] ?? {} };
+      }
+    });
+    await codexProvider.start(pane, '/repo');
+    return requests;
+  }
 
+  it('forks from before the prompt, and sends the edit there with its image', async () => {
+    const requests = await start(201);
+    expect(await codexProvider.rewind!(201, { turnId: 'u2' })).toBe(true);
+    expect(requests.at(-1)).toMatchObject({ method: 'thread/fork', params: { threadId: 'thread-1', beforeTurnId: 't2' } });
+    await codexProvider.send(201, 'Edited', ['data:image/png;base64,AA', 'C:/shot.png']);
+    const turn = requests.find((request) => request.method === 'turn/start')!;
+    expect(turn.params.threadId).toBe('thread-2');
+    expect(turn.params.input.slice(1)).toEqual([
+      { type: 'image', url: 'data:image/png;base64,AA' },
+      { type: 'localImage', path: 'C:/shot.png' },
+    ]);
+  });
+
+  it.each(['u1', 'steered', 'unknown'])('leaves the thread alone for %s, which needs a restart', async (turnId) => {
+    const requests = await start(202);
+    expect(await codexProvider.rewind!(202, { turnId })).toBe(false);
+    expect(requests.some((request) => request.method === 'thread/fork')).toBe(false);
+    expect(codexProvider.get(202)?.threadId).toBe('thread-1');
+    await codexProvider.close(202);
+  });
+});

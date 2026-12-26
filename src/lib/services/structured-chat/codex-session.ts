@@ -455,7 +455,7 @@ async function startCodexSession(sessionId: number, cwd: string, opts: { access?
       cwd,
       ...(model ? { model } : {}),
       approvalPolicy,
-      sandbox: sandboxPolicy.type === 'dangerFullAccess' ? 'danger-full-access' : sandboxPolicy.type === 'readOnly' ? 'read-only' : 'workspace-write',
+      sandbox: sandboxMode(sandboxPolicy.type),
     };
     let started: { thread?: Json; serviceTier?: string | null } | null = null;
     for (let attempt = 0; ; attempt += 1) {
@@ -562,6 +562,11 @@ function toModel(raw: Json): StructuredModel | null {
   };
 }
 
+/** The name `thread/start` and `thread/fork` use for a turn's sandbox policy. */
+function sandboxMode(type: unknown): string {
+  return type === 'dangerFullAccess' ? 'danger-full-access' : type === 'readOnly' ? 'read-only' : 'workspace-write';
+}
+
 /** Send a message as a new turn, with the model and level picked now. */
 export async function sendCodexTurn(sessionId: number, text: string, images: string[] = []): Promise<void> {
   const state = states.get(sessionId);
@@ -570,7 +575,8 @@ export async function sendCodexTurn(sessionId: number, text: string, images: str
   const input: Json[] = [];
   const wire = paneWireText(sessionId, text);
   if (wire.text.trim()) input.push({ type: 'text', text: wire.text, text_elements: [] });
-  for (const path of images) input.push({ type: 'localImage', path });
+  // A resent message carries its images as data URLs, not files.
+  for (const image of images) input.push(image.startsWith('data:') ? { type: 'image', url: image } : { type: 'localImage', path: image });
   if (!input.length) return;
   const { approvalPolicy, sandboxPolicy } = accessPolicy(state.access, runtime.cwd, sessionId < 0, sideQuestionLocked(sessionId));
   runtime.interrupted = false;
@@ -730,23 +736,41 @@ export const codexProvider: StructuredChatProvider = {
   models: (sessionId) => getStructuredChat(sessionId)?.models ?? [],
   processId: (sessionId) => runtimes.get(sessionId)?.session?.id ?? null,
   conversationId: (sessionId) => getStructuredChat(sessionId)?.threadId ?? null,
+  // Codex has no rollback: the thread is forked from just before the prompt, and
+  // the chat moves to the fork.
   rewind: async (sessionId, target) => {
     const runtime = runtimes.get(sessionId);
     const state = states.get(sessionId);
-    if (!runtime?.session || !state?.threadId) return false;
+    const messageId = typeof target === 'object' ? target.turnId : undefined;
+    if (!runtime?.session || !state?.threadId || !messageId) return false;
     try {
-      await runtime.session.request('thread/rollback', {
-        threadId: state.threadId,
-        ...(typeof target === 'object' && target?.turnId ? { turnId: target.turnId } : {}),
+      const read = await runtime.session.request<{ thread?: Json }>('thread/read', { threadId: state.threadId, includeTurns: true });
+      const turns = Array.isArray(read.thread?.turns) ? read.thread.turns.map(rec) : [];
+      // Only a prompt that opened its turn: a steered one shares the turn with
+      // work that has to stay.
+      const at = turns.findIndex((turn) => {
+        const items = Array.isArray(turn?.items) ? turn.items.map(rec) : [];
+        return items.find((item) => item?.type === 'userMessage')?.id === messageId;
       });
+      // The thread's first prompt may have carried the chat's earlier history
+      // with it, so that one needs a fresh thread seeded again.
+      if (at < 1) return false;
+      const { approvalPolicy, sandboxPolicy } = accessPolicy(state.access, runtime.cwd, sessionId < 0, sideQuestionLocked(sessionId));
+      const forked = await runtime.session.request<{ thread?: Json }>('thread/fork', {
+        threadId: state.threadId,
+        beforeTurnId: str(turns[at]?.id),
+        excludeTurns: true,
+        cwd: runtime.cwd,
+        ...(state.model ? { model: state.model } : {}),
+        approvalPolicy,
+        sandbox: sandboxMode(sandboxPolicy.type),
+      });
+      const threadId = str(forked.thread?.id);
+      if (!threadId || runtimes.get(sessionId) !== runtime) return false;
+      runtime.turnId = null;
+      update(sessionId, { threadId, items: [], error: null, stoppedTurn: null });
       return true;
     } catch {
-      const userIndexes = state.items.map((it, idx) => (it.kind === 'user' ? idx : -1)).filter((idx) => idx !== -1);
-      if (userIndexes.length > 0) {
-        const lastUser = userIndexes[userIndexes.length - 1];
-        update(sessionId, (s) => ({ items: s.items.slice(0, lastUser) }));
-        return true;
-      }
       return false;
     }
   },
