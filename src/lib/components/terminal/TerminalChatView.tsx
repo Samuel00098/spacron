@@ -1,6 +1,7 @@
 import { PastedKeyList, pasteKeysPrivately, secureBeforeSend } from './PastedKeys';
 import { findPastedKeys } from '$lib/services/pasted-keys';
 import { useFloatingComposer } from './useFloatingComposer';
+import { usePopoverLayout } from './usePopoverLayout';
 import { stripSideChatContext, typedPrompt, type SideParentSummary } from '$lib/services/side-chat-context';
 import { forkToNewChat } from '$lib/services/structured-chat/fork-chat';
 import { canReference, samePlace, threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
@@ -3967,6 +3968,16 @@ export function ModelMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const popoverStyle = usePopoverLayout({
+    open,
+    anchorRef: rootRef,
+    preferredWidth: 380,
+    minWidth: 200,
+    preferredHeight: 360,
+    align: 'right',
+    gap: 8,
+    margin: 8,
+  });
 
   useDismiss(open, setOpen, rootRef);
   useEffect(() => { if (disabled && !applying) setOpen(false); }, [disabled, applying]);
@@ -4083,7 +4094,7 @@ export function ModelMenu({
       </button>
       {error && !open && <span className="terminal-chat-pill-error" role="status">{error}</span>}
       {open && (
-        <div className="terminal-chat-menu right model" role="menu" ref={menuRef}>
+        <div className="terminal-chat-menu right model" role="menu" ref={menuRef} style={popoverStyle}>
           {onPicker && (
             <button
               type="button"

@@ -36,10 +36,10 @@
   flex-direction: column;
   width: min(584px, 95vw);
   min-width: 0;
-  max-width: 584px;
+  max-width: min(584px, calc(100vw - 16px));
   box-shadow: inset 0 0 0 1px var(--tc-line-strong) !important;
   height: min(352px, 80vh);
-  max-height: none;
+  max-height: min(352px, calc(100vh - 32px));
   padding: 0;
   border-radius: 9px;
   color: var(--text-primary);
@@ -424,11 +424,18 @@
 }
 
 @container (max-width: 355px) {
+  .terminal-chat-menu.structured-agent-popover .structured-agent-columns {
+    grid-template-columns: clamp(68px, 28cqi, 96px) minmax(0, 1fr);
+  }
   .structured-agent-list :is(.structured-agent-item-btn, .structured-install-btn, .structured-pins) {
     flex-direction: column;
-    gap: 4px;
-    padding: 7px 4px;
+    gap: 3px;
+    padding: 6px 4px;
     text-align: center;
-    font-size: 12px;
+    font-size: 11px;
+  }
+  .structured-agent-footer {
+    padding: 0 8px;
+    gap: 6px;
   }
 }

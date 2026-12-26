@@ -123,7 +123,7 @@ export default function ChatAgentModelPicker({
         : availableBelow < Math.min(300, 200) && availableAbove > availableBelow;
     const available = nextDropUp ? availableAbove : availableBelow;
 
-    const maxW = Math.max(280, boundRight - boundLeft);
+    const maxW = Math.max(200, boundRight - boundLeft);
     const width = Math.min(480, maxW);
     let left = anchor.left;
     if (left + width > boundRight) {

@@ -19,6 +19,7 @@ import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIss
 import { commandForStructuredAgent, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import type { StructuredChatState } from '$lib/services/structured-chat/provider';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
+import { usePopoverLayout } from './usePopoverLayout';
 import './StructuredAgentModelPicker.css';
 
 function effortLabel(value: string): string {
@@ -399,6 +400,17 @@ export default function StructuredAgentModelPicker({
     }
   }
 
+  const popoverStyle = usePopoverLayout({
+    open,
+    anchorRef: rootRef,
+    preferredWidth: 584,
+    minWidth: 220,
+    preferredHeight: 352,
+    align: 'right',
+    gap: 8,
+    margin: 8,
+  });
+
   function pickTerminalAgent(command: string, modelId: string | null = null, effortVal: string | null = null) {
     if (!onSelectTerminal) return;
     setOpen(false);
@@ -436,6 +448,7 @@ export default function StructuredAgentModelPicker({
         <div
           className="terminal-chat-menu right structured-agent-popover"
           ref={menuRef}
+          style={popoverStyle}
           role="dialog"
           aria-label="Choose agent, model, and reasoning level"
           onKeyDownCapture={(event) => {
