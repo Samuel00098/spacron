@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => {
     checkout: vi.fn(),
     refreshBranches: vi.fn(async () => {}),
     setSidebarTab: vi.fn(),
+    setRightSidebarTab: vi.fn(),
+    openRightSidebar: vi.fn(),
+    listChatTrees: vi.fn(async (): Promise<{ path: string; branch: string | null; name: string; is_main: false }[]> => []),
+    refreshProjectWorktrees: vi.fn(async (): Promise<unknown[]> => []),
     invoke: vi.fn(async (cmd: string, _args?: Record<string, unknown>): Promise<unknown> => {
       if (cmd === 'workspace_git_status') {
         return {
@@ -38,6 +42,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 vi.mock('./branchWorktreeChat', () => ({ findBranchWorktree: mocks.find, openChatInWorktree: mocks.open }));
+vi.mock('../workspace/chatWorkspace', () => ({ listChatTrees: mocks.listChatTrees }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('../orchestrator/AgentChangesList', () => ({ default: () => null }));
@@ -47,7 +52,12 @@ vi.mock('../review/InlineCodeDiff.tsx', () => ({
     <div data-testid="inline-code-diff" data-mode={mode}>{filePath}</div>
   ),
 }));
-vi.mock('$lib/stores/layout', () => ({ openSettings: vi.fn(), setSidebarTab: mocks.setSidebarTab }));
+vi.mock('$lib/stores/layout', () => ({
+  openSettings: vi.fn(),
+  setSidebarTab: mocks.setSidebarTab,
+  setRightSidebarTab: mocks.setRightSidebarTab,
+  openRightSidebar: mocks.openRightSidebar,
+}));
 vi.mock('$lib/stores/workspace', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
   return { activeProject: writable({ id: 'p', name: 'P', root_path: '/r' }), activeProjectId: writable('p') };
@@ -119,6 +129,8 @@ it('switches Files and Source Control directly into the worktree holding the cli
 
   // Optional toolbar actions on the worktree bar: jump to Files, open a chat there, or return to Main.
   await click((button) => button.classList.contains('sc-scope-btn') && button.textContent === 'Files');
+  expect(mocks.setRightSidebarTab).toHaveBeenCalledWith('files');
+  expect(mocks.openRightSidebar).toHaveBeenCalled();
   expect(mocks.setSidebarTab).toHaveBeenCalledWith('files');
 
   await click((button) => button.classList.contains('sc-scope-btn') && button.textContent === 'New chat');
@@ -244,4 +256,24 @@ it('switches to a chat worktree and expands the clicked file when View changes i
   const diffs = host.querySelectorAll('[data-testid="inline-code-diff"]');
   expect(diffs).toHaveLength(1);
   expect(diffs[0].textContent).toBe('src/login.ts');
+});
+
+it('lists managed worktrees (local or remote-based) in the Worktrees section and switches Files & Changes into them on click', async () => {
+  const remoteWt = '/r/.spacron/worktrees/thread-remote-main';
+  mocks.listChatTrees.mockResolvedValue([
+    { path: remoteWt, branch: 'thread/remote-main', name: 'thread-remote-main', is_main: false },
+  ]);
+
+  // Close and reopen dropdown to trigger fresh worktree discovery.
+  await click((button) => button.classList.contains('branch-name-btn'));
+  await click((button) => button.classList.contains('branch-name-btn'));
+  await act(async () => { await Promise.resolve(); });
+
+  const labels = [...host.querySelectorAll('.branch-section-label')].map((el) => el.textContent);
+  expect(labels).toContain('Worktrees');
+
+  await click((button) => button.classList.contains('branch-item-name') && button.textContent!.includes('thread/remote-main'));
+  expect(getViewedWorktree('p')).toEqual({ path: remoteWt, branch: 'thread/remote-main' });
+  expect(host.querySelector('.branch-name-text')!.textContent).toBe('thread/remote-main');
+  expect(mocks.find).not.toHaveBeenCalled();
 });

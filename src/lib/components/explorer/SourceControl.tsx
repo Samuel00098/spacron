@@ -36,10 +36,11 @@ import { clearViewedWorktree, setViewedWorktree, viewedWorktreeByProject } from 
 import { chatDiffReview, type ChatDiffRequest } from '$lib/stores/chatDiffReview';
 import { deleteProjectWorktree } from '$lib/services/project-worktrees';
 import { get } from '$lib/stores/storeCompat';
-import { openSettings, setSidebarTab } from '$lib/stores/layout';
+import { openRightSidebar, openSettings, setRightSidebarTab, setSidebarTab } from '$lib/stores/layout';
 import { IssueIcon } from '../workspace/tasks/TasksIcons';
 import HunkDiffView from '../review/HunkDiffView.tsx';
 import InlineCodeDiff from '../review/InlineCodeDiff.tsx';
+import { listChatTrees, type ChatTree } from '../workspace/chatWorkspace';
 import { findBranchWorktree, openChatInWorktree } from './branchWorktreeChat';
 import './SourceControl.css';
 
@@ -179,6 +180,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const [deleteConfirmBranch, setDeleteConfirmBranch] = useState<string | null>(null);
   const [forceDeleteBranch, setForceDeleteBranch] = useState<string | null>(null);
   const [branchError, setBranchError] = useState<string | null>(null);
+  const [chatTrees, setChatTrees] = useState<ChatTree[]>([]);
 
   const roster = useMemo(() => getAgentRoster(), []);
   const selectAllRef = useRef<HTMLInputElement | null>(null);
@@ -300,7 +302,11 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       setPublishCopied(false);
       void refreshAll();
       void refreshBranches(projectId, activeRepoPath);
+      if (projectRef.current) {
+        void refreshWorktreeLists(projectId, projectRef.current.root_path);
+      }
     } else {
+      setChatTrees([]);
       setExpandedFiles(new Set());
       setCommitOpen(false);
       setSelectedFiles(new Set());
@@ -436,6 +442,12 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   }, [project, activeRepoPath]);
 
   useEffect(() => {
+    if (!branchPickerOpen || !project) return;
+    void refreshBranches(project.id, activeRepoPath);
+    void refreshWorktreeLists(project.id, project.root_path);
+  }, [branchPickerOpen, project, activeRepoPath]);
+
+  useEffect(() => {
     if (!projectId) return;
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) {
@@ -562,6 +574,16 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     }
   }
 
+  async function refreshWorktreeLists(id: string, rootPath: string) {
+    const [, trees] = await Promise.all([
+      refreshProjectWorktrees(id, rootPath).catch(() => []),
+      listChatTrees(id).catch(() => [] as ChatTree[]),
+    ]);
+    if (projectIdRef.current === id) {
+      setChatTrees(trees);
+    }
+  }
+
   async function refreshAll(silent = false, waitForHistoryAndBranches = true) {
     if (silent && refreshInFlightRef.current) {
       refreshQueuedSilentRef.current = true;
@@ -570,12 +592,14 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     const generation = ++refreshGenerationRef.current;
     setErrorMsg(null);
     const id = projectIdRef.current;
+    const rootPath = projectRef.current?.root_path;
     refreshInFlightRef.current = true;
     const changes = Promise.all([fetchStatus(generation, silent), fetchStagedPaths(generation)]);
     const refresh = Promise.allSettled([
       changes,
       fetchHistory(generation, silent),
       id ? refreshBranches(id, activeRepoPathRef.current) : Promise.resolve(),
+      !silent && id && rootPath ? refreshWorktreeLists(id, rootPath) : Promise.resolve(),
     ]).then(() => {
       if (generation !== refreshGenerationRef.current) return;
       refreshInFlightRef.current = false;
@@ -1067,6 +1091,52 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     );
   }
 
+  /** Switch Files and Changes directly into an already-known worktree folder. */
+  function selectManagedWorktree(wt: { path: string; branch: string | null; label: string }) {
+    const currentProject = projectRef.current;
+    if (!currentProject) return;
+    setViewedWorktree(currentProject.id, { path: wt.path, branch: wt.branch || wt.label });
+    setBranchPickerOpen(false);
+    setBranchError(null);
+  }
+
+  async function confirmDeleteDetachedWorktree(wt: { path: string; label: string }, force = false) {
+    const currentProject = projectRef.current;
+    if (!currentProject) return;
+    setDeleteConfirmBranch(null);
+    setForceDeleteBranch(null);
+    try {
+      const projectWt = (allWorktrees[currentProject.id] ?? []).find(
+        (row) => !row.is_main && normalizePathKey(row.path) === normalizePathKey(wt.path),
+      );
+      if (projectWt) {
+        const res = await deleteProjectWorktree(currentProject.id, projectWt.path, force);
+        if (!res.ok) {
+          setBranchError(res.error);
+          return;
+        }
+      } else {
+        await invoke('workspace_git_remove_worktree', {
+          projectId: currentProject.id,
+          worktreePath: wt.path,
+          deleteBranch: false,
+          branch: null,
+          requireMerged: !force,
+        });
+      }
+      if (viewedWorktreeRef.current && normalizePathKey(viewedWorktreeRef.current.path) === normalizePathKey(wt.path)) {
+        clearViewedWorktree(currentProject.id);
+      }
+      await Promise.all([
+        refreshBranches(currentProject.id),
+        refreshWorktreeLists(currentProject.id, currentProject.root_path),
+      ]);
+      setBranchError(null);
+    } catch (err) {
+      setBranchError(formatBranchActionError(err, wt.label));
+    }
+  }
+
   /** Switch Files and Source Control directly into the worktree holding `branch`. */
   async function openWorktreeBranch(branch: string) {
     const currentProject = projectRef.current;
@@ -1200,7 +1270,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
         }
         await Promise.all([
           refreshBranches(currentProject.id),
-          refreshProjectWorktrees(currentProject.id, currentProject.root_path),
+          refreshWorktreeLists(currentProject.id, currentProject.root_path),
         ]);
         setBranchError(null);
         return;
@@ -1238,12 +1308,12 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       if (viewedWorktreeRef.current?.branch === branch) {
         clearViewedWorktree(currentProject.id);
       }
-      void refreshProjectWorktrees(currentProject.id, currentProject.root_path);
+      void refreshWorktreeLists(currentProject.id, currentProject.root_path);
       setBranchError(null);
     } catch (err) {
       await Promise.all([
         refreshBranches(currentProject.id),
-        refreshProjectWorktrees(currentProject.id, currentProject.root_path),
+        refreshWorktreeLists(currentProject.id, currentProject.root_path),
       ]);
       if (!force && isForceDeletableError(err)) {
         setForceDeleteBranch(branch);
@@ -1500,30 +1570,62 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
 
   const activeBranchLabel = viewedWorktree?.branch ?? branches?.current ?? 'no branch';
 
+  const managedWorktrees = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { path: string; branch: string | null; label: string }[] = [];
+    const add = (path: string, branch: string | null, fallbackName: string) => {
+      const key = normalizePathKey(path);
+      if (!key || seen.has(key)) return;
+      if (project && key === normalizePathKey(project.root_path)) return;
+      seen.add(key);
+      list.push({ path, branch: branch || null, label: branch || fallbackName });
+    };
+    if (projectId) {
+      for (const wt of allWorktrees[projectId] ?? []) {
+        if (!wt.is_main && !wt.missing) {
+          add(wt.path, wt.branch, wt.name);
+        }
+      }
+    }
+    for (const wt of chatTrees) {
+      add(wt.path, wt.branch, wt.name);
+    }
+    return list;
+  }, [allWorktrees, chatTrees, projectId, project]);
+
   const worktreeBranchSet = useMemo(() => {
     const set = new Set<string>(branches?.worktree_branches ?? []);
     if (viewedWorktree?.branch) {
       set.add(viewedWorktree.branch);
     }
-    if (projectId) {
-      for (const wt of allWorktrees[projectId] ?? []) {
-        if (!wt.is_main && wt.branch) {
-          set.add(wt.branch);
-        }
-      }
+    for (const wt of managedWorktrees) {
+      if (wt.branch) set.add(wt.branch);
     }
     if (mainCheckoutBranch) {
       set.delete(mainCheckoutBranch);
     }
     return set;
-  }, [branches?.worktree_branches, viewedWorktree?.branch, allWorktrees, projectId, mainCheckoutBranch]);
+  }, [branches?.worktree_branches, viewedWorktree?.branch, managedWorktrees, mainCheckoutBranch]);
 
-  const filteredLocalBranches = (branches?.local ?? []).filter((branch) => branch.toLowerCase().includes(branchSearch.toLowerCase()));
+  const managedWorktreeBranches = useMemo(
+    () => new Set(managedWorktrees.map((wt) => wt.branch).filter((b): b is string => Boolean(b))),
+    [managedWorktrees],
+  );
+
+  const searchLower = branchSearch.trim().toLowerCase();
+  const filteredWorktrees = managedWorktrees.filter(
+    (wt) => !searchLower || wt.label.toLowerCase().includes(searchLower) || wt.path.toLowerCase().includes(searchLower),
+  );
+  const filteredLocalBranches = (branches?.local ?? []).filter(
+    (branch) =>
+      !managedWorktreeBranches.has(branch) &&
+      (!searchLower || branch.toLowerCase().includes(searchLower)),
+  );
   const filteredRemoteBranches = (branches?.remote ?? []).filter(
     (branch) =>
       branch.includes('/') &&
       !branch.endsWith('/HEAD') &&
-      branch.toLowerCase().includes(branchSearch.toLowerCase()),
+      (!searchLower || branch.toLowerCase().includes(searchLower)),
   );
 
   const canCommit = !isCommitting && !!commitMessage.trim() && (totalChanges === 0 || selectedCount > 0 || stagedPaths.size > 0);
@@ -1895,8 +1997,72 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                   onChange={(event) => setBranchSearch(event.target.value)}
                 />
                 <div className="branch-list">
+                  {filteredWorktrees.length > 0 && (
+                    <>
+                      <div className="branch-section-label">Worktrees</div>
+                      {filteredWorktrees.map((wt) => {
+                        const isCurrent = Boolean(
+                          viewedWorktree && normalizePathKey(viewedWorktree.path) === normalizePathKey(wt.path),
+                        );
+                        const deleteKey = wt.branch ?? wt.path;
+                        const canDelete = !isCurrent;
+                        return (
+                          <div key={wt.path} className={`branch-item in-worktree${isCurrent ? ' current' : ''}`}>
+                            <button
+                              type="button"
+                              className="branch-item-name"
+                              title={
+                                isCurrent
+                                  ? `Viewing worktree '${wt.label}' (${wt.path})`
+                                  : `Switch Files & Changes to worktree '${wt.label}' (${wt.path})`
+                              }
+                              onClick={() => selectManagedWorktree(wt)}
+                            >
+                              <span className="branch-check-slot" aria-hidden="true">
+                                {isCurrent && (
+                                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="20 6 9 17 4 12" />
+                                  </svg>
+                                )}
+                              </span>
+                              <span className="branch-label">{wt.label}</span>
+                              <span className="branch-worktree-badge">worktree</span>
+                            </button>
+                            {canDelete && (
+                              deleteConfirmBranch === deleteKey ? (
+                                <span className="delete-confirm-row">
+                                  <button
+                                    type="button"
+                                    className="delete-yes"
+                                    onClick={() => void (wt.branch ? confirmDeleteBranch(wt.branch) : confirmDeleteDetachedWorktree(wt))}
+                                  >
+                                    Delete
+                                  </button>
+                                  <button type="button" className="delete-no" onClick={() => setDeleteConfirmBranch(null)}>Cancel</button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="branch-delete-btn"
+                                  onClick={() => setDeleteConfirmBranch(deleteKey)}
+                                  title={wt.branch ? 'Delete worktree and branch' : 'Delete worktree'}
+                                >
+                                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                                    <polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" /><path d="M10 11v6M14 11v6" />
+                                  </svg>
+                                </button>
+                              )
+                            )}
+                          </div>
+                        );
+                      })}
+                      {filteredLocalBranches.length > 0 && (
+                        <div className="branch-section-label">Branches</div>
+                      )}
+                    </>
+                  )}
                   {filteredLocalBranches.map((branch) => {
-                    const isCurrent = branch === activeBranchLabel;
+                    const isCurrent = !viewedWorktree && branch === activeBranchLabel;
                     const inWorktree = worktreeBranchSet.has(branch);
                     const isMainCheckout = Boolean(viewedWorktree && mainCheckoutBranch && branch === mainCheckoutBranch);
                     const canDelete = !isCurrent && !isMainCheckout;
@@ -1909,9 +2075,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                             inWorktree
                               ? isCurrent
                                 ? `Viewing worktree for '${branch}'`
-                                : `Open worktree for '${branch}' in Files & Source Control`
+                                : `Open worktree for '${branch}' in Files & Changes`
                               : isMainCheckout
-                                ? `Return to main checkout ('${branch}')`
+                                ? `Return Files & Changes to main checkout ('${branch}')`
                                 : undefined
                           }
                           onClick={() => void switchBranch(branch)}
@@ -2030,7 +2196,11 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                     type="button"
                     className="sc-scope-btn"
                     title="Browse this worktree's folders and files"
-                    onClick={() => setSidebarTab('files')}
+                    onClick={() => {
+                      setRightSidebarTab?.('files');
+                      openRightSidebar?.();
+                      setSidebarTab('files');
+                    }}
                   >
                     Files
                   </button>

@@ -94,7 +94,8 @@ export function startCreate(parentPath: string, type: 'file' | 'dir') {
   creatingType.set(type);
   creatingValue.set('');
   // Make sure the target folder is expanded so the input is visible underneath it.
-  const root = get(activeProject)?.root_path;
+  const project = get(activeProject);
+  const root = (project ? getViewedWorktree(project.id)?.path : null) ?? project?.root_path;
   if (parentPath && parentPath !== root) {
     expandedPaths.update((s) => { s.add(parentPath); return s; });
     updateProjectTreeNode(parentPath, (current) => ({ ...current, expanded: true }));
@@ -365,7 +366,8 @@ export async function refreshTree() {
     return;
   }
 
-  await refreshProjectTree(project.root_path);
+  const root = getViewedWorktree(project.id)?.path ?? project.root_path;
+  await refreshProjectTree(root);
 }
 
 // Auto-refresh the file tree whenever showHidden changes

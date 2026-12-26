@@ -170,11 +170,16 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
     if (effectiveRoot) void loadRootDirectory(effectiveRoot);
   }
 
+  const rootNodesRef = useRef(rootNodesByPath);
+  rootNodesRef.current = rootNodesByPath;
+
   useEffect(() => {
-    if (effectiveRoot && !rootNodesByPath.has(effectiveRoot)) {
-      void loadRootDirectory(effectiveRoot);
+    if (effectiveRoot) {
+      // Always refresh when switching roots (e.g. main checkout <-> worktree)
+      // so the tree immediately reflects the selected worktree's files on disk.
+      void loadRootDirectory(effectiveRoot, rootNodesRef.current.has(effectiveRoot));
     }
-  }, [effectiveRoot, rootNodesByPath]);
+  }, [effectiveRoot]);
 
   // Instant updates: watch the active root and refresh the moment
   // anything changes on disk (an agent editing a file, a new file, a rename…).
