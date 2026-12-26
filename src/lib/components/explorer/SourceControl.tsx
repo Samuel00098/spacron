@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { activeProject, activeProjectId } from '$lib/stores/workspace';
@@ -38,6 +39,7 @@ import { deleteProjectWorktree } from '$lib/services/project-worktrees';
 import { get } from '$lib/stores/storeCompat';
 import { openRightSidebar, openSettings, setRightSidebarTab, setSidebarTab } from '$lib/stores/layout';
 import { IssueIcon } from '../workspace/tasks/TasksIcons';
+import ConfirmDialog from '$lib/components/shared/ConfirmDialog';
 import HunkDiffView from '../review/HunkDiffView.tsx';
 import InlineCodeDiff from '../review/InlineCodeDiff.tsx';
 import { listChatTrees, type ChatTree } from '../workspace/chatWorkspace';
@@ -180,6 +182,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const [deleteConfirmBranch, setDeleteConfirmBranch] = useState<string | null>(null);
   const [forceDeleteBranch, setForceDeleteBranch] = useState<string | null>(null);
   const [branchError, setBranchError] = useState<string | null>(null);
+  const [pendingDiscardFile, setPendingDiscardFile] = useState<string | null>(null);
   const [chatTrees, setChatTrees] = useState<ChatTree[]>([]);
 
   const roster = useMemo(() => getAgentRoster(), []);
@@ -904,11 +907,11 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     }
   }
 
-  async function discardFile(relativePath: string) {
+  async function confirmDiscardFile(relativePath: string) {
     const id = projectIdRef.current;
     if (!id) return;
     const { name } = splitFilePath(relativePath);
-    if (!confirm(`Discard all changes to ${relativePath}? This cannot be undone.`)) return;
+    setPendingDiscardFile(null);
     const repoPath = activeRepoPathRef.current;
     try {
       await invoke(
@@ -1484,7 +1487,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
             <button
               type="button"
               className="sc-file-diff sc-file-discard"
-              onClick={() => void discardFile(file)}
+              onClick={() => setPendingDiscardFile(file)}
               title={`Discard changes to ${file}`}
               aria-label={`Discard ${file}`}
             >
@@ -2376,6 +2379,17 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
           )}
         </div>
       </div>
+      {pendingDiscardFile && createPortal(
+        <ConfirmDialog
+          danger
+          title={`Discard changes to ${splitFilePath(pendingDiscardFile).name}?`}
+          body={`All uncommitted changes to ${pendingDiscardFile} will be permanently lost.`}
+          confirmLabel="Discard"
+          onCancel={() => setPendingDiscardFile(null)}
+          onConfirm={() => void confirmDiscardFile(pendingDiscardFile)}
+        />,
+        document.body,
+      )}
     </>
   );
 }

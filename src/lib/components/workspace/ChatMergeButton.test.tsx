@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), toast: vi.fn(), refresh: vi.fn() }));
@@ -38,27 +38,33 @@ it('waits for the running turn', () => {
   expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
 });
 
-it('merges after confirmation and keeps the worktree', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
+it('opens an in-app confirmation dialog, merges on confirm, and keeps the worktree', async () => {
+  const browserConfirm = vi.spyOn(window, 'confirm');
   show();
   fireEvent.click(screen.getByRole('button', { name: 'Merge into main' }));
+  const dialog = await screen.findByRole('alertdialog', { name: 'Merge thread/a into main?' });
+  expect(browserConfirm).not.toHaveBeenCalled();
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Merge into main' }));
   await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('Merged thread/a into main.', 'success', 6000));
   expect(mergeCalls()[0][1]).toMatchObject({ worktreePath: cwd, branch: 'thread/a', baseBranch: 'main', deleteAfter: false });
 });
 
-it('does nothing when the user cancels', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+it('does nothing when the user cancels the dialog', async () => {
   show();
-  fireEvent.click(screen.getByRole('button'));
-  await waitFor(() => expect(confirm).toHaveBeenCalled());
-  await waitFor(() => expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Merge into main' }));
+  const dialog = await screen.findByRole('alertdialog', { name: 'Merge thread/a into main?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect((screen.getByRole('button', { name: 'Merge into main' }) as HTMLButtonElement).disabled).toBe(false);
   expect(mergeCalls()).toEqual([]);
 });
 
 it('shows the conflict message', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   mergeResult = { success: false, message: 'Conflicts in a.ts', conflicted: true };
   show();
-  fireEvent.click(screen.getByRole('button'));
+  fireEvent.click(screen.getByRole('button', { name: 'Merge into main' }));
+  const dialog = await screen.findByRole('alertdialog', { name: 'Merge thread/a into main?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Merge into main' }));
   await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('Conflicts in a.ts', 'warning', 14000, true));
 });
