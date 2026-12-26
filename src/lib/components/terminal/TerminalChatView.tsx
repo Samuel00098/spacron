@@ -2452,6 +2452,14 @@ export default function TerminalChatView({
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
   const folderName = root ? root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? null : null;
+  const normalizedRoot = root ? root.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : '';
+  const parentProject = chatProject ?? (normalizedRoot
+    ? Array.from(projectMap.values()).find((proj) => {
+        const projRoot = proj.root_path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+        return normalizedRoot === projRoot || normalizedRoot.startsWith(`${projRoot}/`);
+      })
+    : undefined);
+  const projectDisplayName = parentProject?.name ?? folderName;
   const empty = loaded && items.length === 0 && pending.length === 0 && sentCommands.length === 0 && !spawnReceipts.length && !liveScreen;
   // Nothing sent yet: the composer waits in the middle. The saved conversation
   // decides, so opening a chat or changing its agent never moves the composer
@@ -2691,7 +2699,7 @@ export default function TerminalChatView({
           {(newThread ? isRunning || structuredMode : Boolean(arenaLabel) && empty && isRunning && !forkedChatSessions.has(sessionId)) && (
             <ChatItem rowId="empty">
               <div className="tcr-empty">
-                <h2 className="tcr-empty-heading">{standalone || !folderName ? 'What should we work on?' : `What should we build in ${folderName}?`}</h2>
+                <h2 className="tcr-empty-heading">{standalone || !projectDisplayName ? 'What should we work on?' : `What should we build in ${projectDisplayName}?`}</h2>
                 {suggestedPrompts && !structuredMode && <SuggestedPrompts onPick={(text) => { setDraft(text); requestAnimationFrame(() => textareaRef.current?.focus()); }} />}
               </div>
             </ChatItem>
@@ -3349,10 +3357,10 @@ export default function TerminalChatView({
               <span>{standaloneFolderLabel || 'Chat files'}</span>
             </button>
           )}
-          {!standalone && folderName && (
+          {!standalone && projectDisplayName && (
             <span title={root ?? undefined}>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-              {folderName}
+              {projectDisplayName}
               <em>· {worktree ? 'Worktree' : 'Main checkout'}</em>
             </span>
           )}
