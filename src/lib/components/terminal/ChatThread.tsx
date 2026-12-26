@@ -19,6 +19,8 @@ import './ChatThread.css';
 export interface ChatScrollerHandle {
   toEnd: () => void;
   toRow: (rowId: string) => void;
+  /** Puts a row this far below the top of the view, at once. */
+  place: (rowId: string, margin: number) => void;
 }
 
 function ScrollerBridge({ handle, viewport, hold, onAway }: { handle: React.RefObject<ChatScrollerHandle | null>; viewport: HTMLDivElement | null; hold: boolean; onAway: (away: boolean) => void }) {
@@ -27,6 +29,7 @@ function ScrollerBridge({ handle, viewport, hold, onAway }: { handle: React.RefO
   useLayoutEffect(() => {
     handle.current = {
       toEnd: () => { scrollToEnd(); },
+      place: (rowId, margin) => { scrollToMessage(rowId, { align: 'start', behavior: 'auto', scrollMargin: margin }); },
       toRow: (rowId) => { scrollToMessage(rowId, { behavior: 'smooth', scrollMargin: 16 }); },
     };
     return () => { handle.current = null; };
@@ -98,9 +101,29 @@ function ScrollerBridge({ handle, viewport, hold, onAway }: { handle: React.RefO
   return null;
 }
 
+/** Where the reader left each chat, for as long as the app runs: the row at the top of the view, then the ones above it. */
+const leftAt = new Map<string, { rows: string[]; offset: number }>();
+
+const rowsIn = (viewport: HTMLElement) => [...viewport.querySelectorAll<HTMLElement>('.tcs-item[data-message-id]')];
+
+function rememberPlace(key: string, viewport: HTMLElement): void {
+  if (!viewport.clientHeight) return;
+  if (viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 48) { leftAt.delete(key); return; }
+  const top = viewport.getBoundingClientRect().top;
+  const rows = rowsIn(viewport);
+  const first = rows.findIndex((row) => row.getBoundingClientRect().bottom > top);
+  if (first < 0) { leftAt.delete(key); return; }
+  leftAt.set(key, {
+    rows: rows.slice(Math.max(0, first - 20), first + 1).reverse().map((row) => row.dataset.messageId ?? ''),
+    offset: rows[first].getBoundingClientRect().top - top,
+  });
+}
+
 export function ChatScroller({
-  handle, viewportRef, contentRef, onAway, hold, structured, unread, before, children,
+  placeKey, handle, viewportRef, contentRef, onAway, hold, structured, unread, before, children,
 }: {
+  /** The chat whose reading place is kept while another one is on screen. */
+  placeKey?: string;
   handle: React.RefObject<ChatScrollerHandle | null>;
   viewportRef: (el: HTMLDivElement | null) => void;
   contentRef: (el: HTMLDivElement | null) => void;
@@ -117,6 +140,34 @@ export function ChatScroller({
 }) {
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const attachViewport = useCallback((el: HTMLDivElement | null) => { setViewport(el); viewportRef(el); }, [viewportRef]);
+  useLayoutEffect(() => {
+    if (!placeKey || !viewport) return undefined;
+    // Read once a scroll rests: measuring while the chat is being swapped out
+    // would make the browser lay the whole page out an extra time.
+    let resting: number | undefined;
+    const remember = () => { resting = undefined; rememberPlace(placeKey, viewport); };
+    const scrolled = () => { window.clearTimeout(resting); resting = window.setTimeout(remember, 120); };
+    viewport.addEventListener('scroll', scrolled, { passive: true });
+    return () => {
+      viewport.removeEventListener('scroll', scrolled);
+      if (resting === undefined) return;
+      window.clearTimeout(resting);
+      remember();
+    };
+  }, [placeKey, viewport]);
+  // Back to that place before the first paint. Runs after the scroller's own
+  // effects, which start at the end, and again until the messages are in.
+  const returnTo = useRef(placeKey ? leftAt.get(placeKey) : undefined);
+  useLayoutEffect(() => {
+    const place = returnTo.current;
+    if (!place || !viewport) return;
+    const shown = new Set(rowsIn(viewport).map((row) => row.dataset.messageId));
+    shown.delete('loading');
+    if (!shown.size) return;
+    returnTo.current = undefined;
+    const row = place.rows.find((id) => shown.has(id));
+    if (row) handle.current?.place(row, row === place.rows[0] ? place.offset : 16);
+  });
   return (
     <MessageScroller.Provider autoScroll>
       <ScrollerBridge handle={handle} viewport={viewport} hold={hold} onAway={onAway} />

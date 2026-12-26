@@ -175,3 +175,12 @@ it("keeps the main window's chats and Dash's apart, though both save and delete"
     vi.doUnmock('$lib/platform/page');
   }
 });
+
+it('says a chat is still being read until its messages are in', async () => {
+  const store = await start();
+  expect(store.savedJournalPending('a')).toBe(true);
+  h.release();
+  await store.loadSavedJournal('a');
+  expect(store.savedJournalPending('a')).toBe(false);
+  expect(store.recordItemsSnapshot('a').map((item) => item.text)).toContain('hello');
+});

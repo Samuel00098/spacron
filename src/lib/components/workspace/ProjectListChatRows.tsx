@@ -47,6 +47,7 @@ import {
 import {
   busyChatsInFolder,
   listChatRowStatus,
+  prefetchStandaloneChat,
   removeStandaloneStructuredChat,
   type ListChatRowStatus,
 } from '$lib/services/structured-chat/standalone-structured';
@@ -223,6 +224,9 @@ export default function ProjectListChatRows({
   // card once the list stops.
   const pointerRow = useRef<{ el: HTMLElement; recordId: string; mode: 'active' | 'snoozed' | 'settled' } | null>(null);
   const scrollIdle = useRef<number | null>(null);
+  // Resting on a row reads its chat, so a click shows it with nothing to load.
+  const prefetchTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(prefetchTimer.current), []);
   const scrollingList = useRef<HTMLElement | null>(null);
   useEffect(() => () => {
     if (scrollIdle.current !== null) window.clearTimeout(scrollIdle.current);
@@ -757,6 +761,7 @@ export default function ProjectListChatRows({
         className={`standalone-chat-row chat-card-row${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${editing ? ' is-renaming' : ''}`}
         onMouseEnter={(event) => enterRow(event.currentTarget, record.id, 'active')}
         onMouseLeave={() => leaveRow(record.id)}
+        onPointerDown={(event) => { if (event.button === 0) prefetch(record.id); }}
         onClickCapture={dismissHover}
         onDragStart={dismissHover}
         onContextMenu={(event) => openRowMenu(event, record.id)}
@@ -835,9 +840,18 @@ export default function ProjectListChatRows({
   function enterRow(el: HTMLElement, recordId: string, mode: 'active' | 'snoozed' | 'settled') {
     pointerRow.current = { el, recordId, mode };
     if (scrollIdle.current === null) showSlimHover(el, recordId, mode);
+    window.clearTimeout(prefetchTimer.current);
+    prefetchTimer.current = window.setTimeout(() => prefetchStandaloneChat(recordId), 150);
+  }
+
+  /** Pressed: read it now rather than on release. */
+  function prefetch(recordId: string) {
+    window.clearTimeout(prefetchTimer.current);
+    prefetchStandaloneChat(recordId);
   }
 
   function leaveRow(recordId: string) {
+    window.clearTimeout(prefetchTimer.current);
     if (pointerRow.current?.recordId === recordId) pointerRow.current = null;
     setHoveredSlim((cur) => (cur?.recordId === recordId ? null : cur));
   }
@@ -897,6 +911,7 @@ export default function ProjectListChatRows({
         className={`standalone-chat-row chat-slim-row${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${editing ? ' is-renaming' : ''}`}
         onMouseEnter={(event) => enterRow(event.currentTarget, record.id, mode)}
         onMouseLeave={() => leaveRow(record.id)}
+        onPointerDown={(event) => { if (event.button === 0) prefetch(record.id); }}
         onDragStart={dismissHover}
         onContextMenu={(event) => openRowMenu(event, record.id)}
       >

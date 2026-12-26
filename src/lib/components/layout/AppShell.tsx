@@ -1973,7 +1973,7 @@ export default function AppShell() {
   // restore is async and lands across several renders, so the id check alone
   // misses it; `projectSwitching` covers the whole restore.
   const prevPreviewDockedOpenRef = useRef({ open: previewDockedOpen, projectId: activeProjectIdValue });
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Switched on for an agent whose chat is not on screen: load it, show nothing.
     const behind = previewOpenedBehind.current;
     previewOpenedBehind.current = false;
@@ -2134,7 +2134,7 @@ export default function AppShell() {
   // existing layout-backed utilities follow them in the same sidebar.
   const rightActiveTool: RightTool | null = rightDrawerToolOf(layoutState);
   const rightDrawerOpen = rightActiveTool !== null;
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Shortcuts and restored project state can open a utility without going
     // through this sidebar's tab button. Keep the shared last-tab memory in
     // sync with those paths too.
@@ -2450,7 +2450,10 @@ export default function AppShell() {
     setActiveRightTabId(tab.id);
   }
 
-  useEffect(() => {
+  // Every effect from here to the one that puts a chat's sidebar back runs
+  // before paint, so a switch shows the new chat's sidebar in its first frame.
+  // They share refs, so none may go back to a plain effect on its own.
+  useLayoutEffect(() => {
     if (!chatReview) return;
     if (projectSwitching || botsLayerOpen || standaloneLayerOpen !== standaloneTurnReview) {
       chatDiffReview.set(null);
@@ -2475,7 +2478,7 @@ export default function AppShell() {
         ? openProjectListChat.recordId
         : null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     chatOnScreen.set({ chatId: layoutChatId, projectId: activeProjectIdValue ?? null });
   }, [layoutChatId, activeProjectIdValue]);
 
@@ -2505,7 +2508,7 @@ export default function AppShell() {
     })
     .map((chat) => ({ id: sideTabId(chat.paneId), surface: 'sidechat', sidePaneId: chat.paneId, subagent: chat.subagent }));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const mine = sideTabsOnScreen();
     const wanted = new Set(mine.map((tab) => tab.id));
     const kept = rightTabs.filter((tab) => tab.surface !== 'sidechat' || wanted.has(tab.id));
@@ -2517,7 +2520,7 @@ export default function AppShell() {
     }
   }, [sideChatState.list, activeProjectIdValue, layoutChatId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const show = sideChatState.show;
     if (!show) return;
     const chat = sideChatState.list.find((entry) => entry.paneId === show.paneId);
@@ -2549,7 +2552,7 @@ export default function AppShell() {
   const paneMemoryProjectRef = useRef<string | null | undefined>(undefined);
   const rightSyncRef = useRef({ open: rightSidebarOpen, surface: storeRightSurface });
   const rightSwitchedRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Mid-switch the stores are half the old project and half the new one, so
     // nothing here may add a tab or reopen one. Settle once, when it is done.
     if (projectSwitching) {
@@ -2601,7 +2604,7 @@ export default function AppShell() {
   // opened with instead of the one left showing.
   const livePreviewPageId = useStore(activePreviewTabId);
   const lastPreviewPageRef = useRef(livePreviewPageId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const changed = lastPreviewPageRef.current !== livePreviewPageId;
     lastPreviewPageRef.current = livePreviewPageId;
     if (!changed || projectSwitching || !rightSidebarOpen) return;
@@ -2618,7 +2621,7 @@ export default function AppShell() {
   // project restored. Must stay after the sync effect above, so its refs are
   // settled last.
   const layoutChatRef = useRef<string | null | undefined>(undefined);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (projectSwitching) return;
     // Tabs live per project, so the same chat over another project is a new view.
     const view = layoutChatId ? `${activeProjectIdValue ?? ''}:${layoutChatId}` : null;

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import ProjectListChatRows from './ProjectListChatRows';
+import { prefetchStandaloneChat } from '$lib/services/structured-chat/standalone-structured';
 import { archiveStructuredRecord, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { chatFindRequest } from '$lib/stores/projectListChatOpen';
 import { get } from '$lib/stores/storeCompat';
@@ -65,6 +66,7 @@ vi.mock('$lib/services/structured-chat/session-store', () => ({
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
   busyChatsInFolder: vi.fn(() => []),
   listChatRowStatus: vi.fn(() => null),
+  prefetchStandaloneChat: vi.fn(),
   removeStandaloneStructuredChat: vi.fn(),
 }));
 vi.mock('$lib/services/structured-chat/usage-continue', async () => {
@@ -708,4 +710,29 @@ it('shows the computer a chat runs on under its title', () => {
     onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
   expect(view.container.querySelector('.chat-card-machine')?.textContent).toBe('STUDIO-PC');
   delete window.__spacronBridge;
+});
+
+it('reads a chat ahead when the pointer rests on its row or presses it, not when it passes over', () => {
+  vi.useFakeTimers();
+  const read = vi.mocked(prefetchStandaloneChat);
+  read.mockClear();
+  try {
+    const record = { ...makeSettledRecord(), settledAt: undefined, updatedAt: Date.now(), listChat: true };
+    render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
+      onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+    const row = document.querySelector('.chat-card-row')!;
+    fireEvent.mouseEnter(row);
+    act(() => { vi.advanceTimersByTime(100); });
+    fireEvent.mouseLeave(row);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.mouseEnter(row);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(read).toHaveBeenCalledExactlyOnceWith(record.id);
+    // jsdom has no PointerEvent, so the button only comes through on a mouse event.
+    fireEvent(row, new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

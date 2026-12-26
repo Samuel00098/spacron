@@ -23,7 +23,7 @@ import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { Project } from '$lib/types/workspace';
 import { pickDefaultStructuredAgent } from './agent-catalog';
 import { newChatSetup } from './last-used-setup';
-import { commandForStructuredAgent, type StructuredChatAgent } from './panes';
+import { commandForStructuredAgent, structuredChatHistory, type StructuredChatAgent } from './panes';
 import { closeNoProjectTerminals, getAgentDisplayName } from '$lib/stores/terminal';
 import { sendStructuredChat, structuredChatProvider } from './registry';
 import {
@@ -139,6 +139,14 @@ export async function hydrateStandaloneVirtualPane(recordId: string): Promise<nu
   if (record?.view === 'terminal') return paneId;
   await attachStandaloneRecordToPane(paneId, recordId, { startProvider: false });
   return paneId;
+}
+
+/** Read a chat's messages before it is opened, so opening it shows them at once. */
+export function prefetchStandaloneChat(recordId: string): void {
+  const record = get(structuredSessions)[recordId];
+  if (!record || record.view === 'terminal') return;
+  if (get(structuredChatHistory)[virtualPaneForStandaloneRecord(recordId)]?.length) return;
+  void hydrateStandaloneVirtualPane(recordId).catch(() => undefined);
 }
 
 /** Ensure the scratch workspace + structured provider process are running for a standalone chat. */

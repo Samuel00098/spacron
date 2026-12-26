@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import ChatMergeButton from '$lib/components/workspace/ChatMergeButton';
 import ChatWorkspaceRow from '$lib/components/workspace/ChatWorkspaceRow';
 import NewThreadWorkspaceBar from '$lib/components/workspace/NewThreadWorkspaceBar';
@@ -58,7 +58,7 @@ export default function ProjectListChatPanel() {
   const [newWorktree, setNewWorktree] = useState(false);
   const [newWorktreeBase, setNewWorktreeBase] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
-  useEffect(() => { setNewWorktree(false); setNewWorktreeBase(null); }, [activeId]);
+  useLayoutEffect(() => { setNewWorktree(false); setNewWorktreeBase(null); }, [activeId]);
 
   // The chat was deleted or archived elsewhere: nothing left to show.
   // Another chat of the project opens in its place.
@@ -72,9 +72,13 @@ export default function ProjectListChatPanel() {
     if (open && (!record || !record.listChat || record.archived)) leaveChat();
   }, [open, record]);
 
+  // Before paint: messages already in memory are in the chat's first frame.
+  useLayoutEffect(() => {
+    if (activeId && !isTerminal) void hydrateStandaloneVirtualPane(activeId);
+  }, [activeId, isTerminal, record?.provider]);
+
   useEffect(() => {
     if (!activeId || isTerminal) return;
-    void hydrateStandaloneVirtualPane(activeId);
     void ensureStandaloneRecordStarted(activeId).catch(() => {
       // The chat shows provider failures, and sending a prompt retries startup.
     });

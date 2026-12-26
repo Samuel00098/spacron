@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { showToast } from '$lib/stores/notification';
 import LongChatWarning from '$lib/components/terminal/LongChatWarning';
@@ -74,10 +74,14 @@ export default function StandaloneChatPanel() {
     if (workspaceId) await openStandaloneWorkspace(workspaceId);
   }, [workspaceId]);
 
+  // Before paint: messages already in memory are in the chat's first frame.
+  useLayoutEffect(() => {
+    if (activeId && !isTerminal) void hydrateStandaloneVirtualPane(activeId);
+  }, [activeId, isTerminal, record?.provider]);
+
   useEffect(() => {
     if (!activeId || isTerminal) return;
     void ensureStandaloneWorkspaceCwd(activeId).catch(() => {});
-    void hydrateStandaloneVirtualPane(activeId);
     void ensureStandaloneRecordStarted(activeId).catch(() => {
       // The chat shows provider failures, and sending a prompt can retry startup.
     });

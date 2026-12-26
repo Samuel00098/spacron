@@ -181,7 +181,7 @@ import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
-import { answerStructuredApproval, autoNameStructuredPane, dismissAwaitingAnswer, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, rewindStructuredSession, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { answerStructuredApproval, autoNameStructuredPane, dismissAwaitingAnswer, hydrateStructuredHistory, loadSavedJournal, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, rewindStructuredSession, savedJournalPending, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { openSideChat, runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
@@ -381,6 +381,24 @@ function useStructuredRuntime(agent: StructuredChatAgent | null | undefined, ses
  */
 const forkedChatSessions = new Set<number>();
 
+/** The models a structured chat offers. */
+function structuredModels(agent: StructuredChatAgent | null | undefined, state: Parameters<typeof modelCatalogStatus>[1]): AgentProviderModel[] {
+  // Only a live, successful catalog is authoritative. When the request
+  // failed, the last good list is shown (and labelled) instead of an
+  // empty one that would look like "no models".
+  const status = agent ? modelCatalogStatus(agent, state) : null;
+  const source = status?.kind === 'loaded' || status?.kind === 'cached' ? status.models : [];
+  return source.map((model) => ({
+    id: model.id,
+    label: model.label,
+    description: model.description ?? undefined,
+    reasoningEfforts: model.efforts as ChatReasoningEffort[],
+    defaultReasoningEffort: model.defaultEffort as ChatReasoningEffort | undefined,
+    supportsFast: model.supportsFast,
+    isDefault: model.isDefault,
+  }));
+}
+
 export default function TerminalChatView({
   sessionId,
   agentPreset,
@@ -502,9 +520,20 @@ export default function TerminalChatView({
     ?? (lastRecordRef.current?.sessionId === sessionId ? lastRecordRef.current.id : sessionId);
   // The journal is the durable copy of the conversation: a view mounting with
   // no history picks up whatever the live provider no longer holds.
-  useEffect(() => {
+  // Before paint, like the other effects that fill a chat in: opening one must
+  // not show an empty frame first.
+  useLayoutEffect(() => {
     if (structuredAgent) hydrateStructuredHistory(sessionId);
   }, [structuredAgent, sessionId]);
+  // Messages still being read from disk: not loaded, and not an empty chat.
+  const journalPending = structuredMode && recordId ? savedJournalPending(recordId) : false;
+  const [, journalArrived] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    if (!journalPending || !recordId) return undefined;
+    let cancelled = false;
+    void loadSavedJournal(recordId).then(() => { if (!cancelled) journalArrived(); });
+    return () => { cancelled = true; };
+  }, [journalPending, recordId]);
   // A send that was in flight when the app closed may never have arrived. Once
   // the journal is read back, a message the transcript does not show is offered
   // again instead of vanishing.
@@ -528,7 +557,9 @@ export default function TerminalChatView({
     ? lazyStart || structuredState?.status === 'ready' || structuredState?.status === 'working'
     : terminalRunning;
   const textareaRefEarly = useRef<HTMLTextAreaElement | null>(null);
-  const [rawItems, setItems] = useState<TerminalChatItem[]>([]);
+  const [rawItems, setItems] = useState<TerminalChatItem[]>(() => (
+    structuredMode ? [...structuredHistory, ...(structuredState?.items ?? [])] : []
+  ));
   // Keep reasoning in the underlying transcript and show tool summaries and
   // replies in structured Chat. The composer reads follow-ups from rawItems.
   // Keep the visible array reference stable when only hidden reasoning chunks
@@ -563,7 +594,8 @@ export default function TerminalChatView({
     prevVisibleItemsRef.current = next;
     return next;
   }, [rawItems, structuredMode]);
-  const [loaded, setLoaded] = useState(false);
+  const [readOnce, setLoaded] = useState(() => structuredMode && (Boolean(lazyStart) || structuredState?.status !== 'starting'));
+  const loaded = readOnce && !journalPending;
   const [error, setError] = useState<string | null>(null);
   const [resumingTurn, setResumingTurn] = useState(false);
   const [dismissedStoppedAt, setDismissedStoppedAt] = useState<number | null>(null);
@@ -598,7 +630,7 @@ export default function TerminalChatView({
   // The unsent message (and its attachments) stays with its chat across a
   // reload or a restart, as Orca keeps it across a reconnect.
   const draftShownRef = useRef<{ sessionId: number; owner: DraftOwner } | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const shown = draftShownRef.current;
     if (shown?.owner === draftOwner) return;
     draftShownRef.current = { sessionId, owner: draftOwner };
@@ -679,7 +711,9 @@ export default function TerminalChatView({
   const [reported, setReported] = useState<{
     model: string | null; effort: string | null; used: number | null; window: number | null; permission: ChatPermissionMode | null;
   }>({ model: null, effort: null, used: null, window: null, permission: null });
-  const [models, setModels] = useState<AgentProviderModel[]>(() => peekLiveAgentProviderModels(agentPreset) ?? []);
+  const [models, setModels] = useState<AgentProviderModel[]>(() => (
+    structuredMode ? structuredModels(structuredAgent, structuredState) : peekLiveAgentProviderModels(agentPreset) ?? []
+  ));
   const modelsRef = useRef(models);
   modelsRef.current = models;
   // Settings > Chat
@@ -755,7 +789,7 @@ export default function TerminalChatView({
   // into the same item/reporting slots used by the terminal-backed view so the
   // rest of this component remains one UI, including its rich rows, settings,
   // slash menu and composer behavior.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!structuredMode) return;
     const liveItems = structuredState?.items ?? [];
     // Between the old agent closing and the new one opening the messages are
@@ -886,20 +920,7 @@ export default function TerminalChatView({
   useEffect(() => {
     let cancelled = false;
     if (structuredMode) {
-      // Only a live, successful catalog is authoritative. When the request
-      // failed, the last good list is shown (and labelled) instead of an
-      // empty one that would look like "no models".
-      const status = structuredAgent ? modelCatalogStatus(structuredAgent, structuredState) : null;
-      const source = status?.kind === 'loaded' || status?.kind === 'cached' ? status.models : [];
-      setModels(source.map((model) => ({
-        id: model.id,
-        label: model.label,
-        description: model.description ?? undefined,
-        reasoningEfforts: model.efforts as ChatReasoningEffort[],
-        defaultReasoningEffort: model.defaultEffort as ChatReasoningEffort | undefined,
-        supportsFast: model.supportsFast,
-        isDefault: model.isDefault,
-      })));
+      setModels(structuredModels(structuredAgent, structuredState));
       return () => { cancelled = true; };
     }
     // A pane can switch CLIs under the same view; never offer the last CLI's
@@ -2542,6 +2563,9 @@ export default function TerminalChatView({
       : Boolean(source && !source.forkSourceId && (!source.nativeSessionId || source.titleAuto === true))
         && items.length === 0 && pending.length === 0 && !spawnReceipts.length)
     && (!source || recordItemsSnapshot(source.id).length === 0);
+  // The mark fades in with the first prompt, not each time a chat is opened.
+  const startedHereRef = useRef(false);
+  if (newThread) startedHereRef.current = true;
   const canQueueNow = busy && queueFollowUps;
   const canSend = (Boolean(draft.trim()) || attachments.length > 0) && (!sending || canQueueNow) && isRunning && !relaunching;
   // Only a run of tool calls still at the end of the conversation is live.
@@ -2893,7 +2917,7 @@ export default function TerminalChatView({
       })()}
       <HolidaySnow />
       {/* The agent's mark lives only here, large and faint behind the thread, once a prompt is sent. */}
-      {!arenaLabel && !newThread && <div className="terminal-chat-watermark" aria-hidden="true">
+      {!arenaLabel && !newThread && <div className={`terminal-chat-watermark${startedHereRef.current ? ' is-entering' : ''}`} aria-hidden="true">
         <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />
       </div>}
       {standalone && (chatFilesRoot || (userTurns.length > 0 && onCreateProjectFromChat) || onToggleStandaloneBrowser || onCloseStandalone) && (
@@ -2990,6 +3014,7 @@ export default function TerminalChatView({
         contentRef={setThreadEl}
         onAway={onAway}
         hold={turnHeld}
+        placeKey={structuredMode ? savedThreadId : undefined}
         structured={structuredMode}
         unread={unread}
         before={<MessageRail scroller={scrollEl} turns={userTurns} revision={items} onJump={(id) => scrollerRef.current?.toRow(userRowId(id))} />}

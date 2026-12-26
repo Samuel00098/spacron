@@ -451,7 +451,10 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   justify-content: center;
   padding: 40px 0;
   color: var(--text-muted);
+  /* Most chats are read faster than this; dots that flash past look like a redraw. */
+  animation: terminal-chat-loading-in 1ms 200ms backwards;
 }
+@keyframes terminal-chat-loading-in { from { opacity: 0; } }
 
 .terminal-chat-working {
   display: flex;
@@ -1219,6 +1222,8 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   height: min(260px, 46%);
   opacity: 0.035;
   filter: grayscale(0.2);
+}
+.terminal-chat-view .terminal-chat-watermark.is-entering .agent-brand-mark.terminal-chat-watermark-mark {
   animation: terminal-chat-watermark-in 320ms ease-out;
 }
 
@@ -1236,7 +1241,7 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
 .terminal-chat-view.is-new-thread .tcr-empty { padding-top: 24px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .terminal-chat-view .agent-brand-mark.terminal-chat-watermark-mark { animation: none; }
+  .terminal-chat-view .terminal-chat-watermark.is-entering .agent-brand-mark.terminal-chat-watermark-mark { animation: none; }
 }
 
 .terminal-chat-scroll,

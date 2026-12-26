@@ -263,6 +263,11 @@ export const structuredSessions = writable<Record<string, StructuredSessionRecor
 const unloadedJournals = new Set<string>();
 const journalLoads = new Map<string, Promise<void>>();
 
+/** The chat's saved messages are still on disk: it only looks empty. */
+export function savedJournalPending(id: string): boolean {
+  return idbUsable && unloadedJournals.has(id);
+}
+
 /** Read one chat's saved journal now, if it has not been. Never rejects. */
 export function loadSavedJournal(id: string): Promise<void> {
   if (!idbUsable || !unloadedJournals.has(id)) return Promise.resolve();

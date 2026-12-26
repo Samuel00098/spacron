@@ -182,8 +182,10 @@
   transition: none;
 }
 
+/* The right sidebar is simply there: no slide when it opens, closes or changes
+   width, so moving between chats never moves it into position. */
 .app-shell .right-utility-panel {
-  transition: width var(--dur-normal, 200ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: none;
 }
 
 /* Follow the native window edge directly while the available space changes. */
@@ -3567,21 +3569,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: right-sidebar-pane-in var(--dur-fast, 140ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
-}
-
-@keyframes right-sidebar-pane-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 .app-shell .right-utility-panel .drawer-body > .right-sidebar-tab-pane[hidden] {
   display: none;
-  animation: none;
 }
 
 /* Keep the normal Terminal tab laid out at full size while hidden behind
@@ -3593,7 +3584,6 @@
   visibility: hidden;
   pointer-events: none;
   z-index: -1;
-  animation: none;
 }
 
 /* "Open a surface": a centred, compact list — icon, name, single-key badge. */
