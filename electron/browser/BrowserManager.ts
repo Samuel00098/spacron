@@ -6,6 +6,7 @@ import {
 } from './pageTheme';
 import { chromeUserAgent, googleSignInHeaders } from './googleSignIn';
 import { SleepingPages } from './sleepingPages';
+import { watchYouTubeSwitches } from './youtubePlayback';
 import {
   BUG_RECORDER_STEP_PREFIX,
   BUG_RECORDER_STOP_PREFIX,
@@ -599,6 +600,9 @@ export class BrowserManager {
     const id = tab.id;
     const partition = tab.partition;
     this.sleepingPages.watch(wc);
+    if (!tab.hidden) {
+      watchYouTubeSwitches(wc, () => this.activeTabId === id && this.tabs.get(id)?.wc === wc);
+    }
 
     // Handle OAuth popups as real shared-session BrowserWindows; regular target=_blank opens a tab in Spacron.
     // Hidden background bot tabs never open visible popups or touch the shell UI.
@@ -671,7 +675,8 @@ export class BrowserManager {
       this.emitTabUpdate(tab);
     });
 
-    wc.on('did-navigate-in-page', (_e, url) => {
+    wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+      if (!isMainFrame) return;
       tab.pendingUrl = null;
       tab.url = url;
       this.emitTabUpdate(tab);
