@@ -7,16 +7,20 @@
   font-size: 12px;
 }
 
+.agent-accounts {
+  container: accounts / inline-size;
+}
+
 .agent-accounts-provider {
   position: relative;
-  padding: 18px 24px;
+  padding: 10px 16px;
 }
 
 .agent-accounts-provider:not(:last-child)::after {
   content: '';
   position: absolute;
-  left: 22px;
-  right: 22px;
+  left: 16px;
+  right: 16px;
   bottom: 0;
   height: 1px;
   background: var(--settings-divider);
@@ -25,6 +29,7 @@
 
 .agent-accounts-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -59,27 +64,28 @@
   font-size: 11.5px;
 }
 
-.agent-accounts-add-btn {
+.agent-accounts .agent-accounts-add-btn {
   margin-left: auto;
-  min-height: 28px;
-  padding: 0 12px;
+  min-height: 30px;
+  padding: 2px 10px;
 }
 
 .agent-accounts-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 10px 0 0;
+  margin: 4px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .agent-accounts-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 4px 8px 4px 12px;
+  gap: 4px 8px;
+  min-height: 32px;
+  padding: 3px 8px;
   border-radius: 8px;
 }
 
@@ -188,4 +194,46 @@
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.5;
+}
+
+@container accounts (min-width: 800px) {
+  .agent-accounts-provider {
+    display: grid;
+    grid-template-columns: 28px 165px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 10px;
+  }
+
+  .agent-accounts-head { display: contents; }
+  .agent-accounts-mark { grid-area: 1 / 1; }
+  .agent-accounts-name { grid-area: 1 / 2; }
+  .agent-accounts-count { grid-area: 1 / 3; }
+  .agent-accounts-add-btn { grid-area: 1 / 4; }
+
+  .agent-accounts-provider:has(.agent-accounts-list) {
+    grid-template-rows: auto auto;
+  }
+
+  .agent-accounts-provider:has(.agent-accounts-list) :is(.agent-accounts-mark, .agent-accounts-add-btn) {
+    grid-row: 1 / 3;
+  }
+
+  .agent-accounts-provider:has(.agent-accounts-list) .agent-accounts-name {
+    align-self: end;
+  }
+
+  .agent-accounts-provider:has(.agent-accounts-list) .agent-accounts-count {
+    grid-area: 2 / 2;
+    align-self: start;
+  }
+
+  .agent-accounts-list {
+    grid-area: 1 / 3 / 3 / 4;
+    margin: 0;
+  }
+
+  .agent-accounts-new {
+    grid-column: 2 / -1;
+    padding-left: 0;
+  }
 }

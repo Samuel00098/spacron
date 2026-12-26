@@ -505,6 +505,25 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
 
 .settings-panel > .settings-topbar + * { margin-top: 36px; }
 
+.settings-panel:is([data-tab="models"], [data-tab="source-control"]) {
+  & > .settings-topbar + * { margin-top: 20px; }
+  & > .settings-card { margin-bottom: 22px; }
+  & > .settings-card > h3 { padding: 0 0 8px 12px; }
+
+  & :is(.settings-control-row, .settings-sc-row) {
+    min-height: 52px;
+    padding: 10px 16px;
+    gap: 12px;
+  }
+
+  & :is(.settings-control-row, .settings-sc-row)::after {
+    left: 16px;
+    right: 16px;
+  }
+
+  & .settings-control-copy small { margin-top: 2px; }
+}
+
 .settings-panel::-webkit-scrollbar:horizontal {
   display: none !important;
   height: 0 !important;
@@ -992,13 +1011,36 @@ details.settings-github-note pre {
 .settings-sc-row {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 32px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 40%);
   align-items: center;
-  min-height: 70px;
-  padding: 18px 28px;
   background: transparent !important;
   transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.settings-panel[data-tab="source-control"] > .settings-card {
+  container: source-card / inline-size;
+}
+
+@container source-card (min-width: 680px) {
+  .settings-card .settings-control-row {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 40%);
+  }
+}
+
+@container source-card (width < 680px) {
+  .settings-sc-row, .settings-control-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-sc-row .settings-sc-control { justify-content: flex-start; flex-wrap: wrap; }
+  .settings-sc-row .settings-sc-input-group { max-width: none; }
+}
+
+.settings-sc-title-row .settings-link-button {
+  background: transparent;
+  min-height: 24px;
+  padding: 0 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .settings-sc-row:hover {
@@ -1018,14 +1060,14 @@ details.settings-github-note pre {
 
 .settings-sc-copy {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 
 .settings-sc-brand-icon {
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border-radius: 8px;
   display: grid;
   place-items: center;
@@ -1058,7 +1100,7 @@ details.settings-github-note pre {
 .settings-sc-meta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
 }
 

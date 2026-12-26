@@ -70,13 +70,13 @@ export default function LinearSettings({ onOpenKeyHelp }: { onOpenKeyHelp: () =>
               <span className={`settings-sc-badge ${account ? 'connected' : 'disconnected'}`}>
                 {checking ? 'Checking…' : account ? 'Connected' : 'Not connected'}
               </span>
+              {!account && (
+                <button type="button" className="settings-link-button" onClick={onOpenKeyHelp}>Get a key</button>
+              )}
             </div>
             <span className="settings-sc-detail">
               {account ? `Signed in as ${account.name} on this device.` : 'Connect with a personal API key with Read access.'}
             </span>
-            {!account && (
-              <button type="button" className="settings-link-button" onClick={onOpenKeyHelp}>Get a key</button>
-            )}
           </div>
         </div>
         <div className="settings-sc-control">

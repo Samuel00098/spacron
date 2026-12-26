@@ -4290,7 +4290,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
             </nav>
           </aside>
 
-          <main className={`settings-panel${userOnlyTabs.has(activeTab) ? ' user-only' : ''}`} ref={panelRef}>
+          <main className={`settings-panel${userOnlyTabs.has(activeTab) ? ' user-only' : ''}`} data-tab={activeTab} ref={panelRef}>
             <div className="settings-topbar">
               <div className="settings-breadcrumb">
                 <span>Settings</span>
