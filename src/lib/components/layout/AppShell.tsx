@@ -1,4 +1,4 @@
-import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Activity, Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { isWebkitGtk, viewTransitionsReliable } from '$lib/utils/tauri';
 import TitleBar from './TitleBar.tsx';
@@ -2548,6 +2548,8 @@ export default function AppShell() {
     }
   }, [sideChatState.show?.nonce]);
 
+  const paneMemoryRef = useRef(new Map<string, RightSidebarTabItem>());
+  const paneMemoryProjectRef = useRef<string | null | undefined>(undefined);
   const rightSyncRef = useRef({ open: rightSidebarOpen, surface: storeRightSurface });
   const rightSwitchedRef = useRef(false);
   useEffect(() => {
@@ -2611,10 +2613,10 @@ export default function AppShell() {
     const arrived = layoutChatRef.current !== view;
     layoutChatRef.current = view;
     if (!layoutChatId || rightDrawerResizing) return;
-    // Only launch restores a chat's saved sidebar. Moving to another thread keeps
-    // the layout that is already open: re-applying a per-thread layout closed and
-    // rebuilt the panes on every switch.
-    const saved = arrived && launched ? loadChatLayout(layoutChatId) : null;
+    const saved = arrived
+      ? loadChatLayout(layoutChatId)
+        ?? (launched ? null : newChatLayout(layoutState.rightDrawerWidth, layoutState.previewDrawerWidth))
+      : null;
     if (!saved) {
       saveChatLayout(layoutChatId, {
         open: rightSidebarOpen,
@@ -2803,7 +2805,49 @@ export default function AppShell() {
     );
   }
 
-  function renderRightTabPane(tab: RightSidebarTabItem) {
+  // Panes that belong to the project rather than to one tab (Files, Git, the
+  // panels) are keyed by what they are, not by the tab that happens to hold them,
+  // so moving to a thread whose sidebar has the same tool reuses the live pane.
+  // Terminals, side chats and reviews are tied to their own tab and keep its id.
+  function rightPaneKey(tab: RightSidebarTabItem, index: number): string {
+    if (tab.surface === 'preview' || tab.surface === 'terminal' || tab.surface === 'review' || tab.sidePaneId != null) return tab.id;
+    let nth = 0;
+    for (let i = 0; i < index; i++) if (rightTabs[i].surface === tab.surface) nth++;
+    return `${tab.surface}:${nth}`;
+  }
+
+  // A tool that was open in another thread stays mounted, only hidden, so coming
+  // back to it never redraws. The memory is dropped when the project changes,
+  // because these panes read the active project.
+  const paneMemory = paneMemoryRef.current;
+  if (paneMemoryProjectRef.current !== activeProjectIdValue) {
+    paneMemoryProjectRef.current = activeProjectIdValue;
+    paneMemory.clear();
+  }
+
+  function renderRightPanes() {
+    const current = new Set<string>();
+    const panes: ReactNode[] = [];
+    rightTabs.forEach((tab, index) => {
+      const key = rightPaneKey(tab, index);
+      const tabBound = key === tab.id;
+      current.add(key);
+      if (tab.surface !== 'preview' && !tabBound) paneMemory.set(key, tab);
+      // Closed sidebar: project tools stay mounted (hidden) so opening it again
+      // never redraws; terminals and side chats belong to their tab and wait.
+      if (!rightSidebarOpen && tabBound) return;
+      panes.push(renderRightTabPane(tab, key, !rightSidebarOpen));
+    });
+    for (const [key, tab] of paneMemory) {
+      if (!current.has(key)) panes.push(renderRightTabPane(tab, key, true));
+    }
+    if (rightSidebarOpen && rightTabs.length === 0 && !projectSwitching) {
+      panes.unshift(<Fragment key="right-surface-picker">{renderRightSurfacePicker()}</Fragment>);
+    }
+    return panes;
+  }
+
+  function renderRightTabPane(tab: RightSidebarTabItem, paneKey: string = tab.id, forceHidden = false) {
     // The single docked PreviewPanel serves every Browser tab; each tab
     // points it at its own preview page.
     if (tab.surface === 'preview') return null;
@@ -2856,9 +2900,9 @@ export default function AppShell() {
       : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} />;
     return (
       <div
-        key={tab.id}
+        key={paneKey}
         className={`right-sidebar-tab-pane${isTerminal ? ' right-sidebar-terminal-pane' : ''}`}
-        hidden={tab.id !== activeRightTabId || projectSwitching}
+        hidden={forceHidden || tab.id !== activeRightTabId || projectSwitching}
       >
         {content}
       </div>
@@ -3028,9 +3072,7 @@ export default function AppShell() {
               <span>Loading project tools…</span>
             </div>
           )}
-          {!rightSidebarOpen ? null : rightTabs.length === 0
-            ? (projectSwitching ? null : renderRightSurfacePicker())
-            : rightTabs.map(renderRightTabPane)}
+          {renderRightPanes()}
         </div>
       </aside>
     );
