@@ -1013,6 +1013,15 @@
   height: 100%;
 }
 
+/* Guest clicks don't bubble into the app. Catch the dismissal click on
+   the frame stack so it reaches the Tools outside-click listener. */
+.preview-panel:has(.browser-tools-trigger[aria-expanded="true"]) .preview-frame-stack::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
 .preview-panel .preview-iframe {
   position: absolute;
   inset: 0;
