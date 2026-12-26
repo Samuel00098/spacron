@@ -1941,14 +1941,14 @@ export default function AppShell() {
   // tab: an agent goes on in its page, and a chat that has the browser closed
   // does not make the page reload in the chat that has it open.
   const agentPageLive = useStore(previewTabs).some((tab) => tab.agentLive);
-  const [browserShownIn, setBrowserShownIn] = useState<string | null>(null);
-  const keepBrowserLoaded = previewDockedOpen && isElectronRuntime()
-    && (agentPageLive || browserShownIn === (activeProjectIdValue ?? ''));
+  const [browserStarted, setBrowserStarted] = useState(false);
+  const keepBrowserLoaded = isElectronRuntime() && (previewDockedOpen || !layoutState.previewVisible || projectSwitching)
+    && (agentPageLive || browserStarted);
   const showingDockedPreview =
     previewDockedOpen && rightSidebarTab === 'preview' && rightDrawerToolOf(layoutState) === null;
   useEffect(() => {
-    if (showingDockedPreview && rightSidebarOpen && !projectSwitching) setBrowserShownIn(activeProjectIdValue ?? '');
-  }, [showingDockedPreview, rightSidebarOpen, projectSwitching, activeProjectIdValue]);
+    if (agentPageLive || (showingDockedPreview && rightSidebarOpen)) setBrowserStarted(true);
+  }, [agentPageLive, showingDockedPreview, rightSidebarOpen]);
   // Tabs are declared here (not with the rest of the tab code below) because
   // the sidebar's width depends on whether the Editor tab is showing.
   type RightSurfaceId = 'preview' | 'sidechat' | 'editor' | 'terminal' | RightNavigatorTool | RightTool;
@@ -2413,8 +2413,8 @@ export default function AppShell() {
       if (!tab.subagent) void killSession(tab.sidePaneId);
     }
     if (tab.surface === 'preview' && tab.previewTabId && !pageInOtherLayout(tab.previewTabId, layoutChatId)) {
-      if (remaining.some((t) => t.surface === 'preview')) closePreviewBrowserTab(tab.previewTabId);
-      else setBrowserShownIn(null);
+      // Release only this page. Other projects still own guests in the shared host.
+      if (get(previewTabs).some((page) => page.id === tab.previewTabId)) closePreviewBrowserTab(tab.previewTabId);
     }
     if (activeRightTabId !== tab.id) return;
     const next = remaining[Math.max(0, index - 1)] ?? null;
@@ -3070,7 +3070,7 @@ export default function AppShell() {
         </header>}
         {rightSidebarOpen && renderSurfaceMenu()}
         <div className="drawer-body">
-          {previewDockedOpen && (
+          {(previewDockedOpen || keepBrowserLoaded) && (
             <div
               className={`right-sidebar-preview${browserParked ? ' is-parked' : ''}`}
               hidden={!showingBrowserTab && !browserParked}

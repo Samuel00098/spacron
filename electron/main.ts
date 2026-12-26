@@ -212,9 +212,23 @@ if (gotInstanceLock) {
   }
 }
 
+// Notifications still in Windows' notification center. Each one adds to the
+// number on the taskbar icon until it is dismissed, so they are closed once the
+// window is in front and the person can see what they were about.
+const liveNotifications = new Set<Notification>();
+
+function clearNativeNotifications(): void {
+  for (const n of liveNotifications) {
+    try { n.close(); } catch { /* already gone */ }
+  }
+  liveNotifications.clear();
+}
+
 function showNativeNotification(title: string, body: string): void {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, icon: getSystemAppIcon() });
+  liveNotifications.add(n);
+  n.on('close', () => liveNotifications.delete(n));
   n.on('click', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -646,8 +660,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('spacron:browser:setAgentBrowserAutoShow', (_e, enabled: unknown) => {
     agentCdp?.setDefaultAgentBrowserAutoShow(enabled !== false);
   });
-  ipcMain.handle('spacron:browser:setSleepingTabs', (_e, tabs: unknown) => {
-    browserManager?.setSleepingTabs(tabs);
+  ipcMain.handle('spacron:browser:setSleepingTabs', (_e, tabs: unknown, parked: unknown) => {
+    browserManager?.setSleepingTabs(tabs, parked);
   });
   ipcMain.handle('spacron:browser:prepareSleep', (_e, tabId: string) =>
     browserManager?.prepareSleep(tabId) ?? true,
@@ -1008,6 +1022,7 @@ async function createMainWindow(): Promise<void> {
   });
   win.on('focus', () => {
     emitToRenderer('window:focus-changed', { focused: true });
+    clearNativeNotifications();
   });
   win.on('blur', () => {
     emitToRenderer('window:focus-changed', { focused: false });

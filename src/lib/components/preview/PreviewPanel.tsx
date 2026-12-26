@@ -86,7 +86,7 @@ import {
   browserDefaultZoom,
   browserDefaultViewport,
 } from '$lib/stores/settings';
-import { activeProject } from '$lib/stores/workspace';
+import { activeProject, isProjectSwitching, openProjectIds } from '$lib/stores/workspace';
 import { activeTheme } from '$lib/stores/theme';
 import { useProjectPanelState } from '$lib/react/useProjectPanelState';
 
@@ -386,6 +386,9 @@ export default function PreviewPanel() {
   const isConnectingValue = useStore(isConnecting);
   const browsingHistoryValue = useStore(browsingHistory);
   const project = useStore(activeProject);
+  const switchingProject = useStore(isProjectSwitching);
+  const openProjects = useStore(openProjectIds);
+  const previewVisible = useLayoutStore((state) => state.previewVisible);
   const appThemeValue = useStore(activeTheme);
   const browserThemeModeValue = useStore(browserThemeMode);
 
@@ -2632,7 +2635,7 @@ export default function PreviewPanel() {
         {tabs.filter((tab) => tab.url === YOUTUBE_PREVIEW_URL).map((tab) => (
           <YouTubeSearch key={tab.id} active={tab.id === activeTabId} />
         ))}
-        {activeIframeSrc || currentUrlValue === YOUTUBE_PREVIEW_URL || (electronMode && tabs.some((tab) => tab.agentLive)) ? (
+        {electronMode || activeIframeSrc || currentUrlValue === YOUTUBE_PREVIEW_URL ? (
           // One tree for both modes: keeping the iframe stack at the same
           // position means switching in and out of device mode re-lays-out the
           // page instead of remounting (and reloading) every tab.
@@ -2685,6 +2688,8 @@ export default function PreviewPanel() {
                   {electronMode ? (
                     <ElectronBrowserHost
                       projectId={project?.id}
+                      openProjects={openProjects}
+                      switchingProject={switchingProject}
                       tabs={(tabs || [])
                         .filter((t) => t.url !== YOUTUBE_PREVIEW_URL)
                         .map((t) => ({
@@ -2695,7 +2700,7 @@ export default function PreviewPanel() {
                           partition: t.partition,
                           agentAskedAt: t.agentLive,
                         }))}
-                      activeTabId={currentUrlValue === YOUTUBE_PREVIEW_URL ? null : activeTabId}
+                      activeTabId={currentUrlValue === YOUTUBE_PREVIEW_URL || (!previewVisible && !activeTab?.agentLive) ? null : activeTabId}
                       inspectMode={inspectMode}
                       pageTheme={effectivePreviewTheme}
                       overlayBlocked={

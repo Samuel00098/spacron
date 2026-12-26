@@ -267,7 +267,7 @@ const bridge = {
       ipcRenderer.invoke('spacron:browser:setDefaultPageTheme', theme),
     setAgentBrowserAutoShow: (enabled: boolean) =>
       ipcRenderer.invoke('spacron:browser:setAgentBrowserAutoShow', Boolean(enabled)),
-    setSleepingTabs: (tabs: unknown) => ipcRenderer.invoke('spacron:browser:setSleepingTabs', tabs),
+    setSleepingTabs: (tabs: unknown, parked?: string[]) => ipcRenderer.invoke('spacron:browser:setSleepingTabs', tabs, parked),
     prepareSleep: (tabId: string) => ipcRenderer.invoke('spacron:browser:prepareSleep', tabId),
     setAgentChatPlaces: (places: Record<string, 'behind' | 'elsewhere'>) =>
       ipcRenderer.invoke('spacron:browser:setAgentChatPlaces', places),

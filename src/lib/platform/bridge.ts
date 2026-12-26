@@ -121,7 +121,7 @@ export interface SpacronBridge {
     setDefaultPageTheme?(theme: 'light' | 'dark'): Promise<void>;
     setAgentBrowserAutoShow?(enabled: boolean): Promise<void>;
     /** Pages that are listed but not loaded, so an agent or phone can ask for one. */
-    setSleepingTabs?(tabs: Array<{ id: string; url: string; title: string; partition: string; projectId?: string }>): Promise<void>;
+    setSleepingTabs?(tabs: Array<{ id: string; url: string; title: string; partition: string; projectId?: string }>, parked?: string[]): Promise<void>;
     /** Save a page before it is unloaded. False: it has unsaved typing, so leave it loaded. */
     prepareSleep?(tabId: string): Promise<boolean>;
     setAgentChatPlaces?(places: Record<string, 'behind' | 'elsewhere'>): Promise<void>;

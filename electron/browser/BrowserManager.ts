@@ -257,6 +257,7 @@ export class BrowserManager {
   private wiredWebContents = new WeakSet<WebContents>();
   private defaultPageTheme: PageTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   /** Pages the shell lists but has not loaded. */
+  private parkedTabs = new Set<string>();
   private sleepingTabs: BrowserTabInfo[] = [];
   /** What unloaded pages had, for when they load again. */
   readonly sleepingPages = new SleepingPages();
@@ -329,6 +330,7 @@ export class BrowserManager {
   }): BrowserTabInfo[] {
     return Array.from(this.tabs.values())
       .filter((t) => {
+        if (this.parkedTabs.has(t.id)) return false;
         if (opts?.hiddenOwnerAgentId) {
           return Boolean(t.hidden) && t.ownerAgent?.sessionId === opts.hiddenOwnerAgentId;
         }
@@ -342,7 +344,9 @@ export class BrowserManager {
       .map((t) => this.serializeTab(t));
   }
 
-  setSleepingTabs(tabs: unknown): void {
+  setSleepingTabs(tabs: unknown, parked: unknown = []): void {
+    this.parkedTabs = new Set(Array.isArray(parked) ? parked.filter(id => typeof id === 'string') : []);
+    if (this.activeTabId && this.parkedTabs.has(this.activeTabId)) this.activeTabId = null;
     this.sleepingTabs = (Array.isArray(tabs) ? tabs : [])
       .filter((tab) => typeof tab?.id === 'string' && typeof tab.url === 'string')
       .map((tab) => ({
@@ -364,7 +368,7 @@ export class BrowserManager {
   }
 
   listSleepingTabs(): BrowserTabInfo[] {
-    return this.sleepingTabs.filter((tab) => !this.tabs.has(tab.id));
+    return this.sleepingTabs.filter((tab) => !this.parkedTabs.has(tab.id) && !this.tabs.has(tab.id));
   }
 
   /** Load a sleeping page again without showing it. False when it did not come back. */
@@ -805,7 +809,7 @@ export class BrowserManager {
     this.wireWebContents(tab);
     void this.applyEmulatedColorScheme(wc, tab.pageTheme);
 
-    if (!isDedicatedPartition(partition) && (opts?.activate || !this.activeTabId)) {
+    if (!this.parkedTabs.has(tabId) && !isDedicatedPartition(partition) && (opts?.activate || !this.activeTabId)) {
       this.activeTabId = tabId;
     }
 
@@ -821,7 +825,7 @@ export class BrowserManager {
 
   private firstVisibleTabId(): string | null {
     for (const [id, tab] of this.tabs) {
-      if (!tab.hidden && !isDedicatedPartition(tab.partition)) return id;
+      if (!tab.hidden && !this.parkedTabs.has(id) && !isDedicatedPartition(tab.partition)) return id;
     }
     return null;
   }
@@ -885,6 +889,7 @@ export class BrowserManager {
         !tab.hidden &&
         tab.view === null &&
         !tab.wc.isDestroyed() &&
+        (!this.parkedTabs.has(id) || opts?.tabId === id) &&
         !opts?.excludeIds?.has(id) &&
         (!opts?.tabId || opts.tabId === id) &&
         (!opts?.projectOnly || !isRoutingPartition(tab.partition)) &&

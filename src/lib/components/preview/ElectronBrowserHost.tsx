@@ -1,4 +1,4 @@
-import { createElement, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { createElement, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { getElectronBridge, type SpacronBrowserTabInfo } from '$lib/platform/bridge';
 import type { SelectedElementInfo } from '$lib/services/element-prompt';
 import { isBotPartition } from '$lib/stores/botBrowser';
@@ -47,6 +47,8 @@ export interface ElectronBrowserHostProps {
   partition?: string;
   /** Project whose tabs these are, so a paired phone can show only that project's browser. */
   projectId?: string;
+  openProjects?: readonly string[];
+  switchingProject?: boolean;
   /** Isolates project Browser tabs from global Bot Browser tabs when both hosts are mounted. */
   scope?: 'project' | 'bot';
   onTabNavigated?: (tabId: string, url: string, title?: string) => void;
@@ -321,8 +323,10 @@ function ElectronWebviewTab({
  * isolated-world inspection, and crisp `capturePage()` screenshots all work natively.
  */
 export default function ElectronBrowserHost({
-  tabs,
-  activeTabId,
+  tabs: incomingTabs,
+  activeTabId: incomingActiveId,
+  openProjects,
+  switchingProject,
   inspectMode,
   pageTheme,
   overlayBlocked,
@@ -339,6 +343,32 @@ export default function ElectronBrowserHost({
   onDesignSelect,
   onDesignCancel,
 }: ElectronBrowserHostProps) {
+  // Keep project order stable. Moving an attached webview destroys its Chromium guest.
+  // A switch publishes the incoming project id before restoring its own tabs.
+  const retained = useRef(new Map<string, ElectronBrowserTabInput[]>());
+  const groups = new Map(retained.current);
+  if (openProjects) {
+    for (const id of groups.keys()) {
+      if (id !== projectId && !openProjects.includes(id)) groups.delete(id);
+    }
+    if (projectId && !switchingProject) groups.set(projectId, incomingTabs);
+  }
+  useLayoutEffect(() => { retained.current = groups; });
+  const owners = new Map<string, string>();
+  const tabs: ElectronBrowserTabInput[] = [];
+  for (const [id, pages] of groups) {
+    for (const page of pages) {
+      owners.set(page.id, id);
+      tabs.push(page);
+    }
+  }
+  if (!openProjects || (!projectId && !switchingProject)) tabs.push(...incomingTabs);
+  const activeTabId = switchingProject ? null : incomingActiveId;
+  const parked = tabs.filter(t => switchingProject || (openProjects && owners.get(t.id) !== projectId)).map(t => t.id);
+  const parkedKey = JSON.stringify(parked);
+  const parkedRef = useRef(new Set<string>());
+  parkedRef.current = new Set(parked);
+  const backgroundUpdates = useRef(new Map<string, SpacronBrowserTabInfo>());
   const [agentTabs, setAgentTabs] = useState<Record<string, AgentTabStatus>>({});
   const [webviewUnsupported, setWebviewUnsupported] = useState(false);
 
@@ -372,7 +402,20 @@ export default function ElectronBrowserHost({
     onDesignCancel,
   };
 
-  // Only a few pages of a project stay loaded; bots' own pages are left alone.
+  // Replay background navigation only once the owning project's stores are restored.
+  useEffect(() => {
+    for (const [id, info] of backgroundUpdates.current) {
+      if (parkedRef.current.has(id)) continue;
+      backgroundUpdates.current.delete(id);
+      if (!tabIdsRef.current.has(id)) continue;
+      callbacksRef.current.onTabLoadingChange?.(id, Boolean(info.isLoading), {
+        canGoBack: Boolean(info.canGoBack), canGoForward: Boolean(info.canGoForward),
+      });
+      if (info.url) callbacksRef.current.onTabNavigated?.(id, info.url, info.title);
+    }
+  }, [parkedKey]);
+
+  // Share the recent-page budget across projects; bots' own pages are left alone.
   const pageKey = JSON.stringify(tabs.map((tab) => [tab.id, tab.agentAskedAt ?? 0]));
   const agentKey = Object.keys(agentTabs).sort().join('|');
   useEffect(() => {
@@ -419,12 +462,12 @@ export default function ElectronBrowserHost({
     url: lastReportedUrlRef.current.get(tab.id) ?? tab.url,
     title: tab.title ?? '',
     partition: tab.partition || partition,
-    projectId,
+    projectId: owners.get(tab.id) ?? projectId,
   })));
   useEffect(() => {
     if (scope !== 'project') return;
-    void getElectronBridge()?.browser.setSleepingTabs?.(JSON.parse(asleepKey)).catch(() => {});
-  }, [scope, asleepKey]);
+    void getElectronBridge()?.browser.setSleepingTabs?.(JSON.parse(asleepKey), JSON.parse(parkedKey)).catch(() => {});
+  }, [scope, asleepKey, parkedKey]);
   useEffect(() => {
     if (scope !== 'project') return;
     const bridge = getElectronBridge();
@@ -481,6 +524,11 @@ export default function ElectronBrowserHost({
             },
           };
         });
+        if (parkedRef.current.has(info.id)) {
+          backgroundUpdates.current.set(info.id, info);
+          if (info.url) lastReportedUrlRef.current.set(info.id, info.url);
+          return;
+        }
         callbacksRef.current.onTabLoadingChange?.(info.id, Boolean(info.isLoading), {
           canGoBack: Boolean(info.canGoBack),
           canGoForward: Boolean(info.canGoForward),
@@ -497,7 +545,7 @@ export default function ElectronBrowserHost({
           errorDescription?: string;
           url?: string;
         };
-        if (!err?.tabId || !tabIdsRef.current.has(err.tabId)) return;
+        if (!err?.tabId || parkedRef.current.has(err.tabId) || !tabIdsRef.current.has(err.tabId)) return;
         callbacksRef.current.onTabLoadError?.(err.tabId, {
           errorCode: err.errorCode ?? -1,
           errorDescription: err.errorDescription ?? 'ERR_FAILED',
@@ -505,8 +553,8 @@ export default function ElectronBrowserHost({
         });
       }),
       bridge.listen('browser:new-tab-requested', (raw) => {
-        const payload = raw as { url?: string; partition?: string; agentName?: string };
-        if (!payload?.url) return;
+        const payload = raw as { sourceTabId?: string; url?: string; partition?: string; agentName?: string };
+        if (!payload?.url || (payload.sourceTabId && parkedRef.current.has(payload.sourceTabId))) return;
         const botScoped = isBotPartition(payload.partition);
         const targetScope = botScoped ? 'bot' : 'project';
         if (scopeRef.current !== targetScope) return;
@@ -544,7 +592,7 @@ export default function ElectronBrowserHost({
             url?: string;
             timestamp?: string;
           };
-          if (entry?.tabId && !tabIdsRef.current.has(entry.tabId)) return;
+          if (entry?.tabId && (parkedRef.current.has(entry.tabId) || !tabIdsRef.current.has(entry.tabId))) return;
           if (entry?.message) {
             pushConsoleLog({
               level: entry.level ?? 'log',
@@ -616,7 +664,7 @@ export default function ElectronBrowserHost({
         <ElectronWebviewTab
           key={tab.id}
           tab={tab}
-          projectId={projectId}
+          projectId={owners.get(tab.id) ?? projectId}
           isActive={tab.id === activeTabId}
           allowActivate={scope === 'project'}
           partition={tab.partition || partition}
