@@ -31,11 +31,13 @@ import { useGitStatusCache, type GitStatusData as GitStatus, type GitLogEntry } 
 import { cleanupStaleWorktrees } from '$lib/stores/orchestrator';
 import { getAgentRoster } from '$lib/stores/runs';
 import { allProjectSettings, getProjectConfig, projectConfigFor, DEFAULT_SOURCE_CONTROL_SETTINGS } from '$lib/stores/projectSettings';
-import { worktreesByProject } from '$lib/stores/projectWorktrees';
+import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
+import { deleteProjectWorktree } from '$lib/services/project-worktrees';
 import { get } from '$lib/stores/storeCompat';
 import { openSettings } from '$lib/stores/layout';
 import { IssueIcon } from '../workspace/tasks/TasksIcons';
 import HunkDiffView from '../review/HunkDiffView.tsx';
+import { findBranchWorktree, openChatInWorktree } from './branchWorktreeChat';
 import './SourceControl.css';
 
 type FileKind = 'modified' | 'added' | 'deleted' | 'untracked' | 'conflicted';
@@ -122,11 +124,14 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const [stagingBusy, setStagingBusy] = useState<Set<string>>(new Set());
   const [amendMode, setAmendMode] = useState(false);
   const [branchPickerOpen, setBranchPickerOpen] = useState(false);
+  const [worktreeOffer, setWorktreeOffer] = useState<{ projectId: string; branch: string; path: string } | null>(null);
+  const worktreeOfferRequestRef = useRef(0);
   const [newBranchMode, setNewBranchMode] = useState(false);
   const [newBranchName, setNewBranchName] = useState('');
   const [newBranchFrom, setNewBranchFrom] = useState('');
   const [branchSearch, setBranchSearch] = useState('');
   const [deleteConfirmBranch, setDeleteConfirmBranch] = useState<string | null>(null);
+  const [forceDeleteBranch, setForceDeleteBranch] = useState<string | null>(null);
   const [branchError, setBranchError] = useState<string | null>(null);
 
   const roster = useMemo(() => getAgentRoster(), []);
@@ -811,19 +816,63 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
 
   function formatBranchActionError(err: unknown, branch: string): string {
     const raw = String(err);
-    if (raw.toLowerCase().includes('already used by worktree')) {
+    const lower = raw.toLowerCase();
+    if (lower.includes('already used by worktree')) {
       return `Branch '${branch}' is already checked out in another worktree. Git only allows a branch in one worktree at a time — use that worktree or remove it first.`;
     }
+    if (lower.includes('used by worktree')) {
+      return `Branch '${branch}' is checked out in another worktree. Remove that worktree first before deleting the branch.`;
+    }
+    if (lower.includes('not fully merged')) {
+      return `Branch '${branch}' has unmerged commits. Use Force delete to remove it anyway.`;
+    }
+    const dirtyMatch = raw.match(/DIRTY:\s*(.+)/);
+    if (dirtyMatch) {
+      return dirtyMatch[1].trim();
+    }
     return raw;
+  }
+
+  function isForceDeletableError(err: unknown): boolean {
+    const lower = String(err).toLowerCase();
+    return (
+      lower.includes('dirty:') ||
+      lower.includes('uncommitted changes') ||
+      lower.includes('not fully merged') ||
+      lower.includes('unmerged commits') ||
+      lower.includes('has not been merged')
+    );
+  }
+
+  function clearWorktreeOffer() {
+    worktreeOfferRequestRef.current += 1;
+    setWorktreeOffer(null);
+  }
+
+  /** The branch cannot be switched to here, so offer a chat in the worktree that has it. */
+  async function offerWorktreeChat(branch: string) {
+    const currentProject = projectRef.current;
+    if (!currentProject) return;
+    clearWorktreeOffer();
+    setBranchError(null);
+    const request = worktreeOfferRequestRef.current;
+    const path = await findBranchWorktree(currentProject.id, currentProject.root_path, branch);
+    if (request !== worktreeOfferRequestRef.current || projectRef.current?.id !== currentProject.id) return;
+    if (path) {
+      setWorktreeOffer({ projectId: currentProject.id, branch, path });
+      return;
+    }
+    setBranchError(
+      `Branch '${branch}' is already checked out in another worktree. Git only allows a branch in one worktree at a time — use that worktree or remove it first.`,
+    );
   }
 
   async function switchBranch(branch: string) {
     const currentProject = projectRef.current;
     if (!currentProject) return;
+    clearWorktreeOffer();
     if (worktreeBranchSet.has(branch)) {
-      setBranchError(
-        `Branch '${branch}' is already checked out in another worktree. Git only allows a branch in one worktree at a time — use that worktree or remove it first.`,
-      );
+      await offerWorktreeChat(branch);
       return;
     }
     if (branch === branchesRef.current?.current) {
@@ -848,10 +897,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     if (!localName || localName === 'HEAD') return;
     const currentBranches = branchesRef.current;
     const hasLocal = currentBranches?.local.includes(localName) ?? false;
+    clearWorktreeOffer();
     if (hasLocal && worktreeBranchSet.has(localName)) {
-      setBranchError(
-        `Branch '${localName}' is already checked out in another worktree. Git only allows a branch in one worktree at a time — use that worktree or remove it first.`,
-      );
+      await offerWorktreeChat(localName);
       return;
     }
     try {
@@ -869,15 +917,87 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     }
   }
 
-  async function confirmDeleteBranch(branch: string) {
+  async function confirmDeleteBranch(branch: string, force = false) {
     const currentProject = projectRef.current;
     if (!currentProject) return;
+    setDeleteConfirmBranch(null);
+    setForceDeleteBranch(null);
+
+    const projectWt = (allWorktrees[currentProject.id] ?? []).find(
+      (wt) => !wt.is_main && wt.branch === branch,
+    );
+
     try {
-      await deleteBranch(currentProject.id, branch);
-      setDeleteConfirmBranch(null);
+      if (projectWt) {
+        const res = await deleteProjectWorktree(currentProject.id, projectWt.path, force);
+        if (!res.ok) {
+          if (res.dirty && !force) {
+            setForceDeleteBranch(branch);
+          }
+          setBranchError(res.error);
+          return;
+        }
+        if (res.preservedBranch) {
+          if (force) {
+            await deleteBranch(currentProject.id, branch, true);
+          } else {
+            await Promise.all([
+              refreshBranches(currentProject.id),
+              refreshProjectWorktrees(currentProject.id, currentProject.root_path),
+            ]);
+            setForceDeleteBranch(branch);
+            setBranchError(`Removed worktree, but branch '${branch}' has unmerged commits. Use Force delete to remove it anyway.`);
+            return;
+          }
+        }
+        await Promise.all([
+          refreshBranches(currentProject.id),
+          refreshProjectWorktrees(currentProject.id, currentProject.root_path),
+        ]);
+        setBranchError(null);
+        return;
+      }
+
+      try {
+        await deleteBranch(currentProject.id, branch, force);
+      } catch (err) {
+        // Fallback when talking to an older daemon whose `workspace_git_branch_delete`
+        // cannot tear down a managed agent/thread worktree itself.
+        if (!String(err).toLowerCase().includes('used by worktree')) {
+          throw err;
+        }
+        const safeName = branch.replace(/\//g, '-');
+        const managedPaths = await invoke<string[]>('workspace_git_list_worktrees', {
+          projectId: currentProject.id,
+        }).catch(() => [] as string[]);
+        const match = managedPaths.find((p) => {
+          const base = p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
+          return base === safeName;
+        });
+        if (!match) {
+          throw err;
+        }
+        await invoke('workspace_git_remove_worktree', {
+          projectId: currentProject.id,
+          worktreePath: match,
+          deleteBranch: true,
+          branch,
+          requireMerged: !force,
+        });
+        await refreshBranches(currentProject.id);
+      }
+
+      void refreshProjectWorktrees(currentProject.id, currentProject.root_path);
+      setBranchError(null);
     } catch (err) {
-      setBranchError(String(err));
-      setDeleteConfirmBranch(null);
+      await Promise.all([
+        refreshBranches(currentProject.id),
+        refreshProjectWorktrees(currentProject.id, currentProject.root_path),
+      ]);
+      if (!force && isForceDeletableError(err)) {
+        setForceDeleteBranch(branch);
+      }
+      setBranchError(formatBranchActionError(err, branch));
     }
   }
 
@@ -1130,7 +1250,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
           <>
             <div className="branch-bar">
               <BranchIcon className="branch-icon" />
-              <button className="branch-name-btn" onClick={() => { setBranchPickerOpen((open) => !open); setBranchSearch(''); }} title="Switch branch">
+              <button className="branch-name-btn" onClick={() => { setBranchPickerOpen((open) => !open); setBranchSearch(''); clearWorktreeOffer(); }} title="Switch branch">
                 <span className="branch-name-text">{branches?.current || 'no branch'}</span>
               </button>
               {branches?.has_remote && (
@@ -1153,6 +1273,24 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
             {branchPickerOpen && (
               <div className="branch-picker">
                 <input className="branch-search" type="text" placeholder="Filter branches..." value={branchSearch} onChange={(event) => setBranchSearch(event.target.value)} />
+                {worktreeOffer && worktreeOffer.projectId === projectId && worktreeBranchSet.has(worktreeOffer.branch) && (
+                  <div className="branch-worktree-offer" role="status">
+                    <span title={worktreeOffer.path}><strong>{worktreeOffer.branch}</strong> is open in its own worktree.</span>
+                    <div className="new-branch-actions">
+                      <button
+                        className="branch-create-btn"
+                        onClick={() => {
+                          openChatInWorktree(worktreeOffer.projectId, worktreeOffer.path);
+                          clearWorktreeOffer();
+                          setBranchPickerOpen(false);
+                        }}
+                      >
+                        Start a chat there
+                      </button>
+                      <button className="branch-cancel-btn" onClick={clearWorktreeOffer}>Cancel</button>
+                    </div>
+                  </div>
+                )}
                 <div className="branch-list">
                   {filteredLocalBranches.map((branch) => {
                     const isCurrent = branch === branches?.current;
@@ -1161,10 +1299,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                       <div key={branch} className={`branch-item${isCurrent ? ' current' : ''}${inWorktree ? ' in-worktree' : ''}`}>
                         <button
                           className="branch-item-name"
-                          disabled={inWorktree}
                           title={
                             inWorktree
-                              ? `Branch '${branch}' is checked out in another worktree — Git only allows a branch in one worktree at a time`
+                              ? `Branch '${branch}' is open in another worktree. Click to start a chat there.`
                               : undefined
                           }
                           onClick={() => void switchBranch(branch)}
@@ -1177,14 +1314,18 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                           <span className="branch-label">{branch}</span>
                           {inWorktree && <span className="branch-worktree-badge">worktree</span>}
                         </button>
-                        {!isCurrent && !inWorktree && (
+                        {!isCurrent && (
                           deleteConfirmBranch === branch ? (
                             <span className="delete-confirm-row">
                               <button className="delete-yes" onClick={() => void confirmDeleteBranch(branch)}>Delete</button>
                               <button className="delete-no" onClick={() => setDeleteConfirmBranch(null)}>Cancel</button>
                             </span>
                           ) : (
-                            <button className="branch-delete-btn" onClick={() => setDeleteConfirmBranch(branch)} title="Delete branch">
+                            <button
+                              className="branch-delete-btn"
+                              onClick={() => setDeleteConfirmBranch(branch)}
+                              title={inWorktree ? 'Delete worktree and branch' : 'Delete branch'}
+                            >
                               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                                 <polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" /><path d="M10 11v6M14 11v6" />
                               </svg>
@@ -1244,7 +1385,22 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
               </div>
             )}
 
-            {branchError && <div className="branch-error">{branchError} <button onClick={() => setBranchError(null)}>x</button></div>}
+            {branchError && (
+              <div className="branch-error">
+                <span className="branch-error-text">{branchError}</span>
+                <span className="branch-error-actions">
+                  {forceDeleteBranch && (
+                    <button
+                      className="branch-force-delete-btn"
+                      onClick={() => void confirmDeleteBranch(forceDeleteBranch, true)}
+                    >
+                      Force delete
+                    </button>
+                  )}
+                  <button onClick={() => { setBranchError(null); setForceDeleteBranch(null); }}>x</button>
+                </span>
+              </div>
+            )}
 
             <div className="sc-scope-note">
               <span>Project</span>

@@ -3409,6 +3409,154 @@ pub fn workspace_git_branch_create(
     }
 }
 
+/// Turn a failed `git branch -d/-D` stderr into a clear, actionable message
+/// without leaking filesystem paths.
+fn classify_delete_error(name: &str, stderr: &str) -> String {
+    let lower = stderr.to_lowercase();
+    if lower.contains("used by worktree") {
+        return format!(
+            "Branch '{}' is checked out in another worktree. Remove that worktree first before deleting the branch.",
+            name
+        );
+    }
+    if lower.contains("not fully merged") {
+        return format!(
+            "Branch '{}' has unmerged commits. Use Force delete to remove it anyway.",
+            name
+        );
+    }
+    sanitize_git_error(stderr)
+}
+
+fn delete_branch_in_repo(root_path: &Path, name: &str, force: bool) -> Result<String, String> {
+    let wt_raw = git_capture(
+        root_path,
+        &[
+            "for-each-ref",
+            "--format=%(worktreepath)",
+            &format!("refs/heads/{}", name),
+        ],
+    )
+    .unwrap_or_default();
+
+    if !wt_raw.is_empty() {
+        let norm = |p: &Path| -> PathBuf {
+            crate::commands::clean_path_buf(
+                std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()),
+            )
+        };
+        let root_norm = norm(root_path);
+        let wt_norm = norm(&PathBuf::from(&wt_raw));
+
+        if wt_norm != root_norm {
+            let trees_norm = norm(&root_path.join(".spacron").join("trees"));
+            if is_under(&wt_norm, &trees_norm) {
+                let wt_str = wt_norm.to_string_lossy().to_string();
+                let deleted = crate::commands::project_worktrees::delete_worktree(
+                    &root_norm, &wt_str, force,
+                )?;
+                if deleted.preserved_branch.is_some() {
+                    if force {
+                        let _repo = lock_repo_write(root_path);
+                        let _ = git_base()
+                            .args(["branch", "-D", "--", name])
+                            .current_dir(root_path)
+                            .env("GIT_TERMINAL_PROMPT", "0")
+                            .output();
+                        return Ok(format!("Deleted worktree and branch '{}'", name));
+                    }
+                    return Err(format!(
+                        "Removed worktree, but branch '{}' has unmerged commits. Use Force delete to remove it anyway.",
+                        name
+                    ));
+                }
+                return Ok(format!("Deleted worktree and branch '{}'", name));
+            }
+
+            let in_agent_area = is_under(&wt_norm, &norm(&worktree_area(root_path)))
+                || legacy_worktree_area(root_path)
+                    .is_some_and(|area| is_under(&wt_norm, &norm(&area)));
+            if in_agent_area {
+                let _repo = lock_repo_write(root_path);
+                if !force && wt_norm.is_dir() {
+                    let dirty = git_base()
+                        .args(["status", "--porcelain"])
+                        .current_dir(&wt_norm)
+                        .env("GIT_TERMINAL_PROMPT", "0")
+                        .output()
+                        .map(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+                        .unwrap_or(false);
+                    if dirty {
+                        return Err("DIRTY: This worktree has uncommitted changes.".to_string());
+                    }
+                }
+                if force {
+                    let rm = git_base()
+                        .args(["worktree", "remove", "--force"])
+                        .arg(&wt_norm)
+                        .current_dir(root_path)
+                        .env("GIT_TERMINAL_PROMPT", "0")
+                        .output()
+                        .map_err(|e| format!("Could not remove worktree: {e}"))?;
+                    if !rm.status.success() {
+                        return Err(format!(
+                            "Failed to delete worktree: {}",
+                            sanitize_git_error(&String::from_utf8_lossy(&rm.stderr))
+                        ));
+                    }
+                    let _ = git_base()
+                        .args(["worktree", "prune"])
+                        .current_dir(root_path)
+                        .env("GIT_TERMINAL_PROMPT", "0")
+                        .output();
+                } else {
+                    crate::worktree_snapshot::remove_clean(root_path, &wt_norm, git_base)
+                        .map_err(|e| sanitize_git_error(&e))?;
+                }
+                let flag = if force { "-D" } else { "-d" };
+                let output = git_base()
+                    .args(["branch", flag, "--", name])
+                    .current_dir(root_path)
+                    .env("GIT_TERMINAL_PROMPT", "0")
+                    .output()
+                    .map_err(|e| e.to_string())?;
+                if output.status.success() {
+                    return Ok(format!("Deleted worktree and branch '{}'", name));
+                }
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                if !force && stderr.to_lowercase().contains("not fully merged") {
+                    return Err(format!(
+                        "Removed worktree, but branch '{}' has unmerged commits. Use Force delete to remove it anyway.",
+                        name
+                    ));
+                }
+                return Err(classify_delete_error(name, &stderr));
+            }
+
+            return Err(format!(
+                "Branch '{}' is checked out in an external worktree. Remove that worktree first before deleting the branch.",
+                name
+            ));
+        }
+    }
+
+    let _repo = lock_repo_write(root_path);
+    let flag = if force { "-D" } else { "-d" };
+    let output = git_base()
+        .args(["branch", flag, "--", name])
+        .current_dir(root_path)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if output.status.success() {
+        Ok(format!("Deleted branch '{}'", name))
+    } else {
+        Err(classify_delete_error(
+            name,
+            &String::from_utf8_lossy(&output.stderr),
+        ))
+    }
+}
+
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_branch_delete(
     project_id: String,
@@ -3421,17 +3569,7 @@ pub fn workspace_git_branch_delete(
     if !root_path.join(".git").exists() {
         return Err("This project is not a Git repository.".to_string());
     }
-    let flag = if force { "-D" } else { "-d" };
-    let output = git_base()
-        .args(["branch", flag, &name])
-        .current_dir(&root_path)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if output.status.success() {
-        Ok(format!("Deleted branch '{}'", name))
-    } else {
-        Err(sanitize_git_error(&String::from_utf8_lossy(&output.stderr)))
-    }
+    delete_branch_in_repo(&root_path, &name, force)
 }
 
 // ─── Explicit-path staging (§7) ──────────────────────────────────────────────
@@ -4666,6 +4804,56 @@ refs/remotes/origin/master|||origin/master||| |||||||||
         assert!(msg.contains("already checked out in another worktree"));
         assert!(!msg.contains("C:/Users"));
         assert!(!msg.contains("[path redacted]"));
+    }
+
+    #[test]
+    fn deletes_managed_agent_worktree_branch_with_dirty_guard() {
+        let repo = tempfile::tempdir().unwrap();
+        let run = |dir: &Path, args: &[&str]| {
+            let out = git_base()
+                .args(args)
+                .current_dir(dir)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@t")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@t")
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        run(repo.path(), &["init"]);
+        std::fs::write(repo.path().join("a.txt"), "hello\n").unwrap();
+        run(repo.path(), &["add", "a.txt"]);
+        run(repo.path(), &["commit", "-m", "init"]);
+
+        let wt = repo.path().join(".spacron").join("worktrees").join("thread-agent-5f4178");
+        std::fs::create_dir_all(wt.parent().unwrap()).unwrap();
+        run(
+            repo.path(),
+            &["worktree", "add", "-b", "thread/agent-5f4178", &wt.to_string_lossy(), "HEAD"],
+        );
+
+        // Uncommitted changes must block a non-forced delete.
+        std::fs::write(wt.join("dirty.txt"), "wip\n").unwrap();
+        let err = delete_branch_in_repo(repo.path(), "thread/agent-5f4178", false).unwrap_err();
+        assert!(err.starts_with("DIRTY:"), "unexpected error: {err}");
+        assert!(wt.exists(), "dirty worktree must remain until forced");
+
+        // Force delete removes both the worktree directory and the branch.
+        let ok = delete_branch_in_repo(repo.path(), "thread/agent-5f4178", true).unwrap();
+        assert!(ok.contains("thread/agent-5f4178"));
+        assert!(!wt.exists(), "worktree directory should be removed");
+        let branch_check = git_capture(
+            repo.path(),
+            &["for-each-ref", "--format=%(refname:short)", "refs/heads/thread/agent-5f4178"],
+        )
+        .unwrap_or_default();
+        assert!(branch_check.is_empty(), "branch should be deleted");
     }
 
     // --- stage failures that need the user, not a retry ---
