@@ -192,6 +192,68 @@ export async function commitAndOpenPullRequest(args: {
   };
 }
 
+export type PullRequestLiveState = {
+  state: 'open' | 'closed' | 'merged';
+  autoMerge: boolean;
+  headSha: string;
+  localHeadMatches: boolean;
+};
+
+/**
+ * Ask GitHub to merge the PR once its checks pass (or merge now when there is
+ * nothing to wait for). Local like the ship call: the token lives on this machine.
+ */
+export async function enablePullRequestAutoMerge(args: {
+  projectId: string;
+  repoPath?: string | null;
+  prNumber: number;
+  method?: 'squash' | 'merge' | 'rebase';
+}): Promise<{ enabled: boolean; merged: boolean; message: string }> {
+  return invoke('workspace_git_enable_auto_merge', {
+    projectId: args.projectId,
+    repoPath: args.repoPath ?? null,
+    prNumber: args.prNumber,
+    method: args.method ?? 'squash',
+  });
+}
+
+export async function readPullRequestState(args: {
+  projectId: string;
+  repoPath?: string | null;
+  prNumber: number;
+}): Promise<PullRequestLiveState> {
+  return invoke('workspace_git_pr_state', {
+    projectId: args.projectId,
+    repoPath: args.repoPath ?? null,
+    prNumber: args.prNumber,
+  });
+}
+
+/**
+ * Retire a thread's checkout after its PR merged: remove the worktree and its
+ * branch. Only when the checkout still holds exactly what was merged, so work
+ * written after the PR was opened is never deleted. Returns whether it settled.
+ */
+export async function settleMergedCheckout(
+  projectId: string,
+  worktree: ChatThreadWorktree,
+  live: PullRequestLiveState,
+): Promise<boolean> {
+  if (live.state !== 'merged' || !live.localHeadMatches || worktree.shared) return false;
+  try {
+    await backendInvoke('workspace_git_remove_worktree', {
+      projectId,
+      worktreePath: worktree.path,
+      deleteBranch: true,
+      branch: worktree.branch,
+    });
+    return true;
+  } catch (error) {
+    console.warn('Merged checkout cleanup failed:', error);
+    return false;
+  }
+}
+
 /** Store the ship outcome on the thread in the shape the thread type persists. */
 export function toThreadPullRequest(result: ThreadShipResult, at = Date.now()): ChatThreadPullRequest {
   return {

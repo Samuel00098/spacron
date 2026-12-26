@@ -2611,10 +2611,10 @@ export default function AppShell() {
     const arrived = layoutChatRef.current !== view;
     layoutChatRef.current = view;
     if (!layoutChatId || rightDrawerResizing) return;
-    const saved = arrived
-      ? loadChatLayout(layoutChatId)
-        ?? (launched ? null : newChatLayout(layoutState.rightDrawerWidth, layoutState.previewDrawerWidth))
-      : null;
+    // Only launch restores a chat's saved sidebar. Moving to another thread keeps
+    // the layout that is already open: re-applying a per-thread layout closed and
+    // rebuilt the panes on every switch.
+    const saved = arrived && launched ? loadChatLayout(layoutChatId) : null;
     if (!saved) {
       saveChatLayout(layoutChatId, {
         open: rightSidebarOpen,
@@ -2858,7 +2858,7 @@ export default function AppShell() {
       <div
         key={tab.id}
         className={`right-sidebar-tab-pane${isTerminal ? ' right-sidebar-terminal-pane' : ''}`}
-        hidden={tab.id !== activeRightTabId}
+        hidden={tab.id !== activeRightTabId || projectSwitching}
       >
         {content}
       </div>
@@ -3019,13 +3019,17 @@ export default function AppShell() {
               <PreviewPanel />
             </div>
           )}
-          {!rightSidebarOpen ? null : projectSwitching ? (
+          {/* The tab panes stay mounted through a project switch, only hidden:
+              unmounting them for the spinner meant every tool was rebuilt on the
+              way back. */}
+          {rightSidebarOpen && projectSwitching && (
             <div className="right-sidebar-loading-tools" role="status">
               <div className="right-sidebar-loading-spinner" />
               <span>Loading project tools…</span>
             </div>
-          ) : rightTabs.length === 0
-            ? renderRightSurfacePicker()
+          )}
+          {!rightSidebarOpen ? null : rightTabs.length === 0
+            ? (projectSwitching ? null : renderRightSurfacePicker())
             : rightTabs.map(renderRightTabPane)}
         </div>
       </aside>

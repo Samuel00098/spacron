@@ -3305,6 +3305,11 @@
   font-size: 11px;
 }
 
+.thread-worktree-chip.merged {
+  background: color-mix(in srgb, #3fb950 18%, transparent);
+  color: #3fb950;
+}
+
 .thread-worktree-link {
   color: var(--accent, #6ea8fe);
   text-decoration: none;

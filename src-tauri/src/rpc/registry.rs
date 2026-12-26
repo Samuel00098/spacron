@@ -212,6 +212,8 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::workspace::workspace_git_branch_delete,
         crate::commands::workspace::workspace_git_create_worktree,
         crate::commands::thread_pr::workspace_git_commit_and_open_pr,
+        crate::commands::thread_pr::workspace_git_enable_auto_merge,
+        crate::commands::thread_pr::workspace_git_pr_state,
         crate::commands::workspace::workspace_git_remove_worktree,
         crate::commands::workspace::workspace_git_list_worktrees,
         crate::commands::workspace::workspace_git_prune_worktrees,

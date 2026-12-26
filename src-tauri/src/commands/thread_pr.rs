@@ -444,9 +444,252 @@ pub async fn workspace_git_commit_and_open_pr(
     })
 }
 
+/// What turning on auto-merge did.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrAutoMerge {
+    /// GitHub will merge the PR itself once its required checks pass.
+    pub enabled: bool,
+    /// The PR had nothing left to wait for, so it was merged right away.
+    pub merged: bool,
+    pub message: String,
+}
+
+/// A pull request's live state, plus whether this checkout is safe to retire.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrLiveState {
+    /// `open` | `closed` | `merged`
+    pub state: String,
+    pub auto_merge: bool,
+    pub head_sha: String,
+    /// The checkout's HEAD is exactly what GitHub merged. False means the thread
+    /// has newer local work that deleting the branch would throw away.
+    pub local_head_matches: bool,
+}
+
+fn merge_method(requested: Option<&str>) -> (&'static str, &'static str) {
+    match requested.map(|m| m.trim().to_ascii_lowercase()).as_deref() {
+        Some("merge") => ("merge", "MERGE"),
+        Some("rebase") => ("rebase", "REBASE"),
+        _ => ("squash", "SQUASH"),
+    }
+}
+
+fn parse_pr_state(pr: &serde_json::Value, local_head: Option<&str>) -> PrLiveState {
+    let merged = pr.get("merged").and_then(|v| v.as_bool()).unwrap_or(false)
+        || pr.get("merged_at").map(|v| !v.is_null()).unwrap_or(false);
+    let raw_state = pr.get("state").and_then(|v| v.as_str()).unwrap_or("open");
+    let state = if merged {
+        "merged"
+    } else if raw_state == "closed" {
+        "closed"
+    } else {
+        "open"
+    };
+    let head_sha = pr
+        .pointer("/head/sha")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    PrLiveState {
+        state: state.to_string(),
+        auto_merge: pr.get("auto_merge").map(|v| !v.is_null()).unwrap_or(false),
+        local_head_matches: !head_sha.is_empty() && local_head == Some(head_sha.as_str()),
+        head_sha,
+    }
+}
+
+/// Translate GitHub's auto-merge refusal into something the user can act on.
+fn auto_merge_error(messages: &[String]) -> String {
+    let joined = messages.join("; ");
+    let lower = joined.to_lowercase();
+    if lower.contains("auto merge is not allowed") || lower.contains("auto-merge is not allowed") {
+        "Auto-merge is switched off for this repository. Turn on \"Allow auto-merge\" in its GitHub settings, then try again.".to_string()
+    } else if lower.contains("draft") {
+        "The pull request is still a draft. Mark it ready for review first.".to_string()
+    } else if joined.is_empty() {
+        "GitHub did not enable auto-merge.".to_string()
+    } else {
+        format!("GitHub would not enable auto-merge: {joined}")
+    }
+}
+
+async fn github_json(
+    request: reqwest::RequestBuilder,
+    token: &str,
+) -> Result<(reqwest::StatusCode, serde_json::Value), String> {
+    let response = request
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|error| format!("Failed to contact GitHub: {}", error.without_url()))?;
+    let status = response.status();
+    let body = response.json().await.unwrap_or(serde_json::Value::Null);
+    Ok((status, body))
+}
+
+fn github_target(repo: &Path) -> Result<(String, String), String> {
+    let remote = run_git(repo, &["remote", "get-url", "origin"])
+        .map_err(|_| "This project has no 'origin' remote.".to_string())?;
+    github_owner_repo(&remote)
+        .ok_or_else(|| "Auto-merge only works for github.com remotes.".to_string())
+}
+
+fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .user_agent("Spacron")
+        .build()
+        .map_err(|error| format!("Failed to prepare the request: {error}"))
+}
+
+/// Ask GitHub to merge a pull request on its own once its checks pass.
+///
+/// GitHub only exposes this through GraphQL. A PR with no required checks has
+/// nothing to wait for and GitHub refuses auto-merge on it ("clean status"), so
+/// that case merges immediately instead of leaving the user stuck.
+#[spacron_rpc_macro::spacron_command]
+pub async fn workspace_git_enable_auto_merge(
+    project_id: String,
+    repo_path: Option<String>,
+    pr_number: u64,
+    method: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<PrAutoMerge, String> {
+    check_git_available()?;
+    let repo = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    let (owner, name) = github_target(&repo)?;
+    let token = read_token().map_err(|_| "Sign in to GitHub in Settings to turn on auto-merge.".to_string())?;
+    let client = http_client()?;
+    let (rest_method, graphql_method) = merge_method(method.as_deref());
+
+    let pr_url = format!("{GITHUB_API}/repos/{owner}/{name}/pulls/{pr_number}");
+    let (status, pr) = github_json(client.get(&pr_url), &token).await?;
+    if !status.is_success() {
+        return Err(pr_api_error(status, &pr));
+    }
+    let live = parse_pr_state(&pr, None);
+    if live.state == "merged" {
+        return Ok(PrAutoMerge { enabled: false, merged: true, message: "Already merged.".to_string() });
+    }
+    if live.state == "closed" {
+        return Err("This pull request was closed without merging.".to_string());
+    }
+    if live.auto_merge {
+        return Ok(PrAutoMerge { enabled: true, merged: false, message: "Auto-merge is already on.".to_string() });
+    }
+    let node_id = pr
+        .get("node_id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "GitHub did not return the pull request's id.".to_string())?
+        .to_string();
+
+    let query = "mutation($id: ID!, $method: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: $method}) { pullRequest { number } } }";
+    let (status, reply) = github_json(
+        client
+            .post(format!("{GITHUB_API}/graphql"))
+            .json(&serde_json::json!({ "query": query, "variables": { "id": node_id, "method": graphql_method } })),
+        &token,
+    )
+    .await?;
+    if status.as_u16() == 401 {
+        return Err(SIGN_IN_EXPIRED.to_string());
+    }
+    let messages: Vec<String> = reply
+        .get("errors")
+        .and_then(|v| v.as_array())
+        .map(|errors| {
+            errors
+                .iter()
+                .filter_map(|e| e.get("message").and_then(|m| m.as_str()).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    if messages.is_empty() && status.is_success() {
+        return Ok(PrAutoMerge {
+            enabled: true,
+            merged: false,
+            message: "Auto-merge is on. GitHub will merge it once checks pass.".to_string(),
+        });
+    }
+    if messages.iter().any(|m| m.to_lowercase().contains("clean status")) {
+        let (status, body) = github_json(
+            client
+                .put(format!("{pr_url}/merge"))
+                .json(&serde_json::json!({ "merge_method": rest_method })),
+            &token,
+        )
+        .await?;
+        if status.is_success() {
+            return Ok(PrAutoMerge {
+                enabled: false,
+                merged: true,
+                message: "No checks to wait for, so it was merged right away.".to_string(),
+            });
+        }
+        let detail = body.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
+        return Err(format!("GitHub would not merge the pull request: {detail}"));
+    }
+    Err(auto_merge_error(&messages))
+}
+
+/// Where a pull request stands on GitHub, and whether the checkout still holds
+/// exactly what was merged.
+#[spacron_rpc_macro::spacron_command]
+pub async fn workspace_git_pr_state(
+    project_id: String,
+    repo_path: Option<String>,
+    pr_number: u64,
+    state: State<'_, AppState>,
+) -> Result<PrLiveState, String> {
+    check_git_available()?;
+    let repo = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    let (owner, name) = github_target(&repo)?;
+    let token = read_token().map_err(|_| "Sign in to GitHub in Settings to track the pull request.".to_string())?;
+    let client = http_client()?;
+    let url = format!("{GITHUB_API}/repos/{owner}/{name}/pulls/{pr_number}");
+    let (status, pr) = github_json(client.get(&url), &token).await?;
+    if !status.is_success() {
+        return Err(pr_api_error(status, &pr));
+    }
+    let local_head = run_git(&repo, &["rev-parse", "HEAD"]).ok();
+    Ok(parse_pr_state(&pr, local_head.as_deref()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pr_state_reads_merged_open_and_closed() {
+        let merged = serde_json::json!({"state":"closed","merged":true,"head":{"sha":"abc"},"auto_merge":null});
+        let live = parse_pr_state(&merged, Some("abc"));
+        assert_eq!(live.state, "merged");
+        assert!(live.local_head_matches);
+
+        let newer = parse_pr_state(&merged, Some("def"));
+        assert!(!newer.local_head_matches, "newer local work must not look settled");
+
+        let open = serde_json::json!({"state":"open","merged":false,"head":{"sha":"abc"},"auto_merge":{"enabled_by":{}}});
+        let live = parse_pr_state(&open, None);
+        assert_eq!(live.state, "open");
+        assert!(live.auto_merge);
+        assert!(!live.local_head_matches);
+
+        let closed = serde_json::json!({"state":"closed","merged":false,"head":{"sha":"abc"}});
+        assert_eq!(parse_pr_state(&closed, None).state, "closed");
+    }
+
+    #[test]
+    fn auto_merge_refusals_are_actionable() {
+        assert!(auto_merge_error(&["Auto merge is not allowed for this repository".into()]).contains("Allow auto-merge"));
+        assert!(auto_merge_error(&["Pull request is a draft".into()]).contains("draft"));
+        assert_eq!(merge_method(Some("rebase")).0, "rebase");
+        assert_eq!(merge_method(None).1, "SQUASH");
+    }
 
     #[test]
     fn github_remotes_parse_in_every_shape_users_paste() {

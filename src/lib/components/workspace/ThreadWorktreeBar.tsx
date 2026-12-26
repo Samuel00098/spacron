@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import type { ChatThread } from '$lib/types/chat';
-import { getThreadMessages, getThreadMessageSnapshot, setChatThreadPullRequest, setChatThreadWorktree, STANDALONE_CHAT_SCOPE } from '$lib/stores/chatThreads';
+import { getThreadMessages, getThreadMessageSnapshot, setChatThreadPullRequest, setChatThreadSettled, setChatThreadWorktree, STANDALONE_CHAT_SCOPE } from '$lib/stores/chatThreads';
 import {
   commitAndOpenPullRequest,
   createThreadWorktree,
+  enablePullRequestAutoMerge,
+  readPullRequestState,
+  settleMergedCheckout,
   renameThreadBranchFromRequest,
   threadWorktreeLabel,
   removeThreadWorktree,
@@ -21,7 +24,9 @@ import {
  * worktree is bound to the thread rather than to the project or the app.
  */
 
-type Busy = 'creating' | 'shipping' | 'leaving' | null;
+type Busy = 'creating' | 'shipping' | 'leaving' | 'automerge' | null;
+
+const PR_POLL_MS = 30_000;
 
 export default function ThreadWorktreeBar({ thread, projectId }: { thread: ChatThread; projectId: string }) {
   const [busy, setBusy] = useState<Busy>(null);
@@ -41,6 +46,52 @@ export default function ThreadWorktreeBar({ thread, projectId }: { thread: ChatT
       if (updated) setChatThreadWorktree(thread.id, updated);
     });
   }, [currentWorktree, messages, projectId, thread.id]);
+
+  // Once a PR is open, watch it. When GitHub reports it merged, retire the
+  // checkout and branch and settle the thread, so "merged" ends the job without
+  // a manual cleanup. Stops on merge, close, or the first failed lookup (for
+  // example no GitHub sign-in) rather than retrying a request that cannot work.
+  const prNumber = thread.pullRequest?.number ?? null;
+  const prMergedAt = thread.pullRequest?.mergedAt ?? null;
+  const watchPath = currentWorktree?.path ?? null;
+  useEffect(() => {
+    if (!projectId || !prNumber || prMergedAt || !watchPath || !currentWorktree) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const check = async () => {
+      try {
+        const live = await readPullRequestState({ projectId, repoPath: watchPath, prNumber });
+        if (cancelled) return;
+        if (live.state === 'merged') {
+          const retired = await settleMergedCheckout(projectId, currentWorktree, live);
+          if (cancelled) return;
+          const current = thread.pullRequest;
+          if (current) setChatThreadPullRequest(thread.id, { ...current, mergedAt: Date.now() });
+          if (retired) {
+            setChatThreadWorktree(thread.id, null);
+            setChatThreadSettled(thread.id, true);
+            setNote(`PR #${prNumber} merged. Removed ${currentWorktree.branch} and settled this thread.`);
+          } else {
+            setNote(`PR #${prNumber} merged. The checkout was kept because it has changes newer than the merge.`);
+          }
+          return;
+        }
+        if (live.state === 'closed') {
+          setNote(`PR #${prNumber} was closed without merging.`);
+          return;
+        }
+        timer = setTimeout(() => void check(), PR_POLL_MS);
+      } catch {
+        // Not signed in or offline: stop quietly; the next mount tries again.
+      }
+    };
+    void check();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, prNumber, prMergedAt, watchPath, thread.id]);
 
   // A standalone conversation has no repository to isolate.
   if (!projectId || projectId === STANDALONE_CHAT_SCOPE) return null;
@@ -94,6 +145,26 @@ export default function ThreadWorktreeBar({ thread, projectId }: { thread: ChatT
     }
   };
 
+  const turnOnAutoMerge = async () => {
+    if (!worktree || !pullRequest?.number) return;
+    setBusy('automerge');
+    setError(null);
+    setNote(null);
+    try {
+      const result = await enablePullRequestAutoMerge({
+        projectId,
+        repoPath: worktree.path,
+        prNumber: pullRequest.number,
+      });
+      setChatThreadPullRequest(thread.id, { ...pullRequest, autoMerge: result.enabled || pullRequest.autoMerge });
+      setNote(result.message);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const leave = async () => {
     if (!worktree) return;
     // A shared project worktree belongs to the sidebar, not to this thread:
@@ -128,7 +199,9 @@ export default function ThreadWorktreeBar({ thread, projectId }: { thread: ChatT
       ? 'Committing, pushing and opening the pull request…'
       : busy === 'leaving'
         ? 'Removing the checkout…'
-        : null;
+        : busy === 'automerge'
+          ? 'Asking GitHub to merge when checks pass…'
+          : null;
 
   return (
     <div className="thread-worktree-bar" role="group" aria-label="Thread checkout">
@@ -180,6 +253,19 @@ export default function ThreadWorktreeBar({ thread, projectId }: { thread: ChatT
               Open PR on GitHub
             </a>
           ) : null}
+          {pullRequest?.number && !pullRequest.mergedAt && (
+            <button
+              type="button"
+              className="thread-worktree-action"
+              onClick={() => void turnOnAutoMerge()}
+              disabled={locked || pullRequest.autoMerge === true}
+              title={pullRequest.autoMerge
+                ? 'GitHub will merge this pull request once its checks pass'
+                : 'Let GitHub merge this pull request as soon as its checks pass (squash). Needs "Allow auto-merge" on the repository.'}
+            >
+              {busy === 'automerge' ? 'Turning on…' : pullRequest.autoMerge ? 'Auto-merge on' : 'Auto-merge'}
+            </button>
+          )}
           <button
             type="button"
             className="thread-worktree-action subtle"
@@ -192,6 +278,11 @@ export default function ThreadWorktreeBar({ thread, projectId }: { thread: ChatT
             {busy === 'leaving' ? 'Leaving…' : 'Leave worktree'}
           </button>
         </>
+      )}
+      {pullRequest?.mergedAt && (
+        <span className="thread-worktree-chip merged" title="GitHub reports this pull request as merged">
+          ✓ Merged{pullRequest.number ? ` · PR #${pullRequest.number}` : ''}
+        </span>
       )}
       {status && <span className="thread-worktree-status" role="status">{status}</span>}
       {note && !error && <span className="thread-worktree-note" role="status">{note}</span>}

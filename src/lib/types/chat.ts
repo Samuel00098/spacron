@@ -195,6 +195,10 @@ export interface ChatThreadPullRequest {
   branch: string;
   base: string;
   openedAt: number;
+  /** GitHub is set to merge this PR itself once its checks pass. */
+  autoMerge?: boolean;
+  /** Set once GitHub reports the PR merged; the thread has then been settled. */
+  mergedAt?: number | null;
 }
 
 export interface ChatThread {

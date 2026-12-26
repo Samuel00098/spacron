@@ -188,6 +188,8 @@ function readThreadPullRequest(value: unknown, fallbackAt: number): ChatThreadPu
     branch: asString(value.branch) || '',
     base: asString(value.base) || '',
     openedAt: asNumber(value.openedAt) ?? fallbackAt,
+    ...(value.autoMerge === true ? { autoMerge: true } : {}),
+    ...(asNumber(value.mergedAt) ? { mergedAt: asNumber(value.mergedAt) } : {}),
   };
 }
 
