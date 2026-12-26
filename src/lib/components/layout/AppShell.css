@@ -410,6 +410,27 @@
   gap: 0;
 }
 
+/* Leave the stage at its normal measured size while the drawer covers it.
+   The two workspace offsets include a 20px outer gutter. */
+.app-shell .rooms-content-horizontal.right-expanded {
+  position: relative;
+}
+
+.app-shell .rooms-content-horizontal.right-expanded::after {
+  content: '';
+  flex: 0 0 calc(var(--right-drawer-space) - 20px);
+}
+
+.app-shell .right-expanded > .rooms-table {
+  visibility: hidden;
+  clip-path: inset(50%);
+}
+
+.app-shell .right-expanded > .right-utility-panel {
+  position: absolute;
+  inset: 0 0 0 max(0px, calc(var(--left-nav-space) - 12px));
+}
+
 .app-shell .rooms-table {
   flex: 1;
   min-height: 0;
@@ -3688,6 +3709,11 @@
 
 .app-shell .right-sidebar-header .drawer-close-btn {
   margin-top: 0;
+  flex-shrink: 0;
+}
+
+.app-shell .right-sidebar-header .right-sidebar-expand {
+  margin-left: auto;
 }
 
 .app-shell .right-sidebar .drawer-body {

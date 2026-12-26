@@ -1920,6 +1920,8 @@ export default function AppShell() {
     (tool) => tool !== 'snapshots' || showSnapshotsTab,
   );
   const rightSidebarOpen = useStore(rightSidebarVisible);
+  const [expandRight, setExpandRight] = useState(false);
+  const rightExpanded = expandRight && rightSidebarOpen && !botsLayerOpen;
   const chatReview = useStore(chatDiffReview);
   const standaloneTurnReview = chatReview?.kind === 'turn' && chatReview.standalone;
   // Preview can be docked in this sidebar instead of being a stage room. It
@@ -2477,6 +2479,11 @@ export default function AppShell() {
     chatOnScreen.set({ chatId: layoutChatId, projectId: activeProjectIdValue ?? null });
   }, [layoutChatId, activeProjectIdValue]);
 
+  // Expansion belongs to the current view, never to the saved drawer widths.
+  useLayoutEffect(() => {
+    setExpandRight(false);
+  }, [layoutChatId, activeProjectIdValue, rightSidebarOpen, botsLayerOpen]);
+
   // --- Side chats: one tab each, in the chat they were opened from -----------
   const sideChatState = useStore(sideChats);
   const openingSideChatRef = useRef(false);
@@ -2925,14 +2932,14 @@ export default function AppShell() {
     return (
       <aside
         className={`right-utility-panel right-sidebar bento-card${rightDrawerResizing ? ' resizing' : ''}${parked ? ' is-parked' : ''}`}
-        style={{ width: rightDrawerWidthFit }}
+        style={{ width: rightExpanded ? 'auto' : rightDrawerWidthFit }}
         hidden={(outOfView && !parked) || undefined}
         inert={outOfView || undefined}
         aria-hidden={outOfView || undefined}
         aria-label="Project tools"
       >
         {rightSidebarOpen && activeRightTab?.surface !== 'terminal' && activeRightTab?.sidePaneId == null && <PanelSnow />}
-        {rightSidebarOpen && <div
+        {rightSidebarOpen && !rightExpanded && <div
           className="right-drawer-resize-handle"
           onPointerDown={startRightDrawerResize}
           onPointerMove={moveRightDrawerResize}
@@ -3049,6 +3056,18 @@ export default function AppShell() {
               <Icon><path d="M12 5v14M5 12h14" /></Icon>
             </button>
           )}
+          <button
+            type="button"
+            className="drawer-close-btn right-sidebar-expand"
+            title={rightExpanded ? 'Restore right sidebar' : 'Expand right sidebar'}
+            aria-label={rightExpanded ? 'Restore right sidebar' : 'Expand right sidebar'}
+            onClick={() => setExpandRight((value) => !value)}
+          >
+            <Icon>{rightExpanded
+              ? <path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6" />
+              : <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />}
+            </Icon>
+          </button>
           <button
             className="drawer-close-btn"
             onClick={() => closeRightSidebar()}
@@ -4985,7 +5004,7 @@ export default function AppShell() {
             >
               {resizing && <div className={`resize-overlay${auxRowResizing ? ' row-resize' : ''}`} />}
 
-              <div className="rooms-content-horizontal">
+              <div className={`rooms-content-horizontal${rightExpanded ? ' right-expanded' : ''}`}>
                 {renderLeftUtilityPanel()}
 
                 <main ref={roomsTableRef} className={`rooms-table ambient-${ambientLayout}${layoutSwitching ? ' layout-switching' : ''}${projectVeiled ? ' project-veiled' : projectVeil === 'reveal' ? ' project-revealing' : ''}${currentInteractionMode === 'chat' ? ' interaction-chat' : ''}${activeChatPanel ? ' chat-tool-open' : ''}${
@@ -4993,7 +5012,7 @@ export default function AppShell() {
                   (ambientLayout === 'development' && visibleRooms.filter((room) => room === 'dev-terminal' || isAgentRoomId(room)).length === 0)
                     ? ` ${ambientLayout}-solo`
                     : ''
-                }`} aria-label="Spacron ambient layout">
+                }`} inert={rightExpanded || undefined} aria-label="Spacron ambient layout">
                   <div className={`cli-mode-layer${botsLayerOpen || standaloneLayerOpen ? ' layer-covered' : ''}`} inert={botsLayerOpen || standaloneLayerOpen || (currentInteractionMode === 'chat' && !activeChatPanel)} aria-hidden={botsLayerOpen || standaloneLayerOpen || (currentInteractionMode === 'chat' && !activeChatPanel) || undefined}>
                     {renderAmbientLayout()}
                   </div>
