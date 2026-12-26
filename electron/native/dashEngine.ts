@@ -181,8 +181,15 @@ export class DashEngine {
     this.pendingFocus = false;
     this.pendingRecover = false;
     const queued = this.pendingPillActions.splice(0);
-    for (const action of queued) {
-      this.sendToDash('pill:action', action);
+    if (queued.length > 0) {
+      // Deliver on the next turn so dash.html finishes awaiting ready() and
+      // attaches its pill:action listener before replaying queued clicks.
+      setTimeout(() => {
+        if (!this.isReady()) return;
+        for (const action of queued) {
+          this.sendToDash('pill:action', action);
+        }
+      }, 0);
     }
     this.maybeScheduleIdleClose();
     return bootstrap;
@@ -190,6 +197,9 @@ export class DashEngine {
 
   /** Called by `dash.html` whenever enabled/shortcut/busy changes. */
   handleDashState(state: Partial<DashRuntimeState>): void {
+    // Ignore pre-bootstrap reports sent before dash.html adopts handleDashReady();
+    // otherwise stale localStorage state (enabled: false) would clobber the first toggle.
+    if (!this.ready) return;
     if (typeof state.enabled === 'boolean') this.enabled = state.enabled;
     if (state.shortcut === null || typeof state.shortcut === 'string') this.shortcut = state.shortcut;
     if (typeof state.busy === 'boolean') this.busy = state.busy;

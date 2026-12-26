@@ -159,4 +159,18 @@ describe('DashEngine', () => {
     engine.attachMain();
     expect(mainPage.send).toHaveBeenCalledWith('spacron:event', 'dash:host-request', openReq);
   });
+
+  it('ignores pre-ready state reports so a cold first toggle opens the pill on click 1', () => {
+    const { created, engine } = setup();
+    engine.toggle();
+    expect(created).toHaveLength(1);
+    expect(engine.getState().enabled).toBe(true);
+
+    // Simulate a stale localStorage report arriving before dash.ready().
+    engine.handleDashState({ enabled: false, shortcut: null, busy: false });
+    expect(engine.getState().enabled).toBe(true);
+
+    const boot = engine.handleDashReady();
+    expect(boot).toEqual({ enabled: true, focus: true, recover: false, theme: null });
+  });
 });

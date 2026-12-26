@@ -69,13 +69,9 @@ export async function bootDashEngine(): Promise<void> {
   publishScreenVoice();
   pillAgentState.subscribe((state) => voiceController.setAgentState(state));
 
-  initAgentPill({
-    onStateChange: (state) => dash.reportState(state),
-  });
-
-  bridge.listen('dash:command', (raw: unknown) => {
-    const cmd = ((raw as { payload?: unknown } | null)?.payload ?? raw) as DashCommand | null;
-    if (!cmd || typeof cmd !== 'object') return;
+  let bootstrapped = false;
+  const queuedCommands: DashCommand[] = [];
+  const applyCommand = (cmd: DashCommand) => {
     if (cmd.type === 'set-enabled') {
       agentPillEnabled.set(cmd.enabled === true);
       if (cmd.enabled === true && cmd.focus === true) bridge.pill?.focus?.();
@@ -89,15 +85,37 @@ export async function bootDashEngine(): Promise<void> {
       agentPillEnabled.set(true);
       recoverDashAfterCrash();
     }
+  };
+
+  bridge.listen('dash:command', (raw: unknown) => {
+    const cmd = ((raw as { payload?: unknown } | null)?.payload ?? raw) as DashCommand | null;
+    if (!cmd || typeof cmd !== 'object') return;
+    if (!bootstrapped) {
+      queuedCommands.push(cmd);
+      return;
+    }
+    applyCommand(cmd);
   });
 
+  // Adopt bootstrap state from the main process BEFORE initializing agent-pill;
+  // initializing earlier reports stale localStorage state (enabled: false) back
+  // to DashEngine and cancels the first click that launched this window.
   const bootstrap = await dash.ready();
   setExternalThemeColors(bootstrap.theme ?? null);
+  agentPillEnabled.set(bootstrap.recover ? true : bootstrap.enabled);
+
+  initAgentPill({
+    onStateChange: (state) => dash.reportState(state),
+  });
+
   if (bootstrap.recover) {
-    agentPillEnabled.set(true);
     recoverDashAfterCrash();
-  } else {
-    agentPillEnabled.set(bootstrap.enabled);
-    if (bootstrap.enabled && bootstrap.focus) bridge.pill?.focus?.();
+  } else if (bootstrap.enabled && bootstrap.focus) {
+    bridge.pill?.focus?.();
+  }
+
+  bootstrapped = true;
+  for (const cmd of queuedCommands.splice(0)) {
+    applyCommand(cmd);
   }
 }
