@@ -2014,7 +2014,7 @@ export default function TerminalChatView({
     for (let i = blocks.length - 1; i >= 0; i -= 1) if (blocks[i].type === 'assistant') return i;
     return -1;
   }, [blocks]);
-  const threadFork = Boolean(source && !busy && !forking && !sending && isRunning);
+  const threadFork = Boolean(source && !busy && !forking && !sending);
   const canFork = Boolean(!arenaLabel && agent && boundSession && forkArgs(agent, boundSession));
 
   const renderNested = useCallback((nested: TerminalChatItem[]) => (
