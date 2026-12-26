@@ -102,6 +102,27 @@ it('replaces the edited message and its reply, and sends its image again', async
   expect(container.querySelectorAll(`img[src="${IMAGE}"]`)).toHaveLength(1);
 });
 
+it('sends the image again when a message is edited a second time', async () => {
+  let sent = 2;
+  chat.rewind.mockImplementation(async () => { chat.set({ items: ITEMS.slice(0, 2) }); return true; });
+  chat.send.mockImplementation(async (_agent: string, _id: number, text: string, images: string[]) => {
+    sent += 1;
+    chat.set({ status: 'ready', items: [
+      ...ITEMS.slice(0, 2), { id: `u${sent}`, kind: 'user', text, images }, { id: `a${sent}`, kind: 'assistant', text: 'the old reply' },
+    ] });
+  });
+  await revise('first edit');
+  await waitFor(() => expect(chat.send).toHaveBeenCalledTimes(1));
+  cleanup();
+  const container = await revise('second edit');
+
+  await waitFor(() => expect(chat.send).toHaveBeenCalledTimes(2));
+  expect(chat.rewind).toHaveBeenLastCalledWith(7, { turnId: 'u3' });
+  expect(chat.send).toHaveBeenLastCalledWith('codex', 7, 'second edit', [IMAGE]);
+  await waitFor(() => expect(container.querySelectorAll(`img[src="${IMAGE}"]`)).toHaveLength(1));
+  expect(container.textContent).not.toContain('first edit');
+});
+
 it('sends nothing and keeps the chat when it cannot go back', async () => {
   chat.rewind.mockResolvedValue(false);
   const container = await revise('fix this screen on mobile');
