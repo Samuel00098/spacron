@@ -117,6 +117,20 @@ function ElectronWebviewTab({
   // Fixed at mount: during a project switch the old tabs outlive the active project id.
   const projectIdRef = useRef(projectId);
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
+  // A parked sidebar inherits the next thread's dimensions. Remember each
+  // page's own viewport so Chromium needn't reflow it while it's off screen.
+  useLayoutEffect(() => {
+    const page = webviewRef.current;
+    if (!page || !isActive || !page.closest('.right-sidebar-preview')) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (!width || !height || page.closest('.is-parked')) return;
+      page.style.setProperty('--last-page-width', `${width}px`);
+      page.style.setProperty('--last-page-height', `${height}px`);
+    });
+    observer.observe(page);
+    return () => observer.disconnect();
+  }, [isActive]);
   const [firstCommand] = useState(() => ({ url: tab.url?.trim() || 'about:blank', navNonce: tab.navNonce ?? 0 }));
   const lastCommandRef = useRef<{ url: string; navNonce: number }>(firstCommand);
   // A page waking up goes back to where it was, unless it was sent somewhere else meanwhile.
@@ -297,8 +311,8 @@ function ElectronWebviewTab({
     style: {
       position: 'absolute',
       inset: 0,
-      width: '100%',
-      height: '100%',
+      width: 'var(--parked-page-width, 100%)',
+      height: 'var(--parked-page-height, 100%)',
       border: 'none',
       background: pageTheme === 'dark' ? '#121212' : '#ffffff',
       visibility: isActive ? 'visible' : 'hidden',

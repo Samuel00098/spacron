@@ -1949,10 +1949,12 @@ export default function AppShell() {
   const [rightTabs, setRightTabs] = useProjectPanelState<RightSidebarTabItem[]>('rightSidebarTabs', []);
   const [activeRightTabId, setActiveRightTabId] = useProjectPanelState<string | null>('rightSidebarActiveTab', null);
   const activeRightTab = rightTabs.find((t) => t.id === activeRightTabId) ?? null;
+  const showingBrowserTab = rightSidebarOpen && activeRightTab?.surface === 'preview';
   const showingEditorTab = rightSidebarOpen && activeRightTab?.surface === 'editor';
   const showingTerminalTab = rightSidebarOpen && activeRightTab?.surface === 'terminal';
   // The docked Preview, Editor, and Terminal tabs share a wider width. See `previewDrawerWidth`.
-  const wideRightSidebar = showingDockedPreview || showingEditorTab || showingTerminalTab;
+  // The tab can become visible before the drawer store catches up on a thread switch.
+  const wideRightSidebar = showingBrowserTab || showingDockedPreview || showingEditorTab || showingTerminalTab;
   const rightSidebarWidth = wideRightSidebar ? layoutState.previewDrawerWidth : layoutState.rightDrawerWidth;
 
   function showDockedPreview() {
@@ -2927,7 +2929,6 @@ export default function AppShell() {
 
   function renderRightUtilityPanel() {
     if (!rightSidebarOpen && !keepBrowserLoaded) return null;
-    const showingBrowserTab = rightSidebarOpen && activeRightTab?.surface === 'preview';
     const outOfView = botsLayerOpen || !rightSidebarOpen;
     // Parked instead of hidden: a hidden page would stop drawing under its agent.
     const parked = outOfView && keepBrowserLoaded;

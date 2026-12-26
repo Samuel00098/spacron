@@ -160,6 +160,14 @@
   left: auto;
 }
 
+/* Keep hidden Chromium pages at their last visible size across thread switches. */
+.right-sidebar-preview .electron-browser-webview:not(.is-active),
+.right-sidebar.is-parked .right-sidebar-preview .electron-browser-webview,
+.right-sidebar-preview.is-parked .electron-browser-webview {
+  --parked-page-width: var(--last-page-width, 100%);
+  --parked-page-height: var(--last-page-height, 100%);
+}
+
 /* FileExplorer owns the tree scroll area. The drawer must not compete with it
    for wheel and trackpad input when the pointer is over the file list. */
 .app-shell .left-utility-panel .drawer-body > .file-explorer {
