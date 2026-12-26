@@ -4,19 +4,31 @@ import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import './ProfileTools.css';
 
 const suggestions = [
-  { group: 'Ad blockers', entries: [
-    ['uBlock Origin Lite', 'ddkjiahejlhfcafbddmgiahcphecmpfh'],
-    ['AdGuard AdBlocker', 'bgnkhhnnamicmpeenaelnjfhikgbkllg'],
-  ] },
-  { group: 'More extensions', entries: [
-    ['Dark Reader', 'eimadpbcbfnmbkopoojfekhnkhdbieeh'],
-    ['React Developer Tools', 'fmkadmapgofadopljbjfkapdkoienihi'],
-  ] },
+  {
+    group: 'Ad blockers',
+    entries: [
+      ['uBlock Origin Lite', 'ddkjiahejlhfcafbddmgiahcphecmpfh'],
+      ['AdGuard AdBlocker', 'bgnkhhnnamicmpeenaelnjfhikgbkllg'],
+    ],
+  },
+  {
+    group: 'More extensions',
+    entries: [
+      ['Dark Reader', 'eimadpbcbfnmbkopoojfekhnkhdbieeh'],
+      ['React Developer Tools', 'fmkadmapgofadopljbjfkapdkoienihi'],
+    ],
+  },
 ];
 const updateMessage = 'Update and restart Spacron to manage extensions.';
 
-export function ProfileTools({ partition, url, onManage }: {
-  partition: string; url: string; onManage?: () => void;
+export function ProfileTools({
+  partition,
+  url,
+  onManage,
+}: {
+  partition: string;
+  url: string;
+  onManage?: () => void;
 }) {
   const [ready, setReady] = useState(false);
   const api = getElectronBridge()?.browser.profileTools;
@@ -28,12 +40,23 @@ export function ProfileTools({ partition, url, onManage }: {
   useEffect(() => {
     let current = true;
     api?.(partition, { action: 'list' })
-      .then(result => { if (current) { setItems(result.items); setReady(true); } })
-      .catch(error => {
-        if (current) setMessage(/No handler registered/i.test(String(error))
-          ? updateMessage : 'Could not read extensions. Reopen Browser settings to retry.');
+      .then((result) => {
+        if (current) {
+          setItems(result.items);
+          setReady(true);
+        }
+      })
+      .catch((error) => {
+        if (current)
+          setMessage(
+            /No handler registered/i.test(String(error))
+              ? updateMessage
+              : 'Could not read extensions. Reopen Browser settings to retry.',
+          );
       });
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [api, partition]);
 
   async function run(action: Parameters<NonNullable<typeof api>>[1]['action'], value?: string) {
@@ -46,70 +69,202 @@ export function ProfileTools({ partition, url, onManage }: {
       setItems(result.items);
       setMessage(result.message);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message.replace(/^Error invoking remote method .*?: Error: /, '') : 'Operation failed.');
-    } finally { setBusy(false); }
+      setMessage(
+        error instanceof Error
+          ? error.message.replace(/^Error invoking remote method .*?: Error: /, '')
+          : 'Operation failed.',
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   const status = !api ? updateMessage : busy ? 'Working...' : message || (!ready ? 'Loading...' : '');
-  const installed = items.map(item => (
+  const storeId = /^https:\/\/chromewebstore\.google\.com\/detail\/(?:[^/?#]+\/)?([a-p]{32})(?:[/?#]|$)/.exec(
+    url,
+  )?.[1];
+  const installed = items.map((item) => (
     <div key={item.id}>
-      <span title={item.name}>{item.name}{!onManage && ' ' + item.version}</span>
+      <span title={item.name}>
+        {item.name}
+        {!onManage && ' ' + item.version}
+      </span>
       <small>{item.failed ? 'Load failed' : item.enabled ? 'Enabled' : 'Disabled'}</small>
-      {item.canOpen && <button className={onManage ? undefined : "settings-secondary"} type="button" disabled={busy} onClick={() => void run('open', item.id)}>Open</button>}
-      {!onManage && <>
-        <button className={onManage ? undefined : "settings-secondary"} type="button" onClick={() => void run('toggle', item.id)}>
-          {item.failed ? 'Retry' : item.enabled ? 'Disable' : 'Enable'}
+      {item.canOpen && (
+        <button
+          className={onManage ? undefined : 'settings-secondary'}
+          type="button"
+          disabled={busy}
+          onClick={() => void run('open', item.id)}
+        >
+          Open
         </button>
-        <button className={onManage ? undefined : "settings-secondary"} type="button" onClick={() => void run('remove', item.id)}>Remove</button>
-      </>}
+      )}
+      {!onManage && (
+        <>
+          <button
+            className={onManage ? undefined : 'settings-secondary'}
+            type="button"
+            onClick={() => void run('toggle', item.id)}
+          >
+            {item.failed ? 'Retry' : item.enabled ? 'Disable' : 'Enable'}
+          </button>
+          <button
+            className={onManage ? undefined : 'settings-secondary'}
+            type="button"
+            onClick={() => void run('remove', item.id)}
+          >
+            Remove
+          </button>
+        </>
+      )}
     </div>
   ));
-  if (onManage) return (
-    <div className="extension-summary">
-      <div><span>Extensions</span><button type="button" onClick={onManage}>Manage</button></div>
-      {installed}
-      {ready && !items.length && <small>None installed for this tab's profile</small>}
-      {status && <small role="status">{status}</small>}
-    </div>
-  );
+  if (onManage)
+    return (
+      <div className="extension-summary">
+        <div>
+          <span>Extensions</span>
+          <button type="button" onClick={onManage}>
+            Manage
+          </button>
+        </div>
+        {ready && storeId && !items.some((item) => item.id === storeId) && (
+          <button
+            type="button"
+            className="store-install"
+            disabled={busy}
+            onClick={() => void run('store', storeId)}
+          >
+            Install in Spacron
+          </button>
+        )}
+        {installed}
+        {ready && !items.length && <small>None installed for this tab's profile</small>}
+        {status && <small role="status">{status}</small>}
+      </div>
+    );
 
   return (
     <div className="extension-settings">
       <small role="status">{status}</small>
       <fieldset disabled={busy || !ready}>
-        <strong>Installed</strong>
-        {installed}
-        {ready && !items.length && <small>No extensions installed for this profile.</small>}
-        <div>
-          <button className="settings-secondary" type="button" onClick={() => void openUrlInPreviewPanel('https://chromewebstore.google.com/', { inApp: true, newTab: true, partition })}>Chrome Web Store</button>
-          <button className="settings-secondary" type="button" onClick={() => void run('chrome')}>From Chrome</button>
-          <button className="settings-secondary" type="button" onClick={() => void run('folder')}>Load folder</button>
-        </div>
-        {chrome.length > 0 && <div className="profile-addon">
-          <small>Install from the store using the ID from Chrome</small>
-          {chrome.filter(c => !items.some(item => item.id === c.id)).map(c =>
-            <button className="settings-secondary" type="button" key={c.id} title={c.id} onClick={() => void run('store', c.id)}>Install {c.name}</button>)}
-          <button className="settings-secondary" type="button" onClick={() => setChrome([])}>Close list</button>
-        </div>}
-        <form onSubmit={e => { e.preventDefault(); void run('store', listing); }}>
-          <input aria-label="Chrome Web Store link or ID" placeholder="Store link or ID" value={listing}
-            onChange={e => setListing(e.target.value)} />
-          <button className="settings-secondary" disabled={!listing.trim()} type="submit">Install</button>
-        </form>
-        <small>Return here from a store listing to install it. Reload pages after changes. Some Chrome features, including ad blocking, may not work in Electron.</small>
-        {suggestions.map(({ group, entries }) => {
-          const available = entries.filter(([, id]) => !items.some(item => item.id === id));
-          return available.length > 0 && <section key={group}>
-            <strong>{group}</strong>
-            {available.map(([name, id]) => <div key={id}>
-              <span>{name}</span>
-              <button className="settings-secondary" type="button" aria-label={'Install ' + name} onClick={() => void run('store', id)}>Install</button>
-            </div>)}
-          </section>;
-        })}
-        <strong>Session cookies</strong>
-        <div><button className="settings-secondary" type="button" onClick={() => void run('import')}>Import cookies from JSON</button></div>
-        <small>Use your own export. Cookies can grant account access. Keep the file private.</small>
+        <section>
+          <strong>Installed extensions</strong>
+          {installed}
+          {ready && !items.length && <small>No extensions installed for this profile.</small>}
+        </section>
+        <section>
+          <div className="extension-line">
+            <strong>Add extensions</strong>
+            <div className="extension-actions">
+              <button
+                className="settings-secondary"
+                type="button"
+                onClick={() =>
+                  void openUrlInPreviewPanel('https://chromewebstore.google.com/', {
+                    inApp: true,
+                    newTab: true,
+                    partition,
+                  })
+                }
+              >
+                Chrome Web Store
+              </button>
+              <button className="settings-secondary" type="button" onClick={() => void run('chrome')}>
+                From Chrome
+              </button>
+              <button className="settings-secondary" type="button" onClick={() => void run('folder')}>
+                Load folder
+              </button>
+            </div>
+          </div>
+          {chrome.length > 0 && (
+            <div className="profile-addon">
+              <small>Install from the store using the ID from Chrome</small>
+              {chrome
+                .filter((c) => !items.some((item) => item.id === c.id))
+                .map((c) => (
+                  <button
+                    className="settings-secondary"
+                    type="button"
+                    key={c.id}
+                    title={c.id}
+                    onClick={() => void run('store', c.id)}
+                  >
+                    Install {c.name}
+                  </button>
+                ))}
+              <button className="settings-secondary" type="button" onClick={() => setChrome([])}>
+                Close list
+              </button>
+            </div>
+          )}
+          <small>
+            On a Chrome Web Store listing, choose Tools &rarr; Install in Spacron. No Chrome sign-in required.
+          </small>
+          <details open={Boolean(url.startsWith('https://chromewebstore.google.com/detail/'))}>
+            <summary>Install by link or ID</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run('store', listing);
+              }}
+            >
+              <input
+                aria-label="Chrome Web Store link or ID"
+                placeholder="Store link or ID"
+                value={listing}
+                onChange={(e) => setListing(e.target.value)}
+              />
+              <button className="settings-secondary" disabled={!listing.trim()} type="submit">
+                Install
+              </button>
+            </form>
+          </details>
+        </section>
+        <section>
+          <strong>Suggested extensions</strong>
+          <div className="extension-grid">
+            {suggestions.map(({ group, entries }) => {
+              const available = entries.filter(([, id]) => !items.some((item) => item.id === id));
+              return (
+                available.length > 0 && (
+                  <div className="extension-group" key={group}>
+                    <small>{group}</small>
+                    {available.map(([name, id]) => (
+                      <div key={id}>
+                        <span>{name}</span>
+                        <button
+                          className="settings-secondary"
+                          type="button"
+                          aria-label={'Install ' + name}
+                          onClick={() => void run('store', id)}
+                        >
+                          Install
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )
+              );
+            })}
+          </div>
+          <small>
+            Reload pages after installing. Some Chrome features, including ad blocking, may not work in Spacron.
+          </small>
+        </section>
+        <section>
+          <div className="extension-line">
+            <div>
+              <strong>Session cookies</strong>
+              <small>Only import your own export. Cookies can grant account access.</small>
+            </div>
+            <button className="settings-secondary" type="button" onClick={() => void run('import')}>
+              Import cookies from JSON
+            </button>
+          </div>
+        </section>
       </fieldset>
     </div>
   );

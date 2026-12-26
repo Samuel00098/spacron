@@ -38,3 +38,16 @@ it('explains how to recover when running an older desktop build', async () => {
   await ui.findByText(/Update and restart/);
   expect(ui.getByLabelText('Install AdGuard AdBlocker').closest('fieldset')?.disabled).toBe(true);
 });
+
+it('offers direct installation only on a store listing for an uninstalled extension', async () => {
+  api.mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({ items: [item], message: 'Installed' });
+  const props = { partition: 'work', onManage: vi.fn() };
+  const ui = render(<ProfileTools {...props} url={'https://example.org/detail/' + item.id} />);
+  await ui.findByText(/None installed/);
+  expect(ui.queryByText('Install in Spacron')).toBeNull();
+  ui.rerender(<ProfileTools {...props} url={'https://chromewebstore.google.com/detail/dark-reader/' + item.id + '?hl=en'} />);
+  fireEvent.click(ui.getByText('Install in Spacron'));
+  await ui.findByText('Dark Reader');
+  expect(api).toHaveBeenLastCalledWith('work', { action: 'store', value: item.id });
+  expect(ui.queryByText('Install in Spacron')).toBeNull();
+});

@@ -33,19 +33,25 @@ function ExtensionSettings() {
   const tabs = useStore(previewTabs);
   const url = useStore(currentUrl);
   const [partition, select] = useState(() => storagePartition(tabs.find(tab => tab.id === active)?.partition));
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   return (
     <Section title="Profiles & Extensions">
       <SettingRow title="Browser profile" detail="Extensions and cookies apply to the selected profile.">
-        <SettingSelect ariaLabel="Extension profile" value={partition} onChange={select}
-          options={[{ label: 'Default', value: sharedPartition }, ...items.map(p => ({ label: p.name, value: p.partition }))]} />
+        <div className="extension-profile-controls">
+          <SettingSelect ariaLabel="Extension profile" value={partition} onChange={select}
+            options={[{ label: 'Default', value: sharedPartition }, ...items.map(p => ({ label: p.name, value: p.partition }))]} />
+          <button type="button" className="settings-secondary" aria-expanded={creating}
+            onClick={() => { setCreating(!creating); setError(''); }}>{creating ? 'Cancel' : '+ New profile'}</button>
+        </div>
       </SettingRow>
-      <div className="extension-settings">
+      {creating && <div className="extension-settings extension-create">
         <form onSubmit={event => {
           event.preventDefault();
           try {
             select(createBrowserProfile(name));
+            setCreating(false);
             setName('');
             setError('');
           } catch (err) { setError(err instanceof Error ? err.message : 'Could not create profile.'); }
@@ -55,7 +61,7 @@ function ExtensionSettings() {
           <button className="settings-secondary" type="submit" disabled={!name.trim()}>Create profile</button>
         </form>
         {error && <small role="alert">{error}</small>}
-      </div>
+      </div>}
       <ProfileTools key={partition} partition={partition} url={url} />
     </Section>
   );

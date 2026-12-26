@@ -1,24 +1,55 @@
-.extension-settings fieldset, .extension-settings section {
-  display: grid;
+.extension-settings fieldset {
   min-width: 0;
-  gap: 8px;
   padding: 0;
   margin: 0;
   border: 0;
 }
-.extension-settings strong {
-  margin-top: 10px;
+.extension-settings fieldset > section, .extension-settings.extension-create,
+.extension-settings [role=status]:not(:empty) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-inline: 22px;
+  padding: 18px 6px;
   font-size: 13px;
+  border-bottom: 1px solid var(--settings-divider);
 }
-.extension-settings form, .extension-settings fieldset div {
+.extension-settings fieldset > section:last-child { border: 0; }
+.extension-settings [role=status]:empty { display: none; }
+.extension-settings strong { font-size: 13.5px; font-weight: 600; }
+.extension-settings form, .extension-settings section > div:not(.extension-grid),
+.extension-group > div, .extension-actions, .extension-profile-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
-  font-size: 13px;
 }
-.extension-settings span { flex: 1 1 140px; overflow-wrap: anywhere; }
-.extension-settings small { color: var(--text-secondary); line-height: 1.5; overflow-wrap: anywhere; }
+.extension-profile-controls { justify-content: flex-end; width: 100%; }
+.extension-profile-controls .browser-settings-select { flex: 1 1 140px; max-width: 220px; min-width: 0; }
+.extension-settings .extension-line { justify-content: space-between; }
+.extension-settings summary { cursor: pointer; font-size: 12px; }
+.extension-settings form { max-width: 560px; }
+.extension-settings details form { margin-top: 10px; }
+.extension-settings .extension-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+}
+.extension-group {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--settings-divider);
+}
+.extension-group > div { margin-top: 8px; }
+.extension-settings span { flex: 1 1 110px; overflow-wrap: anywhere; }
+.extension-settings small { display: block; color: var(--text-muted); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.extension-settings strong + small { margin-top: 5px; }
+.browser-profiles .extension-summary .store-install { width: 100%; background: var(--bg-secondary); }
+@container settings-modal (max-width: 1180px) {
+  .extension-settings fieldset > section, .extension-settings.extension-create,
+  .extension-settings [role=status]:not(:empty) { margin-inline: 14px; }
+}
 .extension-settings input {
   flex: 1 1 160px;
   min-width: 0;
@@ -29,3 +60,4 @@
   color: inherit;
   font: inherit;
 }
+.extension-settings section:has(.extension-grid:empty) { display: none; }
