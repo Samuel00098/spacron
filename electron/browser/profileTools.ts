@@ -2,6 +2,7 @@ import { app, dialog, ipcMain, session, BrowserWindow } from 'electron';
 import { downloadExtension } from 'electron-chrome-web-store';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { approveExtension, extensionName } from './extensionApproval';
 import { randomUUID } from 'node:crypto';
 
 type Entry = { id: string; name: string; version: string; directory: string; enabled: boolean; managed?: string };
@@ -65,18 +66,7 @@ async function chromeCatalog(win: BrowserWindow) {
       if (!versions.length) continue;
       const version = path.join(base, versions[0].name);
       const manifest = JSON.parse(await fs.readFile(path.join(version, 'manifest.json'), 'utf8'));
-      let name = String(manifest.name || dir.name);
-      const key = /^__MSG_(.+)__$/.exec(name)?.[1];
-      if (key) {
-        name = dir.name;
-        for (const locale of ['en', 'en_US', manifest.default_locale]) {
-          if (!locale || !/^[a-zA-Z_]+$/.test(locale)) continue;
-          try {
-            const messages = JSON.parse(await fs.readFile(path.join(version, '_locales', locale, 'messages.json'), 'utf8'));
-            if (messages[key]?.message) { name = String(messages[key].message); break; }
-          } catch { /* Try the next locale. */ }
-        }
-      }
+      const name = await extensionName(version, manifest, dir.name);
       choices.push({ id: dir.name, name });
     } catch { /* Chrome may be updating this entry. */ }
   }
@@ -109,15 +99,7 @@ async function install(win: BrowserWindow, s: Electron.Session, entries: Entry[]
     const manifest = JSON.parse(await fs.readFile(path.join(directory, 'manifest.json'), 'utf8'));
     if (!manifest.name || !manifest.version) throw new Error('Invalid extension manifest.');
     if (entries.some(e => e.directory === directory)) throw new Error('Already installed in this profile.');
-    const permissions = [...(manifest.permissions ?? []), ...(manifest.host_permissions ?? []),
-      ...(manifest.content_scripts ?? []).flatMap((script: { matches?: string[] }) => script.matches ?? [])];
-    const detail = [
-      expected ?? directory,
-      'This extension can access data in the selected browser profile. Install only if you trust its publisher.',
-      'Requested permissions and sites: ' + ([...new Set(permissions)].join(', ') || 'None listed'),
-      'Electron supports only some Chrome features.',
-    ].join('\n\n');
-    if (!await approve(win, 'Install ' + manifest.name + ' ' + manifest.version + '?', detail, 'Install')) return;
+    if (!await approveExtension(win, directory, manifest, expected)) return;
     const extension = await s.extensions.loadExtension(directory);
     if (expected && extension.id !== expected) {
       s.extensions.removeExtension(extension.id);
