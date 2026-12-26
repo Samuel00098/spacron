@@ -83,6 +83,23 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Standalon
 
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
+    const sidebar = trigger.closest('.projects-sidebar-panel');
+    const sideLeft = (sidebar?.getBoundingClientRect().right ?? rect.right) + MENU_GAP;
+    const sideWidth = viewportW - sideLeft - MENU_EDGE_MARGIN;
+    if (sideWidth >= MENU_MIN_WIDTH) {
+      const maxHeight = Math.min(MENU_MAX_HEIGHT, viewportH - 2 * MENU_EDGE_MARGIN);
+      const alignBottom = rect.top + maxHeight > viewportH - MENU_EDGE_MARGIN;
+      setHiddenMenuDropUp(alignBottom);
+      setHiddenMenuStyle({
+        position: 'fixed', left: sideLeft, width: Math.min(256, sideWidth), maxHeight,
+        ...(alignBottom
+          ? { bottom: Math.max(MENU_EDGE_MARGIN, Math.min(viewportH - rect.bottom, viewportH - maxHeight - MENU_EDGE_MARGIN)) }
+          : { top: Math.max(MENU_EDGE_MARGIN, rect.top) }),
+      });
+      return;
+    }
+
+    // Narrow windows may have no space beside the sidebar.
     const menuWidth = Math.min(MENU_MAX_WIDTH, Math.max(MENU_MIN_WIDTH, Math.min(256, viewportW - MENU_EDGE_MARGIN * 2)));
     const left = Math.max(MENU_EDGE_MARGIN, Math.min(rect.right - menuWidth, viewportW - menuWidth - MENU_EDGE_MARGIN));
 
