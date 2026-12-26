@@ -3383,12 +3383,13 @@
 .app-shell .new-thread-bar { display: flex; align-items: center; gap: 10px; padding: 8px 4px 0; font-size: 12px; color: var(--text-muted, #9aa0a6); }
 .app-shell .new-thread-spacer { flex: 1; }
 .app-shell .new-thread-branch { position: relative; }
-.app-shell .new-thread-branch-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 0; border-radius: 8px; background: rgba(255,255,255,0.06); color: inherit; font: inherit; cursor: pointer; }
-.app-shell .new-thread-branch-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 320px; max-width: 80vw; padding: 8px; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; background: #141414; box-shadow: 0 12px 32px rgba(0,0,0,0.5); }
-.app-shell .new-thread-branch-menu input { width: 100%; padding: 6px 8px; border: 0; border-bottom: 1px solid rgba(255,255,255,0.18); background: transparent; color: var(--text-primary); font: inherit; outline: none; }
+.app-shell .new-thread-branch-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 0; border-radius: 8px; background: var(--bg-hover); color: inherit; font: inherit; cursor: pointer; }
+.app-shell .new-thread-branch-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 320px; max-width: 80vw; padding: 8px; border: 0; border-radius: 12px; background: var(--surface-menu); box-shadow: var(--surface-menu-shadow) !important; }
+.app-shell .new-thread-branch-menu input { width: 100%; padding: 6px 8px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text-primary); font: inherit; outline: none; }
 .app-shell .new-thread-branch-list { display: flex; flex-direction: column; max-height: 220px; margin-top: 6px; overflow-y: auto; }
 .app-shell .new-thread-branch-list button { display: flex; justify-content: space-between; gap: 12px; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
-.app-shell .new-thread-branch-list button:hover, .app-shell .new-thread-branch-list button.active { background: rgba(255,255,255,0.08); }
+.app-shell .new-thread-branch-list button:hover { background: var(--bg-hover); }
+.app-shell .new-thread-branch-list button.active { background: var(--surface-selected); }
 .app-shell .new-thread-branch-list small, .app-shell .new-thread-branch-empty { color: var(--text-muted, #9aa0a6); font-size: 11px; }
 .app-shell .new-thread-branch-empty { padding: 8px; }
 .app-shell .chat-mode-empty-subtitle { margin: 10px 0 0; color: var(--text-primary); font-size: 14px; font-weight: 600; }

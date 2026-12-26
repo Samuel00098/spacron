@@ -21,7 +21,7 @@ vi.mock('$lib/stores/projectWorktrees', () => ({
 }));
 vi.mock('$lib/stores/terminal', () => ({ getAgentDisplayName: () => 'Codex' }));
 vi.mock('$lib/stores/defaultChat', () => ({}));
-vi.mock('$lib/services/thread-worktree', () => ({ createThreadWorktree: h.create }));
+vi.mock('$lib/services/thread-worktree', () => ({ createThreadWorktree: h.create, worktreeBranchVersion: 0 }));
 vi.mock('$lib/services/structured-chat/session-store', () => ({
   structuredSessions: { c: { id: 'c', listChat: true, projectId: 'p', cwd: '/repo', provider: 'codex', access: 'ask' } },
   findPaneForRecord: () => -1, useStructuredSessionRecord: () => ({ lifecycle: 'ready' }),

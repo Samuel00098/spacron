@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown';
 import { useStore } from '$lib/react/useStore';
+import { useChatWorkspace } from './chatWorkspace';
 import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
 
 /**
@@ -40,9 +41,16 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
   const worktrees = useMemo(() => (rows ?? []).filter((row) => !row.missing), [rows]);
   const main = worktrees.find((row) => row.is_main);
   const norm = (value: string | null | undefined) => (value ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  const selected = (selectedPath ? worktrees.find((row) => norm(row.path) === norm(selectedPath)) : null) ?? main;
+  const cwd = selectedPath || project.root_path;
+  const { inWorktree, branch } = useChatWorkspace(project.id, project.root_path, cwd);
+  const listed = worktrees.find((row) => norm(row.path) === norm(cwd));
+  // A worktree made for one chat is not in the project's list, so it gets its own row.
+  const own = !listed && inWorktree
+    ? { path: cwd, branch, name: cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd, is_main: false }
+    : null;
+  const selected = own ?? listed ?? main;
   const label = selected?.branch || selected?.name || 'main';
-  const shown = worktrees.filter((row) => `${row.branch ?? ''} ${row.name}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = [...(own ? [own] : []), ...worktrees].filter((row) => `${row.branch ?? ''} ${row.name}`.toLowerCase().includes(query.trim().toLowerCase()));
 
   const choose = (path: string | null) => {
     onSelectPath(path);
@@ -83,7 +91,7 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
                 {shown.map((row) => (
                   <button key={row.path} type="button" role="option" aria-selected={row === selected} className={row === selected ? 'active' : ''} onClick={() => choose(row.is_main ? null : row.path)}>
                     <span>{row.branch || row.name}</span>
-                    <small>{row.is_main ? 'current' : 'worktree'}</small>
+                    <small>{row === selected ? 'current' : row.is_main ? 'main checkout' : 'worktree'}</small>
                   </button>
                 ))}
                 {shown.length === 0 && <div className="new-thread-branch-empty">No worktrees found</div>}
