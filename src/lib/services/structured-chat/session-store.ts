@@ -21,9 +21,9 @@ import type { AskAnswer } from './ask';
 import { clearChatDraft, forgetInflightSend, readChatDraft } from './drafts';
 import { shortTitle } from '$lib/utils/shortTitle';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
-import { beginSideChat, buildSideChatContext, clearPaneContext, setPaneContext, typedPrompt } from '$lib/services/side-chat-context';
+import { beginSideChat, buildSideChatContext, buildSideParentSummary, clearPaneContext, setPaneContext, sliceSideOwnItems, typedPrompt, type SideParentSummary } from '$lib/services/side-chat-context';
 import { isChatOwnedWorktreePath, renameChatWorktreeByPath, threadWorktreeLabel } from '$lib/services/thread-worktree';
-import { buildSwitchHandoffContext, type HandoverFrom } from './handoff-summary';
+import { buildSwitchHandoffContext, summariseItems, type HandoverFrom } from './handoff-summary';
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
 import { APP_PAGE } from '$lib/platform/page';
@@ -131,6 +131,8 @@ export interface StructuredSessionRecord {
   seedContext?: boolean;
   /** Shown in the right sidebar; never restored or reclaimed as a pane of its own. */
   side?: boolean;
+  /** Compact summary of the parent chat for side chats, plus the boundary of inherited items hidden from the transcript. */
+  sideParent?: SideParentSummary | null;
   /** Outside-of-project standalone chat backed by a scratch workspace instead of a project room. */
   standalone?: boolean;
   /** Scratch workspace id opened via `chat_workspace_open` for standalone chats. */
@@ -514,8 +516,12 @@ async function saveImagesOf(recordId: string, itemId: string, images: readonly s
 const sameFiles = (a: TerminalChatItem, b: TerminalChatItem) =>
   !!a.savedImages?.length && a.savedImages.join() === b.savedImages?.join();
 
-/** Show journaled messages in a pane at once, then put their saved images back. */
-function showJournaledHistory(paneId: number, record: StructuredSessionRecord, items: TerminalChatItem[]): void {
+function visibleJournalItems(record: StructuredSessionRecord, items: TerminalChatItem[]): TerminalChatItem[] {
+  return record.side && record.sideParent ? sliceSideOwnItems(items, record.sideParent) : items;
+}
+
+/** Show already-filtered history items in a pane at once, then put their saved images back. */
+function showHistoryItems(paneId: number, record: StructuredSessionRecord, items: TerminalChatItem[]): void {
   // Names come from the content, so the same names are the same images.
   const loaded = (get(structuredChatHistory)[paneId] ?? []).filter((item) => item.images?.length && item.savedImages?.length);
   const shown = items.map((item) => {
@@ -526,6 +532,11 @@ function showJournaledHistory(paneId: number, record: StructuredSessionRecord, i
   setStructuredChatHistory(paneId, shown);
   const waiting = shown.filter((item) => item.savedImages?.length && !item.images?.length).reverse();
   if (waiting.length && isSafeVisualsKey(record.visualsKey)) void loadSavedImages(paneId, record.visualsKey, waiting);
+}
+
+/** Show journaled messages in a pane at once, hiding inherited parent turns in side chats. */
+function showJournaledHistory(paneId: number, record: StructuredSessionRecord, items: TerminalChatItem[]): void {
+  showHistoryItems(paneId, record, visibleJournalItems(record, items));
 }
 
 async function loadSavedImages(paneId: number, key: string, waiting: readonly TerminalChatItem[]): Promise<void> {
@@ -989,9 +1000,9 @@ export function hydrateStructuredHistory(paneId: number): boolean {
   if (!record) return false;
   if ((get(structuredChatHistory)[paneId] ?? []).length) return false;
   const live = new Set((structuredChatProvider(record.provider)?.get(paneId)?.items ?? []).map((item) => item.id));
-  const items = journalFor(record).snapshot().items.filter((item) => !live.has(item.id));
+  const items = visibleJournalItems(record, journalFor(record).snapshot().items).filter((item) => !live.has(item.id));
   if (!items.length) return false;
-  showJournaledHistory(paneId, record, items);
+  showHistoryItems(paneId, record, items);
   return true;
 }
 
@@ -1962,7 +1973,16 @@ export async function openStructuredRecordBeside(sourcePaneId: number, recordId:
       });
   if (paneId === null) return null;
   // The source's child agents, goal and handoffs stay with the source.
-  patchRecord(target.id, { side: true, standalone: Boolean(source.standalone), origin: 'chat', view: 'chat', lifecycle: 'starting', subagents: [], goal: null, handoffFrom: null, handoffTo: [], ...(side ? { access: 'ask' as const, ultracode: false } : {}) });
+  const inheritedItems = side ? journalFor(target).snapshot().items : [];
+  const sideParent = side
+    ? buildSideParentSummary({
+        title: source.title,
+        goal: source.goal?.text ?? null,
+        items: inheritedItems,
+        filesTouched: summariseItems(inheritedItems).filesTouched,
+      })
+    : null;
+  patchRecord(target.id, { side: true, sideParent, standalone: Boolean(source.standalone), origin: 'chat', view: 'chat', lifecycle: 'starting', subagents: [], goal: null, handoffFrom: null, handoffTo: [], ...(side ? { access: 'ask' as const, ultracode: false } : {}) });
   if (side) beginSideChat(paneId, side === 'question');
   pendingLinks.set(paneId, target.id);
   markStructuredChatPane(paneId, target.provider, target.preset ?? undefined, 'chat');
@@ -2045,6 +2065,7 @@ export async function forkStructuredSession(
     titleAuto: false,
     nativeSessionId,
     side: false,
+    sideParent: null,
     handoverFrom: null,
     forkedFrom: current.id,
     linkedThreads: [],

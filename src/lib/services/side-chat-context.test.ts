@@ -3,6 +3,7 @@ import { buildProjectBriefMessage } from './orchestrator/agent-charter';
 import {
   beginSideChat,
   buildSideChatContext,
+  buildSideParentSummary,
   clearPaneContext,
   endSideChat,
   noteSideMessage,
@@ -11,6 +12,7 @@ import {
   paneContextDelivered,
   sideChatContextFor,
   sideQuestionLocked,
+  sliceSideOwnItems,
   stripSideChatContext,
   typedPrompt,
   waitingPaneContext,
@@ -111,5 +113,38 @@ describe('side chat context', () => {
     setPaneContext(2, 'BLOCK', onSent);
     clearPaneContext(2);
     expect(paneWireText(2, 'hello').text).toBe('hello');
+  });
+
+  it('builds a compact parent chat summary and slices inherited items out of side chat display', () => {
+    const parentItems = [
+      { id: 'u1', kind: 'user', text: 'Investigate why the Antigravity composer lags while typing.' },
+      { id: 't1', kind: 'tool', text: 'read TerminalChatView.tsx' },
+      { id: 'a1', kind: 'assistant', text: 'Found unbatched streaming chunks and unmemoized thread rows.' },
+      { id: 'u2', kind: 'user', text: 'Can you also clean up the side chat view?' },
+      { id: 'a2', kind: 'assistant', text: 'Yes, I will summarize the main chat at the top and hide old turns.' },
+    ];
+    const summary = buildSideParentSummary({
+      title: 'Composer lag investigation',
+      items: parentItems,
+      filesTouched: ['C:/repo/src/lib/components/terminal/TerminalChatView.tsx', 'C:/repo/src/lib/services/structured-chat/state.ts'],
+    })!;
+
+    expect(summary).toMatchObject({
+      title: 'Composer lag investigation',
+      messageCount: 4,
+      topic: 'Investigate why the Antigravity composer lags while typing.',
+      latest: 'Yes, I will summarize the main chat at the top and hide old turns.',
+      filesTouched: ['terminal/TerminalChatView.tsx', 'structured-chat/state.ts'],
+      inheritedItemCount: 5,
+      inheritedLastId: 'a2',
+    });
+
+    const combined = [
+      ...parentItems,
+      { id: 'side-u1', kind: 'user', text: 'What does useStructuredRuntime do?' },
+      { id: 'side-a1', kind: 'assistant', text: 'It subscribes to provider state updates.' },
+    ];
+    expect(sliceSideOwnItems(combined, summary).map((item) => item.id)).toEqual(['side-u1', 'side-a1']);
+    expect(sliceSideOwnItems(parentItems, summary)).toEqual([]);
   });
 });

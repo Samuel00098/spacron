@@ -1,7 +1,7 @@
 import { PastedKeyList, pasteKeysPrivately, secureBeforeSend } from './PastedKeys';
 import { findPastedKeys } from '$lib/services/pasted-keys';
 import { useFloatingComposer } from './useFloatingComposer';
-import { stripSideChatContext, typedPrompt } from '$lib/services/side-chat-context';
+import { stripSideChatContext, typedPrompt, type SideParentSummary } from '$lib/services/side-chat-context';
 import { forkToNewChat } from '$lib/services/structured-chat/fork-chat';
 import { canReference, samePlace, threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
 import { botIds, botPrompt, botToken } from '$lib/services/bots/bot-links';
@@ -185,7 +185,7 @@ import { openSideChat, runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/se
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
 import { rememberStructuredSources } from '$lib/services/structured-chat/session-store';
-import type { StructuredAccess } from '$lib/services/structured-chat/provider';
+import type { StructuredAccess, StructuredChatState } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge, { PhoneSwitchButton } from './RemoteControlBadge';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
@@ -357,11 +357,20 @@ function toBlocks(items: TerminalChatItem[], breakAfter?: ReadonlySet<string>): 
 
 function useStructuredRuntime(agent: StructuredChatAgent | null | undefined, sessionId: number) {
   const [, bump] = useReducer((n: number) => n + 1, 0);
+  const current = agent ? getStructuredChat(agent, sessionId) : null;
+  const lastRef = useRef<StructuredChatState | null>(current);
+  lastRef.current = current;
   useEffect(() => {
     if (!agent) return undefined;
-    return subscribeStructuredChat(agent, bump);
-  }, [agent]);
-  return agent ? getStructuredChat(agent, sessionId) : null;
+    lastRef.current = getStructuredChat(agent, sessionId);
+    return subscribeStructuredChat(agent, () => {
+      const next = getStructuredChat(agent, sessionId);
+      if (next === lastRef.current) return;
+      lastRef.current = next;
+      bump();
+    });
+  }, [agent, sessionId]);
+  return current;
 }
 
 /**
@@ -521,10 +530,38 @@ export default function TerminalChatView({
   const [rawItems, setItems] = useState<TerminalChatItem[]>([]);
   // Keep reasoning in the underlying transcript and show tool summaries and
   // replies in structured Chat. The composer reads follow-ups from rawItems.
-  const items = useMemo(() => visibleSwitches(stripFollowUpItems(rawItems))
-    .filter((item) => !structuredMode || item.kind !== 'reasoning')
-    .map((item) => item.kind === 'user'
-      ? { ...item, text: typedPrompt(item.text) } : item), [rawItems, structuredMode]);
+  // Keep the visible array reference stable when only hidden reasoning chunks
+  // changed, so streaming thoughts never re-render the message list.
+  const prevVisibleItemsRef = useRef<TerminalChatItem[]>([]);
+  const items = useMemo(() => {
+    const next = visibleSwitches(stripFollowUpItems(rawItems))
+      .filter((item) => !structuredMode || item.kind !== 'reasoning')
+      .map((item) => {
+        if (item.kind !== 'user') return item;
+        const clean = typedPrompt(item.text);
+        return clean === item.text ? item : { ...item, text: clean };
+      });
+    const prev = prevVisibleItemsRef.current;
+    if (
+      prev.length === next.length
+      && prev.every((item, index) => {
+        const candidate = next[index];
+        return item === candidate || (
+          item.id === candidate.id
+          && item.kind === candidate.kind
+          && item.text === candidate.text
+          && item.toolStatus === candidate.toolStatus
+          && item.images === candidate.images
+          && item.toolData === candidate.toolData
+          && item.time === candidate.time
+        );
+      })
+    ) {
+      return prev;
+    }
+    prevVisibleItemsRef.current = next;
+    return next;
+  }, [rawItems, structuredMode]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resumingTurn, setResumingTurn] = useState(false);
@@ -719,10 +756,26 @@ export default function TerminalChatView({
   // slash menu and composer behavior.
   useEffect(() => {
     if (!structuredMode) return;
-    const items = [...structuredHistory, ...(structuredState?.items ?? [])];
+    const liveItems = structuredState?.items ?? [];
     // Between the old agent closing and the new one opening the messages are
     // briefly gone. Keep showing them, so the thread does not jump.
-    setItems((shown) => (relaunchingRef.current && items.length < shown.length ? shown : items));
+    setItems((shown) => {
+      const total = structuredHistory.length + liveItems.length;
+      if (relaunchingRef.current && total < shown.length) return shown;
+      if (shown.length === total) {
+        let same = true;
+        for (let i = 0; i < structuredHistory.length; i += 1) {
+          if (shown[i] !== structuredHistory[i]) { same = false; break; }
+        }
+        if (same) {
+          for (let i = 0; i < liveItems.length; i += 1) {
+            if (shown[structuredHistory.length + i] !== liveItems[i]) { same = false; break; }
+          }
+        }
+        if (same) return shown;
+      }
+      return [...structuredHistory, ...liveItems];
+    });
     setLoaded((was) => (was && relaunchingRef.current) || lazyStart || structuredState?.status !== 'starting');
     setTranscriptBusy(structuredState?.status === 'working');
     setError(structuredState?.error ?? null);
@@ -737,13 +790,19 @@ export default function TerminalChatView({
         : structuredState?.access === 'full-access'
           ? 'full-access'
           : null;
-    setReported({
-      model: structuredState?.model ?? null,
-      effort: structuredState?.effort ?? null,
-      used: structuredState?.contextUsed ?? null,
-      window: structuredState?.contextWindow ?? null,
-      permission,
-    });
+    const nextModel = structuredState?.model ?? null;
+    const nextEffort = structuredState?.effort ?? null;
+    const nextUsed = structuredState?.contextUsed ?? null;
+    const nextWindow = structuredState?.contextWindow ?? null;
+    setReported((prev) => (
+      prev.model === nextModel
+      && prev.effort === nextEffort
+      && prev.used === nextUsed
+      && prev.window === nextWindow
+      && prev.permission === permission
+        ? prev
+        : { model: nextModel, effort: nextEffort, used: nextUsed, window: nextWindow, permission }
+    ));
   }, [structuredMode, structuredHistory, structuredState, relaunching]);
 
   // Poll the transcript. The backend answers "unchanged" cheaply from file size
@@ -1877,21 +1936,24 @@ export default function TerminalChatView({
 
   // Each agent turn's file changes, shown under the turn's last block.
   // Receipts by the block they follow; -1 for none of them.
-  const receiptsByBlock = new Map<number, typeof receipts>();
-  if (structuredMode) {
-    for (const receipt of receipts) {
-      const at = blocks.findIndex((block) => (block.type === 'activity'
-        ? block.items.some((item) => item.id === receipt.afterItemId)
-        : block.item.id === receipt.afterItemId));
-      receiptsByBlock.set(at, [...(receiptsByBlock.get(at) ?? []), receipt]);
+  const receiptsByBlock = useMemo(() => {
+    const map = new Map<number, typeof receipts>();
+    if (structuredMode) {
+      for (const receipt of receipts) {
+        const at = blocks.findIndex((block) => (block.type === 'activity'
+          ? block.items.some((item) => item.id === receipt.afterItemId)
+          : block.item.id === receipt.afterItemId));
+        map.set(at, [...(map.get(at) ?? []), receipt]);
+      }
     }
-  }
+    return map;
+  }, [structuredMode, receipts, blocks]);
   const firstSpawnMessageId = spawnReceipts[0]?.messageId;
-  const spawnReceiptBlock = firstSpawnMessageId ? blocks.find((block) =>
+  const spawnReceiptBlock = useMemo(() => (firstSpawnMessageId ? blocks.find((block) =>
     block.type === 'activity'
       ? block.items.some((item) => item.id === firstSpawnMessageId)
       : block.item.id === firstSpawnMessageId,
-  ) : undefined;
+  ) : undefined), [firstSpawnMessageId, blocks]);
 
   const turnRollups = useMemo(() => {
     const out = new Map<number, { items: TerminalChatItem[]; prompt: TerminalChatItem | null }>();
@@ -1908,6 +1970,18 @@ export default function TerminalChatView({
   // Files the turn's commands changed, which the agent did not report.
   const turnFiles = useTurnFiles(savedThreadId, boundSession);
   const pastTurns = usePastTurnFiles(items, root, turnFiles, turnDiffs);
+  const turnCards = useMemo(() => {
+    const out = new Map<number, ReturnType<typeof turnCardFiles>>();
+    if (!turnDiffs) return out;
+    for (const [index, rollup] of turnRollups) {
+      out.set(index, turnCardFiles(
+        root,
+        rollupChanges(rollup.items),
+        turnFilesFor(turnFiles.compared, rollup.prompt) ?? turnFilesFor(pastTurns, rollup.prompt),
+      ));
+    }
+    return out;
+  }, [turnDiffs, turnRollups, root, turnFiles.compared, pastTurns]);
 
   // A turn's steps fold behind "Worked for …" once its answer is in.
   const turns = useMemo(() => chatTurns(blocks.map((block) => {
@@ -2388,7 +2462,8 @@ export default function TerminalChatView({
     if (!files.length) {
       if (source && hint.startsWith('spacron-thread://')) {
         const target = reachable.find(row => hint === 'spacron-thread://' + row.id);
-        if (target) replaceToken(caret, (/\S$/.test(draft.slice(0, caret)) ? ' ' : '') + threadToken(target, reachable) + ' ');
+        const dropCaret = textareaRef.current?.selectionStart ?? draft.length;
+        if (target) replaceToken(dropCaret, (/\S$/.test(draft.slice(0, dropCaret)) ? ' ' : '') + threadToken(target, reachable) + ' ');
         else setError(hint === 'spacron-thread://' + source.id
           ? 'This is the chat you are in. Drag a different one here.'
           : 'That chat cannot be shared here.');
@@ -2434,15 +2509,7 @@ export default function TerminalChatView({
 
   const visualsSpot = useSessionVisuals(sessionId);
   // Pages shown by `html_render`, keyed by the block that carries them.
-  const rendered = renderedVisuals(blocks);
-  const renderedFor = (key: string) => rendered.get(key)?.map((visual) => (
-    <ChatVisual key={visual.file} visual={visual} spot={visualsSpot} onPreview={arenaLabel ? onOpenUrl : undefined} onCompose={composeFromVisual} onOpenFile={openPath} />
-  ));
-
-  const mediaFor = (key: string) => {
-    const made = media.get(key);
-    return made && <ChatMedia media={made} root={root} onOpenImage={openViewer} />;
-  };
+  const rendered = useMemo(() => renderedVisuals(blocks), [blocks]);
 
   // A visual's "send to agent" button: the request lands in the composer for
   // the user to read and send. Never sent on its own: the page is the agent's
@@ -2460,12 +2527,13 @@ export default function TerminalChatView({
       })
     : undefined);
   const projectDisplayName = parentProject?.name ?? folderName;
+  const sideParent = structuredRecord?.side ? structuredRecord.sideParent ?? null : null;
   const empty = loaded && items.length === 0 && pending.length === 0 && sentCommands.length === 0 && !spawnReceipts.length && !liveScreen;
   // Nothing sent yet: the composer waits in the middle. The saved conversation
   // decides, so opening a chat or changing its agent never moves the composer
   // while messages load. A chat still starting counts too, unless its agent has
   // a conversation that has yet to arrive (an unused chat keeps its auto title).
-  const newThread = !arenaLabel && !busy && !forkedChatSessions.has(sessionId)
+  const newThread = !arenaLabel && !structuredRecord?.side && !busy && !forkedChatSessions.has(sessionId)
     && (loaded
       ? empty
       : Boolean(source && !source.forkSourceId && (!source.nativeSessionId || source.titleAuto === true))
@@ -2482,18 +2550,247 @@ export default function TerminalChatView({
   // Under a reply that is being written, "Thinking" is noise.
   const replying = useGrowing(busy && !visiblePending.length && lastBlock?.type === 'assistant' ? `${lastBlock.item.id}:${lastBlock.item.text.length}` : null);
   // The "New" line waits for the next row that is shown.
-  let markerDue = false;
   const connecting = structuredMode && (structuredState?.status === 'starting' || (lazyStart && visiblePending.length > 0));
   const active = busy || connecting;
-  const turnAt = new Map(turns.map((turn) => [turn.start, turn]));
+  const turnAt = useMemo(() => new Map(turns.map((turn) => [turn.start, turn])), [turns]);
   const liveTurn = busy && !visiblePending.length ? turns[turns.length - 1] : undefined;
   const unfoldedTurn = stepsShown && !visiblePending.length ? turns[turns.length - 1] : undefined;
-  const foldedSteps = new Set(turns.flatMap((turn) => (turn === unfoldedTurn || findOpen || turnOpen[turn.id] ? [] : turn.steps)));
+  const foldedSteps = useMemo(
+    () => new Set(turns.flatMap((turn) => (turn === unfoldedTurn || findOpen || turnOpen[turn.id] ? [] : turn.steps))),
+    [turns, unfoldedTurn, findOpen, turnOpen],
+  );
   // A sent message keeps its row when the real one replaces the pending one.
   const userRowId = (id: string) => {
     const send = landedSendsRef.current.get(id);
     return send == null ? id : `send-${send}`;
   };
+  // Keep interactive row handlers in a ref so typing into the composer (`draft`
+  // / `caret`) never invalidates the memoized message list.
+  const threadActionsRef = useRef({
+    openPath,
+    openViewer,
+    reviseMessage,
+    deliver,
+    forkHere,
+    forkConversation,
+    saveAsPrompt,
+    quoteIntoComposer,
+    composeFromVisual,
+    onOpenUrl,
+  });
+  threadActionsRef.current = {
+    openPath,
+    openViewer,
+    reviseMessage,
+    deliver,
+    forkHere,
+    forkConversation,
+    saveAsPrompt,
+    quoteIntoComposer,
+    composeFromVisual,
+    onOpenUrl,
+  };
+  const branchName = worktree?.branch ?? null;
+  const threadRows = useMemo(() => {
+    let markerDue = false;
+    const renderBlockVisuals = (key: string) => rendered.get(key)?.map((visual) => (
+      <ChatVisual
+        key={visual.file}
+        visual={visual}
+        spot={visualsSpot}
+        onPreview={arenaLabel ? (url) => threadActionsRef.current.onOpenUrl?.(url) : undefined}
+        onCompose={(text) => threadActionsRef.current.composeFromVisual(text)}
+        onOpenFile={(path, line) => threadActionsRef.current.openPath(path, line)}
+      />
+    ));
+    const renderBlockMedia = (key: string) => {
+      const made = media.get(key);
+      return made && <ChatMedia media={made} root={root} onOpenImage={(images, idx) => threadActionsRef.current.openViewer(images, idx)} />;
+    };
+    return blocks.flatMap((block, index) => {
+      const key = blockKey(block);
+      const rollup = turnDiffs ? turnRollups.get(index) : undefined;
+      const card = turnCards.get(index) ?? null;
+      const changes = card && (card.files.length || card.unclear.length) ? (
+        <TurnChanges
+          standalone={standalone}
+          repoPath={chatRepoPath}
+          branch={branchName}
+          key={`changes-${key}`}
+          files={card.files}
+          unclear={card.unclear}
+          truncated={card.truncated}
+          past={card.past}
+          changesFor={(path) => [...rollup!.items.filter((item) => item.toolStatus !== 'running').flatMap((item) => fileChangesFor(item)).filter((c: FileChange) => c.path === path), ...card.extra(path)]}
+          onOpen={(path) => threadActionsRef.current.openPath(path)}
+        />
+      ) : null;
+      const folded = foldedSteps.has(index);
+      let body: React.ReactNode;
+      if (block.type === 'user') {
+        body = (
+          <div key={key} className="tcr-msg user" data-turn-id={block.item.id}>
+            <UserTurn text={block.item.text} images={block.item.images ?? []} onOpenImage={(images, idx) => threadActionsRef.current.openViewer(images, idx)} />
+            <MessageActions
+              align="end"
+              text={block.item.text}
+              time={itemTime(block.item.time)}
+              canResend={isRunning && !busy && !sending}
+              resendNote={structuredMode ? 'Replaces this message and everything after it. File changes stay.' : undefined}
+              onResend={async (text) => {
+                if (structuredMode) return threadActionsRef.current.reviseMessage(block.item, text);
+                if (!isRunning || busy || sending) return false;
+                await threadActionsRef.current.deliver(text, []);
+              }}
+              onFork={threadFork ? () => void threadActionsRef.current.forkHere(block.item.id) : undefined}
+              onSavePrompt={(text) => threadActionsRef.current.saveAsPrompt(text)}
+            />
+          </div>
+        );
+      } else if (block.type === 'notice') {
+        body = folded ? null : <ChatNotice key={key} item={block.item} />;
+      } else if (block.type === 'assistant' && folded) {
+        body = null;
+      } else if (block.type === 'assistant') {
+        const segments = splitReply(block.item.text);
+        const inlineAnswer = inlineAnswers[block.item.id];
+        body = (
+          <div key={key} className="tcr-msg">
+            <div className="terminal-chat-agent">
+              {renderBlockVisuals(key)}
+              {renderBlockMedia(key)}
+              {segments.map((segment, i) => (segment.type === 'visual'
+                ? <ChatVisual key={`v-${i}`} visual={segment.visual} spot={visualsSpot} onPreview={arenaLabel ? (url) => threadActionsRef.current.onOpenUrl?.(url) : undefined} onCompose={(text) => threadActionsRef.current.composeFromVisual(text)} onOpenFile={(path, line) => threadActionsRef.current.openPath(path, line)} />
+                : <Markdown key={`t-${i}`} text={segment.text} onOpenImage={(images, idx) => threadActionsRef.current.openViewer(images, idx)} />))}
+              {inlineAnswer && <InlineAnswerReceipt answer={inlineAnswer} />}
+            </div>
+            <MessageActions
+              text={visualReplyText(segments)}
+              onReply={(text) => threadActionsRef.current.quoteIntoComposer(text)}
+              replyId={`terminal:${sessionId}:${block.item.id}`}
+              time={itemTime(block.item.time)}
+              show={busy && !visiblePending.length && block === lastBlock ? 'never' : 'hover'}
+              onFork={threadFork ? () => void threadActionsRef.current.forkHere(index === blocks.length - 1 ? undefined : block.item.id) : canFork && index === lastAssistantIndex && !busy ? () => void threadActionsRef.current.forkConversation() : undefined}
+            />
+          </div>
+        );
+      } else if (block.type === 'command') {
+        body = <CommandRow key={key} text={block.item.text} />;
+      } else if (block.type === 'output') {
+        body = <CommandOutput key={key} text={block.item.text} />;
+      } else {
+        const prs = pullRequests ? [...new Set(block.items.flatMap(openedPullRequests))] : [];
+        const liveActivity = busy && block === lastActivity;
+        const blockMedia = renderBlockMedia(key);
+        const showActivity = !folded && (
+          visibleToolRunItems(block.items, liveActivity, toolCallsVisibility).length > 0
+          || runMedia(block.items).length > 0
+        );
+        body = !showActivity && !blockMedia && !prs.length ? null : (
+          <div key={key} className="terminal-chat-agent">
+            {showActivity && <Activity items={block.items} live={liveActivity} compact={structuredMode} visibility={toolCallsVisibility} />}
+            {blockMedia}
+            {prs.map((url) => <PullRequestCard key={url} url={url} ciLines={ciLines} />)}
+          </div>
+        );
+      }
+      const receiptsHere = receiptsByBlock.get(index);
+      const spawnsHere = block === spawnReceiptBlock;
+      if (newMarker === key) markerDue = true;
+      // A folded step with nothing left to show takes no row.
+      if (!body && !changes && !receiptsHere && !spawnsHere) return [];
+      const marker = markerDue ? <NewMessagesLine key={`new-${key}`} /> : null;
+      markerDue = false;
+      const rowId = block.type === 'user' ? userRowId(block.item.id) : key;
+      const send = landedSendsRef.current.get(key);
+      // One keyed row whether or not a marker or changes row is present, so React
+      // never remounts the message under the pointer when one appears or goes.
+      const row = (
+        <ChatItem
+          key={rowId}
+          rowId={rowId}
+          from={block.type === 'user' ? 'user' : undefined}
+          anchor={send != null && anchoredSendsRef.current.has(send)}
+        >
+          {marker}{body}{changes}
+          {receiptsHere && <AnswerReceipts receipts={receiptsHere} />}
+          {spawnsHere && <SubagentSpawnReceipts receipts={spawnReceipts} />}
+        </ChatItem>
+      );
+      const turn = turnAt.get(index);
+      if (!turn) return [row];
+      const live = turn === liveTurn;
+      const endedAt = turnEnds[turn.id] ?? turn.endedAt;
+      if (!live && !turn.steps.length && turnElapsed(turn.startedAt, endedAt) == null) return [row];
+      return [row, (
+        <ChatItem key={`turn-${rowId}`} rowId={`turn-${rowId}`}>
+          <TurnHeader
+            startedAt={turn.startedAt}
+            endedAt={endedAt}
+            live={live}
+            foldable={!live && turn.steps.length > 0}
+            open={findOpen || Boolean(turnOpen[turn.id])}
+            onToggle={() => {
+              anchoredSendsRef.current.clear();
+              setTurnOpen((open) => ({ ...open, [turn.id]: !open[turn.id] }));
+            }}
+          />
+        </ChatItem>
+      )];
+    }).concat(visiblePending.flatMap((p, index) => {
+      const rowId = `send-${p.id}`;
+      const row = (
+        <ChatItem key={rowId} rowId={rowId} from="user" anchor={anchoredSendsRef.current.has(p.id)}>
+          <UserTurn text={p.text} images={p.images} onOpenImage={(images, idx) => threadActionsRef.current.openViewer(images, idx)} pending />
+        </ChatItem>
+      );
+      if (!active || index < visiblePending.length - 1) return [row];
+      return [row, (
+        <ChatItem key={`turn-${rowId}`} rowId={`turn-${rowId}`}>
+          <TurnHeader startedAt={p.at} endedAt={null} live foldable={false} open={false} onToggle={() => {}} />
+        </ChatItem>
+      )];
+    }));
+  }, [
+    blocks,
+    turnDiffs,
+    turnRollups,
+    turnCards,
+    standalone,
+    chatRepoPath,
+    branchName,
+    foldedSteps,
+    isRunning,
+    busy,
+    sending,
+    structuredMode,
+    threadFork,
+    canFork,
+    lastAssistantIndex,
+    lastBlock,
+    lastActivity,
+    visiblePending,
+    sessionId,
+    inlineAnswers,
+    visualsSpot,
+    arenaLabel,
+    rendered,
+    media,
+    root,
+    pullRequests,
+    toolCallsVisibility,
+    ciLines,
+    receiptsByBlock,
+    spawnReceiptBlock,
+    spawnReceipts,
+    newMarker,
+    turnAt,
+    liveTurn,
+    turnEnds,
+    findOpen,
+    turnOpen,
+    active,
+  ]);
 
   return (
     <ChatLinkOpenerContext.Provider value={onOpenUrl ?? null}>
@@ -2695,6 +2992,16 @@ export default function TerminalChatView({
         before={<MessageRail scroller={scrollEl} turns={userTurns} revision={items} onJump={(id) => scrollerRef.current?.toRow(userRowId(id))} />}
       >
           {truncated && <ChatItem rowId="truncated"><div className="terminal-chat-notice">Earlier messages are in the terminal history</div></ChatItem>}
+          {sideParent && (
+            <ChatItem rowId="side-parent-summary">
+              <SideParentSummaryCard summary={sideParent} />
+            </ChatItem>
+          )}
+          {structuredRecord?.side && empty && !busy && !connecting && (
+            <ChatItem rowId="side-empty-hint">
+              <div className="terminal-chat-notice">Ask a question about this chat. The main chat keeps working.</div>
+            </ChatItem>
+          )}
           {!loaded && !connecting && !newThread && <ChatItem rowId="loading"><div className="terminal-chat-loading"><Dots /></div></ChatItem>}
           {(newThread ? isRunning || structuredMode : Boolean(arenaLabel) && empty && isRunning && !forkedChatSessions.has(sessionId)) && (
             <ChatItem rowId="empty">
@@ -2707,150 +3014,7 @@ export default function TerminalChatView({
           {/* Answered before the first row shown here (or its row is gone). */}
           {receiptsByBlock.has(-1) && <ChatItem rowId="early-answers"><AnswerReceipts receipts={receiptsByBlock.get(-1)} /></ChatItem>}
           {!spawnReceiptBlock && spawnReceipts.length > 0 && <ChatItem rowId="early-spawns"><SubagentSpawnReceipts receipts={spawnReceipts} /></ChatItem>}
-          {blocks.flatMap((block, index) => {
-            const key = blockKey(block);
-            const rollup = turnDiffs ? turnRollups.get(index) : undefined;
-            const card = rollup ? turnCardFiles(root, rollupChanges(rollup.items), turnFilesFor(turnFiles.compared, rollup.prompt) ?? turnFilesFor(pastTurns, rollup.prompt)) : null;
-            const changes = card && (card.files.length || card.unclear.length) ? (
-              <TurnChanges
-                standalone={standalone}
-                repoPath={chatRepoPath}
-                branch={worktree?.branch ?? null}
-                key={`changes-${key}`}
-                files={card.files}
-                unclear={card.unclear}
-                truncated={card.truncated}
-                past={card.past}
-                changesFor={(path) => [...rollup!.items.filter((item) => item.toolStatus !== 'running').flatMap((item) => fileChangesFor(item)).filter((c: FileChange) => c.path === path), ...card.extra(path)]}
-                onOpen={openPath}
-              />
-            ) : null;
-            const folded = foldedSteps.has(index);
-            let body: React.ReactNode;
-            if (block.type === 'user') {
-              body = (
-                <div key={key} className="tcr-msg user" data-turn-id={block.item.id}>
-                  <UserTurn text={block.item.text} images={block.item.images ?? []} onOpenImage={openViewer} />
-                  <MessageActions
-                    align="end"
-                    text={block.item.text}
-                    time={itemTime(block.item.time)}
-                    canResend={isRunning && !busy && !sending}
-                    resendNote={structuredMode ? 'Replaces this message and everything after it. File changes stay.' : undefined}
-                    onResend={async (text) => {
-                      if (structuredMode) return reviseMessage(block.item, text);
-                      if (!isRunning || busy || sending) return false;
-                      await deliver(text, []);
-                    }}
-                    onFork={threadFork ? () => void forkHere(block.item.id) : undefined}
-                    onSavePrompt={saveAsPrompt}
-                  />
-                </div>
-              );
-            } else if (block.type === 'notice') {
-              body = folded ? null : <ChatNotice key={key} item={block.item} />;
-            } else if (block.type === 'assistant' && folded) {
-              body = null;
-            } else if (block.type === 'assistant') {
-              const segments = splitReply(block.item.text);
-              const inlineAnswer = inlineAnswers[block.item.id];
-              body = (
-                <div key={key} className="tcr-msg">
-                  <div className="terminal-chat-agent">
-                    {renderedFor(key)}
-                    {mediaFor(key)}
-                    {segments.map((segment, i) => (segment.type === 'visual'
-                      ? <ChatVisual key={`v-${i}`} visual={segment.visual} spot={visualsSpot} onPreview={arenaLabel ? onOpenUrl : undefined} onCompose={composeFromVisual} onOpenFile={openPath} />
-                      : <Markdown key={`t-${i}`} text={segment.text} onOpenImage={openViewer} />))}
-                    {inlineAnswer && <InlineAnswerReceipt answer={inlineAnswer} />}
-                  </div>
-                  <MessageActions
-                    text={visualReplyText(segments)}
-                    onReply={quoteIntoComposer}
-                    replyId={`terminal:${sessionId}:${block.item.id}`}
-                    time={itemTime(block.item.time)}
-                    show={busy && !visiblePending.length && block === lastBlock ? 'never' : 'hover'}
-                    onFork={threadFork ? () => void forkHere(index === blocks.length - 1 ? undefined : block.item.id) : canFork && index === lastAssistantIndex && !busy ? () => void forkConversation() : undefined}
-                  />
-                </div>
-              );
-            } else if (block.type === 'command') {
-              body = <CommandRow key={key} text={block.item.text} />;
-            } else if (block.type === 'output') {
-              body = <CommandOutput key={key} text={block.item.text} />;
-            } else {
-              const prs = pullRequests ? [...new Set(block.items.flatMap(openedPullRequests))] : [];
-              const liveActivity = busy && block === lastActivity;
-              const blockMedia = mediaFor(key);
-              const showActivity = !folded && (
-                visibleToolRunItems(block.items, liveActivity, toolCallsVisibility).length > 0
-                || runMedia(block.items).length > 0
-              );
-              body = !showActivity && !blockMedia && !prs.length ? null : (
-                <div key={key} className="terminal-chat-agent">
-                  {showActivity && <Activity items={block.items} live={liveActivity} compact={structuredMode} visibility={toolCallsVisibility} />}
-                  {blockMedia}
-                  {prs.map((url) => <PullRequestCard key={url} url={url} ciLines={ciLines} />)}
-                </div>
-              );
-            }
-            const receiptsHere = receiptsByBlock.get(index);
-            const spawnsHere = block === spawnReceiptBlock;
-            if (newMarker === key) markerDue = true;
-            // A folded step with nothing left to show takes no row.
-            if (!body && !changes && !receiptsHere && !spawnsHere) return [];
-            const marker = markerDue ? <NewMessagesLine key={`new-${key}`} /> : null;
-            markerDue = false;
-            const rowId = block.type === 'user' ? userRowId(block.item.id) : key;
-            const send = landedSendsRef.current.get(key);
-            // One keyed row whether or not a marker or changes row is present, so React
-            // never remounts the message under the pointer when one appears or goes.
-            const row = (
-              <ChatItem
-                key={rowId}
-                rowId={rowId}
-                from={block.type === 'user' ? 'user' : undefined}
-                anchor={send != null && anchoredSendsRef.current.has(send)}
-              >
-                {marker}{body}{changes}
-                {receiptsHere && <AnswerReceipts receipts={receiptsHere} />}
-                {spawnsHere && <SubagentSpawnReceipts receipts={spawnReceipts} />}
-              </ChatItem>
-            );
-            const turn = turnAt.get(index);
-            if (!turn) return [row];
-            const live = turn === liveTurn;
-            const endedAt = turnEnds[turn.id] ?? turn.endedAt;
-            if (!live && !turn.steps.length && turnElapsed(turn.startedAt, endedAt) == null) return [row];
-            return [row, (
-              <ChatItem key={`turn-${rowId}`} rowId={`turn-${rowId}`}>
-                <TurnHeader
-                  startedAt={turn.startedAt}
-                  endedAt={endedAt}
-                  live={live}
-                  foldable={!live && turn.steps.length > 0}
-                  open={findOpen || Boolean(turnOpen[turn.id])}
-                  onToggle={() => {
-                    anchoredSendsRef.current.clear();
-                    setTurnOpen((open) => ({ ...open, [turn.id]: !open[turn.id] }));
-                  }}
-                />
-              </ChatItem>
-            )];
-          }).concat(visiblePending.flatMap((p, index) => {
-            const rowId = `send-${p.id}`;
-            const row = (
-              <ChatItem key={rowId} rowId={rowId} from="user" anchor={anchoredSendsRef.current.has(p.id)}>
-                <UserTurn text={p.text} images={p.images} onOpenImage={openViewer} pending />
-              </ChatItem>
-            );
-            if (!active || index < visiblePending.length - 1) return [row];
-            return [row, (
-              <ChatItem key={`turn-${rowId}`} rowId={`turn-${rowId}`}>
-                <TurnHeader startedAt={p.at} endedAt={null} live foldable={false} open={false} onToggle={() => {}} />
-              </ChatItem>
-            )];
-          }))}
+          {threadRows}
           {liveScreen && (
             <ChatItem rowId="live-screen">
               <LiveScreenCard
@@ -3113,12 +3277,23 @@ export default function TerminalChatView({
               : `${agentLabel} has exited`}
             disabled={!isRunning}
             onChange={(e) => {
-              if (lastResponse) setDismissedSuggestion(lastResponse.id);
-              setDraft(e.target.value);
-              setCaret(e.target.selectionStart ?? e.target.value.length);
-              if (historyAt != null && e.target.value !== prompts[historyAt]) setHistoryAt(null);
+              if (lastResponse && dismissedSuggestion !== lastResponse.id) setDismissedSuggestion(lastResponse.id);
+              const nextValue = e.target.value;
+              setDraft(nextValue);
+              const trackCaret = nextValue.includes('@') || (agent === 'codex' && nextValue.includes('$'));
+              if (trackCaret) {
+                setCaret(e.target.selectionStart ?? nextValue.length);
+              } else if (caret !== 0) {
+                setCaret(0);
+              }
+              if (historyAt != null && nextValue !== prompts[historyAt]) setHistoryAt(null);
             }}
-            onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
+            onSelect={(e) => {
+              const el = e.target as HTMLTextAreaElement;
+              if (el.value.includes('@') || (agent === 'codex' && el.value.includes('$'))) {
+                setCaret(el.selectionStart ?? 0);
+              }
+            }}
             onBlur={() => setMenuDismissed(menuKey)}
             onFocus={() => { setMenuDismissed(null); clearStructuredChatUnread(sessionId); }}
             onKeyDown={onKeyDown}
@@ -4413,6 +4588,62 @@ function LiveScreenCard({
           }}
         />
       </div>
+    </div>
+  );
+}
+
+function SideParentSummaryCard({ summary }: { summary: SideParentSummary }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const countLabel = summary.messageCount === 1 ? '1 message' : `${summary.messageCount} messages`;
+  const hasDetails = Boolean(summary.topic || summary.latest || summary.filesTouched?.length);
+  return (
+    <div className={`terminal-chat-side-summary${collapsed ? ' is-collapsed' : ''}`} role="region" aria-label={`Summary of ${summary.title}`}>
+      <div className="terminal-chat-side-summary-head">
+        <span className="terminal-chat-side-summary-title">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="4" cy="4" r="2" />
+            <circle cx="4" cy="12" r="2" />
+            <circle cx="12" cy="8" r="2" />
+            <path d="M4 6v4M6 4h2a2 2 0 0 1 2 2v0" />
+          </svg>
+          <span className="terminal-chat-side-summary-label">From</span>
+          <span className="terminal-chat-side-summary-name" title={summary.title}>{summary.title}</span>
+        </span>
+        <span className="terminal-chat-side-summary-meta">
+          {summary.messageCount > 0 && <span className="terminal-chat-side-summary-count">{countLabel}</span>}
+          {hasDetails && (
+            <button
+              type="button"
+              className="terminal-chat-side-summary-toggle"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? 'Show parent chat summary' : 'Hide parent chat summary'}
+              title={collapsed ? 'Show summary' : 'Hide summary'}
+              onClick={() => setCollapsed((v) => !v)}
+            >
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {collapsed ? <path d="M6 4l4 4-4 4" /> : <path d="M4 6l4 4 4-4" />}
+              </svg>
+            </button>
+          )}
+        </span>
+      </div>
+      {!collapsed && hasDetails && (
+        <div className="terminal-chat-side-summary-body">
+          {summary.topic && <p className="terminal-chat-side-summary-topic">{summary.topic}</p>}
+          {summary.latest && (
+            <p className="terminal-chat-side-summary-latest">
+              <span className="terminal-chat-side-summary-kicker">Latest:</span> {summary.latest}
+            </p>
+          )}
+          {summary.filesTouched && summary.filesTouched.length > 0 && (
+            <div className="terminal-chat-side-summary-files" aria-label="Files touched in main chat">
+              {summary.filesTouched.map((file) => (
+                <code key={file} className="terminal-chat-side-summary-file" title={file}>{file}</code>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

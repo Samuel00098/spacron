@@ -36,6 +36,7 @@ export function withoutApproval(state: StructuredChatState, requestId: string | 
 export class StructuredStateStore {
   readonly states = new Map<number, StructuredChatState>();
   private readonly listeners = new Set<() => void>();
+  private pendingFrame: number | null = null;
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -48,14 +49,14 @@ export class StructuredStateStore {
 
   set(sessionId: number, state: StructuredChatState): void {
     this.states.set(sessionId, state);
-    this.emit();
+    this.flushEmit();
   }
 
   update(sessionId: number, patch: Partial<StructuredChatState> | ((state: StructuredChatState) => Partial<StructuredChatState>)): void {
     const current = this.states.get(sessionId);
     if (!current) return;
     this.states.set(sessionId, { ...current, ...(typeof patch === 'function' ? patch(current) : patch) });
-    this.emit();
+    this.flushEmit();
   }
 
   upsert(sessionId: number, item: TerminalChatItem): void {
@@ -69,17 +70,43 @@ export class StructuredStateStore {
   }
 
   append(sessionId: number, id: string, kind: TerminalChatItem['kind'], text: string): void {
-    this.update(sessionId, (state) => {
-      const index = state.items.findIndex((item) => item.id === id);
-      if (index < 0) return { items: [...state.items, { id, kind, text, time: new Date().toISOString() }] };
-      const items = state.items.slice();
-      items[index] = { ...items[index], text: items[index].text + text };
-      return { items };
-    });
+    const current = this.states.get(sessionId);
+    if (!current) return;
+    const index = current.items.findIndex((item) => item.id === id);
+    const items = index < 0
+      ? [...current.items, { id, kind, text, time: new Date().toISOString() }]
+      : current.items.map((item, i) => (i === index ? { ...item, text: item.text + text } : item));
+    this.states.set(sessionId, { ...current, items });
+    this.scheduleEmit();
   }
 
   delete(sessionId: number): void {
     this.states.delete(sessionId);
+    this.flushEmit();
+  }
+
+  /** Flush any batched streaming notifications immediately. */
+  flush(): void {
+    if (this.pendingFrame !== null) this.flushEmit();
+  }
+
+  private scheduleEmit(): void {
+    if (typeof requestAnimationFrame !== 'function') {
+      this.emit();
+      return;
+    }
+    if (this.pendingFrame !== null) return;
+    this.pendingFrame = requestAnimationFrame(() => {
+      this.pendingFrame = null;
+      this.emit();
+    });
+  }
+
+  private flushEmit(): void {
+    if (this.pendingFrame !== null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.pendingFrame);
+      this.pendingFrame = null;
+    }
     this.emit();
   }
 

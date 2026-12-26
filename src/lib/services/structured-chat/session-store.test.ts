@@ -128,6 +128,7 @@ import {
   hydrateStructuredHistory,
   listArchivedSessions,
   listStructuredSessions,
+  openStructuredRecordBeside,
   replayStructuredEvents,
   restoreStructuredInChat,
   resumeStoppedTurn,
@@ -717,6 +718,22 @@ describe('structured session store', () => {
     await resumeStructuredSessionInPane(21, copy.id);
     expect(paneWireText(21, 'which word?').text).toContain('codeword PELICAN');
     clearPaneContext(21);
+
+    // A side chat hides the copied parent transcript behind a compact summary while keeping wire context.
+    const sideCopy = (await forkStructuredSession(21, { title: 'Side: Main' }))!;
+    const sidePane = await openStructuredRecordBeside(21, sideCopy.id, 'question');
+    expect(sidePane).not.toBeNull();
+    expect(get(panes.structuredChatHistory)[sidePane!] ?? []).toEqual([]);
+    expect(recordForPane(sidePane!)?.sideParent).toMatchObject({
+      messageCount: 1,
+      topic: 'codeword PELICAN',
+      inheritedItemCount: 1,
+    });
+    expect(paneWireText(sidePane!, 'what is the word?').text).toContain('codeword PELICAN');
+    // Re-hydrating after mount still keeps inherited parent messages out of the side chat history.
+    hydrateStructuredHistory(sidePane!);
+    expect(get(panes.structuredChatHistory)[sidePane!] ?? []).toEqual([]);
+    clearPaneContext(sidePane!);
 
     // A provider that forks at start is given the source id and no transcript.
     terminal.sessions = [{ id: 21, isRunning: true }, { id: 22, isRunning: true }];

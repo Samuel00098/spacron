@@ -46,6 +46,111 @@ export function wrapContextBlock(body: string): string {
   return `${OPEN}\n${body.split(OPEN).join('').split(CLOSE).join('')}\n${CLOSE}`;
 }
 
+export interface SideParentSummary {
+  /** Title of the parent chat when branched. */
+  title: string;
+  /** Number of user + assistant messages in the parent chat at branch time. */
+  messageCount: number;
+  /** Concise summary of the parent chat's goal or opening topic. */
+  topic: string;
+  /** Short snippet of the most recent exchange in the parent chat, when distinct from topic. */
+  latest?: string;
+  /** Recent files touched in the parent chat (short display paths, up to 4). */
+  filesTouched?: string[];
+  /** Number of leading journal items inherited from the parent chat (hidden in side-chat UI). */
+  inheritedItemCount: number;
+  /** Last inherited journal item id so filtering stays exact across reloads. */
+  inheritedLastId?: string | null;
+}
+
+function compactSummaryText(raw: string, maxChars: number): string {
+  const cleaned = raw
+    .replace(/```[\s\S]*?```/g, ' [code] ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  if (cleaned.length <= maxChars) return cleaned;
+  const cut = cleaned.slice(0, maxChars - 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > maxChars * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
+function shortFileLabel(path: string): string {
+  const parts = path.replace(/\\/g, '/').split('/').filter(Boolean);
+  return parts.length <= 2 ? parts.join('/') : parts.slice(-2).join('/');
+}
+
+/**
+ * Summarize the parent conversation for a compact banner at the top of a side
+ * chat, so the side chat can hide the copied parent transcript and show only
+ * the side question(s) and replies while keeping full context on the wire.
+ */
+export function buildSideParentSummary(input: {
+  title?: string | null;
+  goal?: string | null;
+  items: readonly (ContextEntry & { id?: string })[];
+  filesTouched?: readonly string[];
+}): SideParentSummary | null {
+  const spoken: Array<{ who: 'user' | 'assistant'; text: string }> = [];
+  for (const entry of input.items) {
+    const who = entry.kind ?? entry.role;
+    if (entry.pending || (who !== 'user' && who !== 'assistant')) continue;
+    const raw = entry.text ?? '';
+    const text = (who === 'user' ? typedPrompt(raw) : stripSideChatContext(raw)).trim();
+    if (!text) continue;
+    spoken.push({ who, text });
+  }
+  const goalText = input.goal ? compactSummaryText(input.goal, 180) : '';
+  if (!input.items.length && !goalText) return null;
+
+  const firstUser = spoken.find((entry) => entry.who === 'user');
+  const title = (input.title ?? '').trim() || 'Main chat';
+  const topic = goalText
+    || (firstUser ? compactSummaryText(firstUser.text, 180) : '')
+    || (spoken[0] ? compactSummaryText(spoken[0].text, 180) : '')
+    || title;
+
+  const lastAssistant = [...spoken].reverse().find((entry) => entry.who === 'assistant');
+  const lastUser = [...spoken].reverse().find((entry) => entry.who === 'user');
+  const latestCandidate = lastAssistant
+    ? compactSummaryText(lastAssistant.text, 200)
+    : lastUser && lastUser !== firstUser
+      ? compactSummaryText(lastUser.text, 200)
+      : '';
+  const latest = latestCandidate && latestCandidate !== topic && !topic.startsWith(latestCandidate.slice(0, 60))
+    ? latestCandidate
+    : undefined;
+
+  const files = [...new Set((input.filesTouched ?? []).map(shortFileLabel).filter(Boolean))].slice(0, 4);
+  const lastItem = input.items[input.items.length - 1];
+  return {
+    title,
+    messageCount: spoken.length,
+    topic,
+    ...(latest ? { latest } : {}),
+    ...(files.length ? { filesTouched: files } : {}),
+    inheritedItemCount: input.items.length,
+    inheritedLastId: lastItem?.id ?? null,
+  };
+}
+
+/** Return only the side chat's own items, omitting the copied parent transcript. */
+export function sliceSideOwnItems<T extends { id: string }>(
+  items: readonly T[],
+  summary: SideParentSummary | null | undefined,
+): T[] {
+  if (!summary || summary.inheritedItemCount <= 0) return items.slice();
+  if (summary.inheritedLastId) {
+    const index = items.findIndex((item) => item.id === summary.inheritedLastId);
+    if (index >= 0) return items.slice(index + 1);
+  }
+  return items.slice(summary.inheritedItemCount);
+}
+
 /** The newest user and assistant messages as one block, or null when there are none. */
 export function buildSideChatContext(entries: readonly ContextEntry[]): string | null {
   const lines = conversationLines(entries);
