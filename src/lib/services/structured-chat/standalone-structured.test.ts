@@ -369,6 +369,15 @@ describe('project list chats', () => {
     h.invoke.mockResolvedValue(undefined);
   });
 
+  it('starts a new chat with the model its project used last, per project', () => {
+    createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude', model: 'opus', effort: 'high' });
+    createProjectListChatRecord({ projectId: 'proj-2', cwd: 'C:/Projects/Other', provider: 'claude', model: 'haiku' });
+    const next = createProjectListChat('proj-1', 'C:/Projects/App');
+    expect(next.model).toBe('opus');
+    expect(next.effort).toBe('high');
+    expect(createProjectListChat('proj-3', 'C:/Projects/New').model).toBeNull();
+  });
+
   it('assigns an Arena competitor its own browser on startup', async () => {
     const rec = createProjectListChatRecord({ arena: true, projectId: 'arena', cwd: '/arena/1', provider: 'claude' });
     await sendStandaloneStructuredMessage(rec.id, 'Check the site');
