@@ -2599,6 +2599,22 @@ export default function AppShell() {
     if (opened || prev.surface !== storeRightSurface) followStoreSurface(storeRightSurface);
   }, [rightSidebarOpen, storeRightSurface, projectSwitching]);
 
+  // The page picked in the browser's own strip belongs to this thread's Browser
+  // tab: remember it there, or coming back would select the page the tab was
+  // opened with instead of the one left showing.
+  const livePreviewPageId = useStore(activePreviewTabId);
+  const lastPreviewPageRef = useRef(livePreviewPageId);
+  useEffect(() => {
+    const changed = lastPreviewPageRef.current !== livePreviewPageId;
+    lastPreviewPageRef.current = livePreviewPageId;
+    if (!changed || projectSwitching || !rightSidebarOpen) return;
+    const tab = activeRightTab;
+    if (!tab || tab.surface !== 'preview' || tab.previewTabId === livePreviewPageId) return;
+    if (!get(previewTabs).some((page) => page.id === livePreviewPageId)) return;
+    setRightTabs((tabs) => tabs.map((item) => (item.id === tab.id ? { ...item, previewTabId: livePreviewPageId } : item)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [livePreviewPageId, projectSwitching]);
+
   // --- Each chat keeps its own sidebar ---------------------------------------
   // Saved while a chat is on screen, put back when it returns. A chat seen for
   // the first time starts with it closed; only at launch does it keep what the
