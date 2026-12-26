@@ -3184,6 +3184,18 @@ fn parse_upstream_track(track: &str) -> (usize, usize) {
     (ahead, behind)
 }
 
+/// Extract a `<remote>/<branch>` name from a `refs/remotes/...` full refname,
+/// dropping remote `HEAD` symrefs (such as `refs/remotes/origin/HEAD`, which
+/// git's `%(refname:short)` shortens to bare `origin`) and any ref without a
+/// branch segment.
+fn parse_remote_branch_ref(full_ref: &str) -> Option<String> {
+    let rest = full_ref.trim().strip_prefix("refs/remotes/")?;
+    if rest.is_empty() || rest == "HEAD" || rest.ends_with("/HEAD") || !rest.contains('/') {
+        return None;
+    }
+    Some(rest.to_string())
+}
+
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_branches(
     project_id: String,
@@ -3220,15 +3232,15 @@ pub fn workspace_git_branches(
         }
         // The full refname is what distinguishes a local branch from a
         // remote-tracking one; the short form alone is ambiguous (a local
-        // branch may legitimately be named "origin/thing").
-        let is_remote = parts[0].trim().starts_with("refs/remotes/");
+        // branch may legitimately be named "origin/thing") and also collapses
+        // `refs/remotes/origin/HEAD` to bare `"origin"`.
+        let full_ref = parts[0].trim();
+        let is_remote = full_ref.starts_with("refs/remotes/");
         let name = parts[1].trim().to_string();
         let is_head = parts[2].trim() == "*";
         if is_remote {
-            // refs/remotes entries are already short ("origin/main"); drop the
-            // origin/HEAD symref, which is not a branch anyone can check out.
-            if !name.contains("/HEAD") {
-                remote.push(name);
+            if let Some(remote_name) = parse_remote_branch_ref(full_ref) {
+                remote.push(remote_name);
             }
             continue;
         }
@@ -4538,6 +4550,25 @@ mod tests {
         assert_eq!(parse_upstream_track(""), (0, 0));
         assert_eq!(parse_upstream_track("[gone]"), (0, 0));
         assert_eq!(parse_upstream_track("[ahead lots]"), (0, 0));
+    }
+
+    #[test]
+    fn parses_remote_branch_refs_and_drops_head_symrefs() {
+        // Git shortens `refs/remotes/origin/HEAD` to bare `origin` under
+        // `%(refname:short)`. Filtering on the full ref drops the HEAD symref
+        // so `origin` never appears as a checkoutable remote branch.
+        assert_eq!(parse_remote_branch_ref("refs/remotes/origin/HEAD"), None);
+        assert_eq!(parse_remote_branch_ref("refs/remotes/upstream/HEAD"), None);
+        assert_eq!(parse_remote_branch_ref("refs/remotes/origin"), None);
+        assert_eq!(parse_remote_branch_ref("refs/heads/main"), None);
+        assert_eq!(
+            parse_remote_branch_ref("refs/remotes/origin/master"),
+            Some("origin/master".to_string())
+        );
+        assert_eq!(
+            parse_remote_branch_ref("refs/remotes/origin/feature/nested-branch"),
+            Some("origin/feature/nested-branch".to_string())
+        );
     }
 
     // --- stage failures that need the user, not a retry ---

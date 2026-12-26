@@ -822,10 +822,13 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   async function createFromRemote(branch: string) {
     const currentProject = projectRef.current;
     if (!currentProject) return;
-    const localName = branch.split('/').slice(1).join('/');
+    const slashIdx = branch.indexOf('/');
+    const localName = slashIdx > 0 ? branch.slice(slashIdx + 1).trim() : '';
+    if (!localName || localName === 'HEAD') return;
     try {
       await createBranch(currentProject.id, localName, branch);
       setBranchPickerOpen(false);
+      setBranchError(null);
     } catch (err) {
       setBranchError(String(err));
     }
@@ -1036,7 +1039,12 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   }
 
   const filteredLocalBranches = (branches?.local ?? []).filter((branch) => branch.toLowerCase().includes(branchSearch.toLowerCase()));
-  const filteredRemoteBranches = (branches?.remote ?? []).filter((branch) => branch.toLowerCase().includes(branchSearch.toLowerCase()));
+  const filteredRemoteBranches = (branches?.remote ?? []).filter(
+    (branch) =>
+      branch.includes('/') &&
+      !branch.endsWith('/HEAD') &&
+      branch.toLowerCase().includes(branchSearch.toLowerCase()),
+  );
 
   return (
     <>
