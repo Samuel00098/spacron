@@ -3172,6 +3172,8 @@ pub struct GitBranchInfo {
     pub current: String,
     pub local: Vec<String>,
     pub remote: Vec<String>,
+    /// Local branches currently checked out in another linked git worktree.
+    pub worktree_branches: Vec<String>,
     /// Tracking branch (e.g. "origin/main"), or None if the current branch isn't
     /// published / has no upstream configured.
     pub upstream: Option<String>,
@@ -3214,33 +3216,21 @@ fn parse_remote_branch_ref(full_ref: &str) -> Option<String> {
     Some(rest.to_string())
 }
 
-#[spacron_rpc_macro::spacron_command(async)]
-pub fn workspace_git_branches(
-    project_id: String,
-    state: State<AppState>,
-) -> Result<GitBranchInfo, String> {
-    let root_path = get_project_path(&project_id, &state)?;
-    if !root_path.join(".git").exists() {
-        return Err("Not a git repository".to_string());
-    }
-    // One `for-each-ref` yields the branch lists *and* the current branch's
-    // upstream and ahead/behind counts. This used to be four separate git
-    // processes (branch -a, remote, rev-parse @{u}, rev-list) — ~1 s on a large
-    // repo, and the Source Control panel calls it on every refresh.
-    let output = git_base()
-        .args([
-            "for-each-ref",
-            "--format=%(refname)|||%(refname:short)|||%(HEAD)|||%(upstream:short)|||%(upstream:track)",
-            "refs/heads",
-            "refs/remotes",
-        ])
-        .current_dir(&root_path)
-        .output()
-        .map_err(|e| e.to_string())?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
+struct ParsedForEachRefBranches {
+    current: String,
+    local: Vec<String>,
+    remote: Vec<String>,
+    worktree_branches: Vec<String>,
+    upstream: Option<String>,
+    ahead: usize,
+    behind: usize,
+}
+
+fn parse_for_each_ref_branches(stdout: &str) -> ParsedForEachRefBranches {
     let mut current = String::new();
     let mut local = Vec::new();
     let mut remote = Vec::new();
+    let mut worktree_branches = Vec::new();
     let mut upstream: Option<String> = None;
     let (mut ahead, mut behind) = (0usize, 0usize);
     for line in stdout.lines() {
@@ -3276,9 +3266,66 @@ pub fn workspace_git_branches(
                 ahead = a;
                 behind = b;
             }
+        } else if parts
+            .get(5)
+            .map(|wt| !wt.trim().is_empty())
+            .unwrap_or(false)
+        {
+            worktree_branches.push(name.clone());
         }
         local.push(name);
     }
+    ParsedForEachRefBranches {
+        current,
+        local,
+        remote,
+        worktree_branches,
+        upstream,
+        ahead,
+        behind,
+    }
+}
+
+/// Turn a failed `git switch` stderr into a clear, actionable message when
+/// the target branch is locked by another worktree, without leaking filesystem
+/// paths.
+fn classify_checkout_error(branch: &str, stderr: &str) -> String {
+    if stderr.to_lowercase().contains("already used by worktree") {
+        return format!(
+            "Branch '{}' is already checked out in another worktree. Git only allows a branch in one worktree at a time — use that worktree or remove it first.",
+            branch
+        );
+    }
+    sanitize_git_error(stderr)
+}
+
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn workspace_git_branches(
+    project_id: String,
+    state: State<AppState>,
+) -> Result<GitBranchInfo, String> {
+    let root_path = get_project_path(&project_id, &state)?;
+    if !root_path.join(".git").exists() {
+        return Err("Not a git repository".to_string());
+    }
+    // One `for-each-ref` yields the branch lists, linked-worktree occupancy,
+    // and the current branch's upstream and ahead/behind counts. This used to
+    // be four separate git processes (branch -a, remote, rev-parse @{u},
+    // rev-list) — ~1 s on a large repo, and the Source Control panel calls it
+    // on every refresh.
+    let output = git_base()
+        .args([
+            "for-each-ref",
+            "--format=%(refname)|||%(refname:short)|||%(HEAD)|||%(upstream:short)|||%(upstream:track)|||%(worktreepath)",
+            "refs/heads",
+            "refs/remotes",
+        ])
+        .current_dir(&root_path)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let parsed = parse_for_each_ref_branches(&stdout);
+    let mut current = parsed.current;
 
     // A detached HEAD marks no ref, so nothing above set `current`.
     if current.is_empty() {
@@ -3294,11 +3341,12 @@ pub fn workspace_git_branches(
 
     Ok(GitBranchInfo {
         current,
-        local,
-        remote,
-        upstream,
-        ahead,
-        behind,
+        local: parsed.local,
+        remote: parsed.remote,
+        worktree_branches: parsed.worktree_branches,
+        upstream: parsed.upstream,
+        ahead: parsed.ahead,
+        behind: parsed.behind,
         has_remote,
     })
 }
@@ -3323,7 +3371,10 @@ pub fn workspace_git_checkout(
     if output.status.success() {
         Ok(format!("Switched to branch '{}'", branch))
     } else {
-        Err(sanitize_git_error(&String::from_utf8_lossy(&output.stderr)))
+        Err(classify_checkout_error(
+            &branch,
+            &String::from_utf8_lossy(&output.stderr),
+        ))
     }
 }
 
@@ -4587,6 +4638,34 @@ mod tests {
             parse_remote_branch_ref("refs/remotes/origin/feature/nested-branch"),
             Some("origin/feature/nested-branch".to_string())
         );
+    }
+
+    #[test]
+    fn parses_for_each_ref_worktree_branches_without_marking_current() {
+        let stdout = "\
+refs/heads/master|||master|||*|||origin/master|||[ahead 1]|||C:/repo
+refs/heads/feature/free|||feature/free||| |||||||||
+refs/heads/thread/agent-5f4178|||thread/agent-5f4178||| |||||||||C:/repo/.spacron/worktrees/thread-agent-5f4178
+refs/remotes/origin/HEAD|||origin||| |||||||||
+refs/remotes/origin/master|||origin/master||| |||||||||
+";
+        let parsed = parse_for_each_ref_branches(stdout);
+        assert_eq!(parsed.current, "master");
+        assert_eq!(parsed.local, vec!["master", "feature/free", "thread/agent-5f4178"]);
+        assert_eq!(parsed.worktree_branches, vec!["thread/agent-5f4178"]);
+        assert_eq!(parsed.remote, vec!["origin/master"]);
+        assert_eq!(parsed.upstream.as_deref(), Some("origin/master"));
+        assert_eq!((parsed.ahead, parsed.behind), (1, 0));
+    }
+
+    #[test]
+    fn classifies_worktree_checkout_conflict_without_leaking_paths() {
+        let stderr = "fatal: 'thread/agent-5f4178' is already used by worktree at 'C:/Users/sam/My Repo/.spacron/worktrees/thread-agent-5f4178'\n";
+        let msg = classify_checkout_error("thread/agent-5f4178", stderr);
+        assert!(msg.contains("thread/agent-5f4178"));
+        assert!(msg.contains("already checked out in another worktree"));
+        assert!(!msg.contains("C:/Users"));
+        assert!(!msg.contains("[path redacted]"));
     }
 
     // --- stage failures that need the user, not a retry ---

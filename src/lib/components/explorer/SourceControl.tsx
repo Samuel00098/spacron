@@ -31,6 +31,7 @@ import { useGitStatusCache, type GitStatusData as GitStatus, type GitLogEntry } 
 import { cleanupStaleWorktrees } from '$lib/stores/orchestrator';
 import { getAgentRoster } from '$lib/stores/runs';
 import { allProjectSettings, getProjectConfig, projectConfigFor, DEFAULT_SOURCE_CONTROL_SETTINGS } from '$lib/stores/projectSettings';
+import { worktreesByProject } from '$lib/stores/projectWorktrees';
 import { get } from '$lib/stores/storeCompat';
 import { openSettings } from '$lib/stores/layout';
 import { IssueIcon } from '../workspace/tasks/TasksIcons';
@@ -83,6 +84,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const project = useStore(activeProject);
   const projectId = useStore(activeProjectId);
   const branches = useStore(branchInfo);
+  const allWorktrees = useStore(worktreesByProject);
   const provider = useStore(aiProvider);
   const model = useStore(currentAiModel);
   const github = useGithubSignIn();
@@ -807,15 +809,34 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     }
   }
 
+  function formatBranchActionError(err: unknown, branch: string): string {
+    const raw = String(err);
+    if (raw.toLowerCase().includes('already used by worktree')) {
+      return `Branch '${branch}' is already checked out in another worktree. Git only allows a branch in one worktree at a time — use that worktree or remove it first.`;
+    }
+    return raw;
+  }
+
   async function switchBranch(branch: string) {
     const currentProject = projectRef.current;
     if (!currentProject) return;
+    if (worktreeBranchSet.has(branch)) {
+      setBranchError(
+        `Branch '${branch}' is already checked out in another worktree. Git only allows a branch in one worktree at a time — use that worktree or remove it first.`,
+      );
+      return;
+    }
+    if (branch === branchesRef.current?.current) {
+      setBranchPickerOpen(false);
+      setBranchError(null);
+      return;
+    }
     try {
       await checkoutBranch(currentProject.id, branch);
       setBranchPickerOpen(false);
       setBranchError(null);
     } catch (err) {
-      setBranchError(String(err));
+      setBranchError(formatBranchActionError(err, branch));
     }
   }
 
@@ -827,6 +848,12 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     if (!localName || localName === 'HEAD') return;
     const currentBranches = branchesRef.current;
     const hasLocal = currentBranches?.local.includes(localName) ?? false;
+    if (hasLocal && worktreeBranchSet.has(localName)) {
+      setBranchError(
+        `Branch '${localName}' is already checked out in another worktree. Git only allows a branch in one worktree at a time — use that worktree or remove it first.`,
+      );
+      return;
+    }
     try {
       if (hasLocal) {
         if (currentBranches?.current !== localName) {
@@ -838,7 +865,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       setBranchPickerOpen(false);
       setBranchError(null);
     } catch (err) {
-      setBranchError(String(err));
+      setBranchError(formatBranchActionError(err, localName));
     }
   }
 
@@ -1046,6 +1073,18 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     return <span key={idx} className="graph-space">{char}</span>;
   }
 
+  const worktreeBranchSet = useMemo(() => {
+    const set = new Set<string>(branches?.worktree_branches ?? []);
+    if (projectId) {
+      for (const wt of allWorktrees[projectId] ?? []) {
+        if (!wt.is_main && wt.branch && wt.branch !== branches?.current) {
+          set.add(wt.branch);
+        }
+      }
+    }
+    return set;
+  }, [branches?.worktree_branches, branches?.current, allWorktrees, projectId]);
+
   const filteredLocalBranches = (branches?.local ?? []).filter((branch) => branch.toLowerCase().includes(branchSearch.toLowerCase()));
   const filteredRemoteBranches = (branches?.remote ?? []).filter(
     (branch) =>
@@ -1115,32 +1154,46 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
               <div className="branch-picker">
                 <input className="branch-search" type="text" placeholder="Filter branches..." value={branchSearch} onChange={(event) => setBranchSearch(event.target.value)} />
                 <div className="branch-list">
-                  {filteredLocalBranches.map((branch) => (
-                    <div key={branch} className={`branch-item${branch === branches?.current ? ' current' : ''}`}>
-                      <button className="branch-item-name" onClick={() => void switchBranch(branch)}>
-                        {branch === branches?.current && (
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-                            <polyline points="20 6 9 17 4 12" />
-                          </svg>
-                        )}
-                        <span className="branch-label">{branch}</span>
-                      </button>
-                      {branch !== branches?.current && (
-                        deleteConfirmBranch === branch ? (
-                          <span className="delete-confirm-row">
-                            <button className="delete-yes" onClick={() => void confirmDeleteBranch(branch)}>Delete</button>
-                            <button className="delete-no" onClick={() => setDeleteConfirmBranch(null)}>Cancel</button>
-                          </span>
-                        ) : (
-                          <button className="branch-delete-btn" onClick={() => setDeleteConfirmBranch(branch)} title="Delete branch">
-                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                              <polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" /><path d="M10 11v6M14 11v6" />
+                  {filteredLocalBranches.map((branch) => {
+                    const isCurrent = branch === branches?.current;
+                    const inWorktree = !isCurrent && worktreeBranchSet.has(branch);
+                    return (
+                      <div key={branch} className={`branch-item${isCurrent ? ' current' : ''}${inWorktree ? ' in-worktree' : ''}`}>
+                        <button
+                          className="branch-item-name"
+                          disabled={inWorktree}
+                          title={
+                            inWorktree
+                              ? `Branch '${branch}' is checked out in another worktree — Git only allows a branch in one worktree at a time`
+                              : undefined
+                          }
+                          onClick={() => void switchBranch(branch)}
+                        >
+                          {isCurrent && (
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+                              <polyline points="20 6 9 17 4 12" />
                             </svg>
-                          </button>
-                        )
-                      )}
-                    </div>
-                  ))}
+                          )}
+                          <span className="branch-label">{branch}</span>
+                          {inWorktree && <span className="branch-worktree-badge">worktree</span>}
+                        </button>
+                        {!isCurrent && !inWorktree && (
+                          deleteConfirmBranch === branch ? (
+                            <span className="delete-confirm-row">
+                              <button className="delete-yes" onClick={() => void confirmDeleteBranch(branch)}>Delete</button>
+                              <button className="delete-no" onClick={() => setDeleteConfirmBranch(null)}>Cancel</button>
+                            </span>
+                          ) : (
+                            <button className="branch-delete-btn" onClick={() => setDeleteConfirmBranch(branch)} title="Delete branch">
+                              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                                <polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" /><path d="M10 11v6M14 11v6" />
+                              </svg>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    );
+                  })}
                   {filteredRemoteBranches.length > 0 && (
                     <>
                       <div className="branch-section-label">Remote</div>

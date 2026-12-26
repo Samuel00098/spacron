@@ -256,6 +256,24 @@
   font-style: italic;
 }
 
+.source-control .branch-item.in-worktree .branch-item-name {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.78;
+}
+
+.source-control .branch-worktree-badge {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  line-height: 1.2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-muted);
+  text-transform: lowercase;
+}
+
 .source-control .branch-delete-btn {
   display: flex;
   align-items: center;

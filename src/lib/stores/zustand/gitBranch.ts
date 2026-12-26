@@ -4,6 +4,7 @@ export interface GitBranchInfo {
   current: string;
   local: string[];
   remote: string[];
+  worktree_branches?: string[];
   upstream: string | null;
   ahead: number;
   behind: number;
