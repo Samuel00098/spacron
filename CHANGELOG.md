@@ -2,6 +2,29 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.10] - 2026-12-26
+
+Spacron 6.0.10 makes switching chats feel steady. The layout stays where it is and only the chat inside it changes, and the right sidebar can now expand across the workspace. Browser tabs have a new look. Android stays on 1.0.14.
+
+### Desktop
+
+- **Switch chats without a redraw.** Spacron keeps one chat view on screen and swaps the conversation inside it. The right sidebar appears together with the chat instead of sliding in. Each chat still keeps its own draft, queued messages and model choice.
+- **Expand the right sidebar.** Give files, a browser or an editor the whole workspace while the left navigation stays available. Spacron remembers the expanded state for each chat, including after a restart.
+- **Clearer browser tabs.** Tabs show the page title and icon, and the tabs and toolbar follow your app colours. The banner that appeared on slow pages is gone.
+- **More useful History.** Open a chat's project folder even when it is not in Spacron yet. Antigravity CLI chats show which accounts they can continue in. When the original account was not recorded, History marks the email as the current profile, so you can tell the two apart.
+- **Tidier settings and bots.** AI provider accounts and source control settings fit narrow and wide panels, with account actions beside the email. Three pinned bots fit across the sidebar.
+
+### Fixed
+
+- **Drafts after a quick switch.** The last words you typed could be lost if you changed chats straight away. They are now saved with the chat you typed them in.
+- **Browser size between chats.** A browser page keeps its size while its chat is hidden.
+- **YouTube playing the wrong video.** If the player stays on the previous video after you pick another one in the same tab, Spacron reloads the page.
+- **Title requests in History.** The prompts Spacron sends to name a chat no longer show up as chats.
+
+### Android
+
+- **No changes in this release.** The download is the same Android 1.0.14 app that came with 6.0.8 and 6.0.9.
+
 ## [v6.0.9] - 2026-12-26
 
 Spacron 6.0.9 stops old chats from disappearing. Project chats are now kept until you delete them or choose a deletion period, and the update card shows what changed in the new version. Android stays on 1.0.14.
