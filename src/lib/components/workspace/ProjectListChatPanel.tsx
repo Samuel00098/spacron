@@ -56,8 +56,9 @@ export default function ProjectListChatPanel() {
   const liveRecord = useStructuredSessionRecord(virtualPaneId ?? 0);
   // New worktree mode (like T3 Code): the checkout is made on the first send.
   const [newWorktree, setNewWorktree] = useState(false);
+  const [newWorktreeBase, setNewWorktreeBase] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
-  useEffect(() => { setNewWorktree(false); }, [activeId]);
+  useEffect(() => { setNewWorktree(false); setNewWorktreeBase(null); }, [activeId]);
 
   // The chat was deleted or archived elsewhere: nothing left to show.
   // Another chat of the project opens in its place.
@@ -114,9 +115,11 @@ export default function ProjectListChatPanel() {
     try {
       const created = await createThreadWorktree({
         projectId: project.id, threadId: record!.id, title: record!.title, firstMessage,
+        baseRef: newWorktreeBase, onWarning: (message) => showToast(message, 'warning', 8000),
       });
       await selectDraftCheckout(record!.id, created.path);
       setNewWorktree(false);
+      setNewWorktreeBase(null);
       showToast(`Worktree ready · ${created.branch}. Use Merge after review to bring changes into ${created.baseBranch}.`, 'success');
       return created.path;
     } finally {
@@ -212,6 +215,8 @@ export default function ProjectListChatPanel() {
             project={project}
             newWorktree={newWorktree}
             onNewWorktreeChange={setNewWorktree}
+            newWorktreeBase={newWorktreeBase}
+            onNewWorktreeBaseChange={setNewWorktreeBase}
             preparing={preparing}
             onSelectPath={(path) => {
               setPreparing(true);

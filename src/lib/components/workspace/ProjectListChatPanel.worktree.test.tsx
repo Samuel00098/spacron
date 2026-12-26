@@ -12,6 +12,9 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock('$lib/react/useStore', () => ({ useStore: (value: unknown) => value }));
 vi.mock('$lib/stores/workspace', () => ({ projects: new Map([['p', { id: 'p', root_path: '/repo' }]]) }));
+vi.mock('$lib/stores/gitBranch', () => ({
+  branchInfo: { current: 'master', upstream: 'origin/master', remote: ['origin/master'] }, refreshBranches: vi.fn(),
+}));
 vi.mock('$lib/stores/chatNavigation', () => ({ projectListChat: { projectId: 'p', recordId: 'c' } }));
 vi.mock('$lib/stores/chatViewSettings', () => ({ chatShowWorkspace: false }));
 vi.mock('$lib/stores/notification', () => ({ showToast: h.toast }));
@@ -61,6 +64,16 @@ it('routes a ready agent through worktree creation on first send only', async ()
   expect(h.move).toHaveBeenCalledWith('c', '/repo/.spacron/worktrees/example');
   expect(h.move.mock.invocationCallOrder[0]).toBeLessThan(h.send.mock.invocationCallOrder[0]);
   expect(h.direct).not.toHaveBeenCalled();
+});
+
+it('starts the new worktree from the remote branch when that is picked', async () => {
+  render(<ProjectListChatPanel />);
+  fireEvent.click(screen.getByText('Current checkout'));
+  fireEvent.click(await screen.findByText('New worktree'));
+  fireEvent.click(await screen.findByText('From local master'));
+  fireEvent.click(await screen.findByText('From remote origin/master'));
+  fireEvent.click(screen.getByText('Send'));
+  await waitFor(() => expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ baseRef: 'origin/master' })));
 });
 
 it('does not deliver to the original agent if switching folders fails', async () => {

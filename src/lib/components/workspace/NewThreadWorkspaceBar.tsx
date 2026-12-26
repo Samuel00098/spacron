@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown';
 import { useStore } from '$lib/react/useStore';
 import { listChatTrees, useChatWorkspace, type ChatTree } from './chatWorkspace';
+import { branchInfo, refreshBranches } from '$lib/stores/gitBranch';
 import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
 
 /**
@@ -10,7 +11,7 @@ import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/project
  * and the branch picker lists every worktree of the project to start in. It is only
  * drawn before the first message; after that the thread is bound to its tree.
  */
-export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, project, accessControl, newWorktree, onNewWorktreeChange, preparing }: {
+export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, project, accessControl, newWorktree, onNewWorktreeChange, newWorktreeBase, onNewWorktreeBaseChange, preparing }: {
   /** Folder the thread will start in; null or the project root means the main checkout. */
   selectedPath: string | null;
   /** Pick an existing worktree (null = the main checkout). */
@@ -20,6 +21,9 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
   /** Draft mode: the worktree is made on the first send, not on click. */
   newWorktree: boolean;
   onNewWorktreeChange: (value: boolean) => void;
+  /** Remote branch the new worktree starts from; null means the local branch. */
+  newWorktreeBase: string | null;
+  onNewWorktreeBaseChange: (value: string | null) => void;
   preparing: boolean;
 }) {
   const lists = useStore(worktreesByProject);
@@ -59,6 +63,16 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
   const label = selected?.branch || selected?.name || 'main';
   const shown = [...(own ? [own] : []), ...worktrees].filter((row) => `${row.branch ?? ''} ${row.name}`.toLowerCase().includes(query.trim().toLowerCase()));
 
+  // The remote copy of the branch the project is on, if it has one.
+  const branches = useStore(branchInfo);
+  const remoteRef = [branches?.upstream, branches?.current && `origin/${branches.current}`]
+    .find((ref) => ref && branches?.remote.includes(ref)) || null;
+  useEffect(() => { if (newWorktree) void refreshBranches(project.id); }, [newWorktree, project.id]);
+  useEffect(() => {
+    if (newWorktreeBase && newWorktreeBase !== remoteRef) onNewWorktreeBaseChange(null);
+  }, [newWorktreeBase, remoteRef, onNewWorktreeBaseChange]);
+  const localName = main?.branch || main?.name || 'main';
+
   const choose = (path: string | null, branch: string | null) => {
     onSelectPath(path, branch);
     setOpen(false);
@@ -82,9 +96,21 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
         disableTooltips
       />
       <span className="new-thread-spacer" />
-      {newWorktree ? (
+      {newWorktree && remoteRef && !preparing ? (
+        <Dropdown
+          value={newWorktreeBase ? 'remote' : 'local'}
+          options={[
+            { value: 'local', label: `From local ${localName}`, sublabel: 'Your commits on this computer' },
+            { value: 'remote', label: `From remote ${remoteRef}`, sublabel: 'Latest version, downloaded when you send' },
+          ]}
+          onChange={(value) => onNewWorktreeBaseChange(value === 'remote' ? remoteRef : null)}
+          ariaLabel="Start the new worktree from"
+          boundarySelector=".chat-mode-panel"
+          disableTooltips
+        />
+      ) : newWorktree ? (
         <span className="new-thread-branch-btn static" title="The new worktree is created from the checked-out branch when you send">
-          <span aria-hidden="true">⑂</span> {preparing ? 'Creating worktree…' : `On send · from ${main?.branch || main?.name || 'main'}`}
+          <span aria-hidden="true">⑂</span> {preparing ? 'Creating worktree…' : `On send · from ${localName}`}
         </span>
       ) : (
       <div className="new-thread-branch" ref={branchRef}>

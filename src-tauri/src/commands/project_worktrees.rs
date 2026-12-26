@@ -415,6 +415,23 @@ fn refresh_base(root: &Path, base: &str) -> Result<(String, Option<String>), Str
     Err(format!("Base \"{base}\" was not found. Check your network and try again."))
 }
 
+/// The commit a chat worktree starts from when it is based on a remote branch
+/// (`origin/master`), fetched first. The second value says when it may be stale.
+pub(crate) fn remote_start_commit(root: &Path, base: &str) -> Result<(String, Option<String>), String> {
+    if base.starts_with('-') || split_remote_ref(root, base).is_none() {
+        return Err(format!("\"{base}\" is not a branch on a remote of this project."));
+    }
+    let (resolved, warning) = refresh_base(root, base)?;
+    let full = if resolved == base {
+        format!("refs/remotes/{}", base.strip_prefix("refs/remotes/").unwrap_or(base))
+    } else {
+        format!("refs/heads/{resolved}")
+    };
+    let commit = git_out(root, &["rev-parse", "--verify", &format!("{full}^{{commit}}")])
+        .ok_or_else(|| format!("Base \"{base}\" was not found. Check your network and try again."))?;
+    Ok((commit, warning))
+}
+
 /// Parsed `git worktree list --porcelain`.
 #[derive(Debug, Default, Clone, PartialEq)]
 struct PorcelainEntry {

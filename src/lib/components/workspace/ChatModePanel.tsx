@@ -702,6 +702,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   const [isComposerDragOver, setIsComposerDragOver] = useState(false);
   const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
   const [newWorktreeMode, setNewWorktreeMode] = useState(false);
+  const [newWorktreeBase, setNewWorktreeBase] = useState<string | null>(null);
   const [preparingWorktree, setPreparingWorktree] = useState(false);
   const [pendingSendCount, setPendingSendCount] = useState(0);
   const [answeringRequest, setAnsweringRequest] = useState(false);
@@ -1971,11 +1972,13 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
       try {
         const created = await createThreadWorktree({
           projectId: project.id, threadId: target.id, title: target.title, firstMessage: safeText,
+          baseRef: newWorktreeBase, onWarning: (message) => showToast(message, 'warning', 8000),
         });
         if (!setChatThreadWorktree(target.id, created)) {
           throw new Error('Could not attach the new worktree to this chat. No message was sent.');
         }
         setNewWorktreeMode(false);
+        setNewWorktreeBase(null);
       } catch (error) {
         showToast(error instanceof Error ? error.message : String(error), 'error');
         return;
@@ -2720,7 +2723,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
           <DictationWaveformBar phase={composerDictation} />
           <input ref={fileInputRef} className="chat-mode-file-input" type="file" multiple onChange={(event) => void handleFiles(event.target.files)} />
           {emptyNewThread && !standalone && project
-            ? <NewThreadWorkspaceBar selectedPath={thread?.worktree?.path ?? null} onSelectPath={(path, branch) => { if (!thread) return; const picked = sharedWorktreeAt(project.id, path); setChatThreadWorktree(thread.id, picked && branch ? { ...picked, branch } : picked); }} project={project} accessControl={accessControl} newWorktree={newWorktreeMode} onNewWorktreeChange={setNewWorktreeMode} preparing={preparingWorktree} />
+            ? <NewThreadWorkspaceBar selectedPath={thread?.worktree?.path ?? null} onSelectPath={(path, branch) => { if (!thread) return; const picked = sharedWorktreeAt(project.id, path); setChatThreadWorktree(thread.id, picked && branch ? { ...picked, branch } : picked); }} project={project} accessControl={accessControl} newWorktree={newWorktreeMode} onNewWorktreeChange={setNewWorktreeMode} newWorktreeBase={newWorktreeBase} onNewWorktreeBaseChange={setNewWorktreeBase} preparing={preparingWorktree} />
             : thread && <ThreadWorktreeBar thread={thread} projectId={project?.id ?? ''} />}
           <div className="chat-mode-composer-footer">
             <div className="chat-mode-composer-settings">

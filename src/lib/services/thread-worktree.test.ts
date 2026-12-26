@@ -73,6 +73,17 @@ describe('thread worktrees', () => {
     });
   });
 
+  it('starts from a remote branch when asked, and passes on a warning', async () => {
+    backendMock.mockResolvedValueOnce({ path: '/w', base_branch: 'master', warning: 'Could not fetch' });
+    const onWarning = vi.fn();
+    const tree = await createThreadWorktree({ projectId: 'proj', threadId: 'chat-abc123', title: 'Fix', baseRef: 'origin/master', onWarning });
+    expect(backendMock).toHaveBeenCalledWith('workspace_git_create_worktree', {
+      projectId: 'proj', branch: tree.branch, baseRef: 'origin/master',
+    });
+    expect(onWarning).toHaveBeenCalledWith('Could not fetch');
+    expect(tree.baseBranch).toBe('master');
+  });
+
   it('derives a stable branch from the thread, not from the clock', () => {
     const first = deriveThreadBranch('thread-42', 'Fix login redirect');
     expect(first).toBe(deriveThreadBranch('thread-42', 'Fix login redirect'));

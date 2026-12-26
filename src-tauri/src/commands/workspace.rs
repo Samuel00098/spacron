@@ -1331,6 +1331,9 @@ pub struct WorktreeInfo {
     pub branch: String,
     pub base_branch: String,
     pub base_commit: String,
+    /// Set when the remote base could not be fetched, so it may be out of date.
+    #[serde(default)]
+    pub warning: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -1358,7 +1361,8 @@ pub(crate) fn require_clean_worktree_source(root: &Path) -> Result<(), String> {
     }
 }
 
-/// Create an isolated git worktree on a fresh branch (forked from current HEAD)
+/// Create an isolated git worktree on a fresh branch (forked from current HEAD,
+/// or from the remote branch `base_ref` names, such as `origin/master`)
 /// for one agent. Returns the worktree's absolute path plus branch metadata, or
 /// an error when the project isn't a git repo (the caller then runs the agent in
 /// the project root instead).
@@ -1367,6 +1371,7 @@ pub fn workspace_git_create_worktree(
     project_id: String,
     branch: String,
     require_clean_source: Option<bool>,
+    base_ref: Option<String>,
     state: State<AppState>,
 ) -> Result<WorktreeInfo, String> {
 
@@ -1392,6 +1397,12 @@ pub fn workspace_git_create_worktree(
         return Err("Invalid branch name".to_string());
     }
 
+    // Fetched before the lock, so a slow network does not hold up other git work.
+    let remote_start = base_ref
+        .as_deref()
+        .map(|base| crate::commands::project_worktrees::remote_start_commit(root_path, base))
+        .transpose()?;
+
     // `git worktree add` writes .git/worktrees and the branch ref; serialize it
     // against the other repo writers.
     let _repo = lock_repo_write(root_path);
@@ -1402,8 +1413,14 @@ pub fn workspace_git_create_worktree(
 
     let base_branch =
         git_capture(root_path, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_else(|| "HEAD".to_string());
-    let base_commit = git_capture(root_path, &["rev-parse", "HEAD"])
-        .ok_or_else(|| "Could not resolve HEAD. The repository has no commits yet.".to_string())?;
+    let (base_commit, warning) = match remote_start {
+        Some(start) => start,
+        None => (
+            git_capture(root_path, &["rev-parse", "HEAD"])
+                .ok_or_else(|| "Could not resolve HEAD. The repository has no commits yet.".to_string())?,
+            None,
+        ),
+    };
 
     let safe_branch = branch.replace('/', "-");
     let worktree_path =
@@ -1421,6 +1438,7 @@ pub fn workspace_git_create_worktree(
             branch: branch.to_string(),
             base_branch,
             base_commit,
+            warning,
         });
     }
 
@@ -1428,10 +1446,11 @@ pub fn workspace_git_create_worktree(
         std::fs::create_dir_all(p).map_err(|e| format!("Failed to create worktree directory: {}", e))?;
     }
 
-    // Fresh branch from HEAD. If the branch already exists (a prior run), fall
+    // Fresh branch from the base commit; by commit, so a remote base does not
+    // become the new branch's upstream. If the branch already exists (a prior run), fall
     // back to checking it out into the new worktree path.
     let output = git_base()
-        .args(["worktree", "add", "-b", branch, &path_str, "HEAD"])
+        .args(["worktree", "add", "-b", branch, &path_str, &base_commit])
         .current_dir(root_path)
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
@@ -1462,6 +1481,7 @@ pub fn workspace_git_create_worktree(
         branch: branch.to_string(),
         base_branch,
         base_commit,
+        warning,
     })
 }
 

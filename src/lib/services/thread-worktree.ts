@@ -236,6 +236,10 @@ export async function createThreadWorktree(args: {
   threadId: string;
   title?: string | null;
   firstMessage?: string;
+  /** A remote branch to start from (`origin/master`), fetched first; the local checkout otherwise. */
+  baseRef?: string | null;
+  /** Told when the remote could not be reached and the start may be out of date. */
+  onWarning?: (message: string) => void;
 }): Promise<ChatThreadWorktree> {
   const label = threadWorktreeLabel(args.title, [{ role: 'user', text: args.firstMessage ?? '' }]);
   const branch = deriveThreadBranch(args.threadId, label);
@@ -246,11 +250,14 @@ export async function createThreadWorktree(args: {
       branch: string;
       base_branch: string;
       base_commit: string;
+      warning?: string | null;
     }>('workspace_git_create_worktree', {
       projectId: args.projectId,
       branch,
+      ...(args.baseRef ? { baseRef: args.baseRef } : {}),
     });
     if (!raw?.path) throw new Error('the checkout has no path');
+    if (raw.warning) args.onWarning?.(raw.warning);
     return {
       path: raw.path,
       branch: raw.branch || branch,

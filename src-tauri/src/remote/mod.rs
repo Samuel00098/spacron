@@ -1326,6 +1326,12 @@ fn git_create_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         return Err("This project is not a Git repository.".to_string());
     }
 
+    let remote_start = args
+        .get("baseRef")
+        .and_then(Value::as_str)
+        .map(|base| crate::commands::project_worktrees::remote_start_commit(workspace, base))
+        .transpose()?;
+
     let _repo = crate::commands::workspace::lock_repo_write(workspace);
     if args.get("requireCleanSource").and_then(Value::as_bool).unwrap_or(false) {
         crate::commands::workspace::require_clean_worktree_source(workspace)?;
@@ -1333,8 +1339,14 @@ fn git_create_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
 
     let base_branch = git_capture(workspace, &["rev-parse", "--abbrev-ref", "HEAD"])
         .unwrap_or_else(|| "HEAD".to_string());
-    let base_commit = git_capture(workspace, &["rev-parse", "HEAD"])
-        .ok_or_else(|| "Could not resolve HEAD. The repository has no commits yet.".to_string())?;
+    let (base_commit, warning) = match remote_start {
+        Some(start) => start,
+        None => (
+            git_capture(workspace, &["rev-parse", "HEAD"])
+                .ok_or_else(|| "Could not resolve HEAD. The repository has no commits yet.".to_string())?,
+            None,
+        ),
+    };
 
     let safe_branch = branch.replace('/', "-");
     let worktree_path = crate::commands::clean_path_buf(
@@ -1349,6 +1361,7 @@ fn git_create_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
             "branch": branch,
             "base_branch": base_branch,
             "base_commit": base_commit,
+            "warning": warning,
         }));
     }
 
@@ -1356,7 +1369,7 @@ fn git_create_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         std::fs::create_dir_all(p).map_err(|e| format!("Failed to create worktree directory: {e}"))?;
     }
 
-    let ok = git_ok(workspace, &["worktree", "add", "-b", branch, &path_str, "HEAD"])
+    let ok = git_ok(workspace, &["worktree", "add", "-b", branch, &path_str, &base_commit])
         || git_ok(workspace, &["worktree", "add", &path_str, branch]);
 
     if !ok {
@@ -1372,6 +1385,7 @@ fn git_create_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         "branch": branch,
         "base_branch": base_branch,
         "base_commit": base_commit,
+        "warning": warning,
     }))
 }
 
@@ -2369,5 +2383,55 @@ mod folder_tests {
         // An empty key is refused before anything is written.
         let err = dispatch_invoke("pasted_secret_save", json!({ "name": "K", "value": "" }), &[]).unwrap_err();
         assert!(!err.contains("unsupported"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod worktree_base_tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = git_cmd()
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[test]
+    fn a_new_worktree_starts_from_the_local_or_the_remote_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let (server, local) = (dir.path().join("server"), dir.path().join("local"));
+        std::fs::create_dir(&server).unwrap();
+        git(&server, &["init", "-q", "-b", "master"]);
+        git(&server, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        git(dir.path(), &["clone", "-q", "server", "local"]);
+        // Each side moves on by itself; the clone has not fetched the server's commit.
+        git(&server, &["commit", "-q", "--allow-empty", "-m", "on the server"]);
+        git(&local, &["commit", "-q", "--allow-empty", "-m", "only here"]);
+
+        let make = |args: Value| git_create_worktree(args, &local);
+        let head = |made: &Value| git(Path::new(made["path"].as_str().unwrap()), &["rev-parse", "HEAD"]);
+
+        let from_local = make(json!({ "branch": "thread/a" })).unwrap();
+        assert_eq!(head(&from_local), git(&local, &["rev-parse", "HEAD"]));
+
+        let from_remote = make(json!({ "branch": "thread/b", "baseRef": "origin/master" })).unwrap();
+        assert_eq!(head(&from_remote), git(&server, &["rev-parse", "HEAD"]));
+        assert_eq!(from_remote["base_branch"], "master");
+        assert!(from_remote["warning"].is_null());
+        // It must not track origin/master, or a push would go there.
+        assert_eq!(git(&local, &["for-each-ref", "--format=%(upstream)", "refs/heads/thread/b"]), "");
+
+        // Offline: the last downloaded copy is used, and it says so.
+        std::fs::rename(&server, dir.path().join("away")).unwrap();
+        let offline = make(json!({ "branch": "thread/c", "baseRef": "origin/master" })).unwrap();
+        assert_eq!(head(&offline), head(&from_remote));
+        assert!(offline["warning"].as_str().unwrap().contains("Could not fetch"));
+
+        assert!(make(json!({ "branch": "thread/d", "baseRef": "master" })).is_err());
     }
 }
