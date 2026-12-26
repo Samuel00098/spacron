@@ -63,6 +63,16 @@ function getGraphColor(idx: number) {
   return graphColors[idx % graphColors.length];
 }
 
+function splitFilePath(filePath: string): { name: string; dir: string } {
+  const normalized = filePath.replace(/\\/g, '/');
+  const lastSlash = normalized.lastIndexOf('/');
+  if (lastSlash === -1) return { name: normalized, dir: '' };
+  return {
+    name: normalized.slice(lastSlash + 1),
+    dir: normalized.slice(0, lastSlash),
+  };
+}
+
 function Spinner({ size = 12 }: { size?: number }) {
   return (
     <svg className="spin" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -108,8 +118,9 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const [isPulling, setIsPulling] = useState(false);
   const [isGeneratingMsg, setIsGeneratingMsg] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [changesExpanded, setChangesExpanded] = useState(true);
-  const [commitsExpanded, setCommitsExpanded] = useState(true);
+  const [activeTab, setActiveTab] = useState<'changes' | 'commits'>('changes');
+  const [commitComposerOpen, setCommitComposerOpen] = useState(false);
+  const [isCommittingAndPushing, setIsCommittingAndPushing] = useState(false);
 
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishName, setPublishName] = useState('');
@@ -204,12 +215,12 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const totalChanges = gitStatus
     ? gitStatus.modified.length + gitStatus.added.length + gitStatus.deleted.length + gitStatus.untracked.length + (gitStatus.conflicted?.length ?? 0)
     : 0;
-
-  // With files on screen the change list gets first claim on the pane height and
-  // scrolls itself; the commit graph takes what's left below it. Only while both
-  // sections are open — a collapsed Commits should give its space back — and only
-  // with real changes, so the "workspace is clean" art doesn't reserve the pane.
-  const changesLead = changesExpanded && commitsExpanded && totalChanges > 0;
+  const totalAdditions = gitStatus?.total_additions ?? 0;
+  const totalDeletions = gitStatus?.total_deletions ?? 0;
+  const totalCommits = useMemo(
+    () => (gitHistory ? gitHistory.filter((entry) => Boolean(entry.hash)).length : 0),
+    [gitHistory],
+  );
 
   useEffect(() => {
     if (selectAllRef.current) {
@@ -235,6 +246,8 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       setDeleteConfirmBranch(null);
       setBranchError(null);
       setCommitMessage('');
+      setCommitComposerOpen(false);
+      setAmendMode(false);
       clearCommitGrace();
       setSelectedFiles(new Set());
       setKnownFiles(new Set());
@@ -627,7 +640,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
    * bulk checkbox. Unchecking a staged file unstages it entirely, which is the
    * one place the checkbox acts more bluntly than the hunk view.
    */
-  async function triggerGitCommit() {
+  async function triggerGitCommit(andPush = false) {
     const id = projectIdRef.current;
     if (!id || !commitMessage.trim() || commitInFlightRef.current) return;
     if (allChangedFiles.length > 0 && selectedCount === 0 && stagedPathsRef.current.size === 0) {
@@ -642,8 +655,10 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
 
     commitInFlightRef.current = true;
     setIsCommitting(true);
+    if (andPush) setIsCommittingAndPushing(true);
     const repoPath = activeRepoPathRef.current;
     showToast(amendMode ? 'Amending last commit...' : 'Committing changes...', 'info');
+    let committed = false;
     try {
       if (toStage.length > 0) {
         await invoke('workspace_git_stage_paths', { projectId: id, paths: toStage, repoPath });
@@ -657,6 +672,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
         amend: amendMode,
         repoPath,
       });
+      committed = true;
       showToast(amendMode ? 'Amended the last commit!' : 'Successfully committed changes!', 'success');
       setCommitMessage('');
       commitMessageRef.current = '';
@@ -664,6 +680,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       // for the next commit is wanted, and there is nothing to restore.
       clearCommitGrace();
       setAmendMode(false);
+      setCommitComposerOpen(false);
       // The next commit needs fresh file and index state. History and branch
       // information can finish loading after the commit button is ready.
       await refreshAll(false, false);
@@ -677,6 +694,11 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     } finally {
       commitInFlightRef.current = false;
       setIsCommitting(false);
+      setIsCommittingAndPushing(false);
+    }
+
+    if (committed && andPush) {
+      await triggerGitPush();
     }
   }
 
@@ -1182,8 +1204,13 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     const isBusy = stagingBusy.has(file);
     const isExpanded = expandedFile === file;
     const id = projectIdRef.current;
+    const { name, dir } = splitFilePath(file);
+    const fileStat = gitStatus?.file_stats?.[file];
+    const adds = fileStat?.[0] ?? 0;
+    const dels = fileStat?.[1] ?? 0;
+
     return (
-      <div key={`${kind}:${file}`} className="sc-file-row">
+      <div key={`${kind}:${file}`} className={`sc-file-row${isExpanded ? ' is-expanded' : ''}`}>
         <div className={`sc-file-item ${kind}${checked ? '' : ' unselected'}${isStaged ? ' staged' : ''}`}>
           <input
             type="checkbox"
@@ -1193,42 +1220,59 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
             title={checked ? 'Exclude from commit' : 'Include in commit'}
             aria-label={`Include ${file} in commit`}
           />
-          {/* Clicking the row shows the diff in place — the diff is the thing you
-              came here to see, not a hop through a second panel. The file icon
-              on the left still opens the raw file for editing. */}
-          <button className="sc-file-open" onClick={() => toggleExpanded(file)} title={`${isExpanded ? 'Hide' : 'Show'} diff for ${file}`}>
+          <button
+            type="button"
+            className="sc-file-open"
+            onClick={() => toggleExpanded(file)}
+            title={`${isExpanded ? 'Hide' : 'Show'} diff for ${file}`}
+          >
             <svg
               className={`sc-file-caret${isExpanded ? ' expanded' : ''}`}
-              width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
+              width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"
             >
               <polyline points="9 18 15 12 9 6" />
             </svg>
-            <FileIcon name={file.split('/').pop() || ''} isDir={false} />
-            <span className="file-path">{file}</span>
-            <span className={`status-badge ${kind}`}>{badge}</span>
+            <FileIcon name={name} isDir={false} />
+            <span className="sc-file-label">
+              <span className="sc-file-name">{name}</span>
+              {dir && <span className="sc-file-dir">{dir}</span>}
+            </span>
           </button>
-          {openable && (
-            <button className="sc-file-diff" onClick={() => void handleFileClick(file)} title={`Open ${file} in the editor`} aria-label={`Open ${file}`}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                <polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" />
-              </svg>
-            </button>
+          {(adds > 0 || dels > 0) && (
+            <span className="sc-file-diffstat" aria-label={`${adds} additions, ${dels} deletions`}>
+              {adds > 0 && <span className="sc-stat-add">+{adds}</span>}
+              {dels > 0 && <span className="sc-stat-del">-{dels}</span>}
+            </span>
           )}
-          <button
-            className="sc-file-stage-toggle"
-            disabled={isBusy || kind === 'conflicted'}
-            onClick={() => void (isStaged ? unstagePaths([file]) : stagePaths([file]))}
-            title={isStaged ? 'Unstage this file' : 'Stage this file'}
-          >
-            {isBusy ? <Spinner size={11} /> : isStaged ? '−' : '+'}
-          </button>
+          <span className={`status-badge ${kind}`} title={kind}>{badge}</span>
+          <span className="sc-file-actions">
+            {openable && (
+              <button
+                type="button"
+                className="sc-file-diff"
+                onClick={() => void handleFileClick(file)}
+                title={`Open ${file} in editor`}
+                aria-label={`Open ${file}`}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              className="sc-file-stage-toggle"
+              disabled={isBusy || kind === 'conflicted'}
+              onClick={() => void (isStaged ? unstagePaths([file]) : stagePaths([file]))}
+              title={isStaged ? 'Unstage this file' : 'Stage this file'}
+            >
+              {isBusy ? <Spinner size={11} /> : isStaged ? '−' : '+'}
+            </button>
+          </span>
         </div>
         {isExpanded && id && (
           <div className="sc-file-expanded-diff">
-            {/* Both sides, always — a file can be *partially* staged (some hunks
-                committed-to, some not), and that split is exactly what this view
-                exists to make visible instead of hiding behind a single flag. */}
             {isStaged && (
               <div className="sc-file-diff-side">
                 <div className="sc-file-diff-side-label">Staged for commit</div>
@@ -1245,7 +1289,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
               </div>
             )}
             <div className="sc-file-diff-side">
-              {isStaged && <div className="sc-file-diff-side-label">Not staged yet</div>}
+              {isStaged && <div className="sc-file-diff-side-label">Unstaged</div>}
               <HunkDiffView
                 projectId={id}
                 repoPath={activeRepoPath}
@@ -1306,67 +1350,168 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       branch.toLowerCase().includes(branchSearch.toLowerCase()),
   );
 
+  const canCommit = !isCommitting && !!commitMessage.trim() && (totalChanges === 0 || selectedCount > 0 || stagedPaths.size > 0);
+
   return (
     <>
       <div className="source-control">
-        <div className="sc-header">
-          <span className="sc-title">Source Control</span>
-          <div className="sc-header-actions">
-            {project && (
-              <button type="button" className="header-btn" title="Open Issues" aria-label="Open Issues" onClick={onOpenIssues}>
-                <IssueIcon size={14} />
-              </button>
-            )}
-            <button type="button" className="header-btn" onClick={() => void triggerGitPull()} title="Pull remote changes (fetch and merge)" aria-label="Pull remote changes" disabled={isPulling}>
-              {isPulling ? (
-                <svg className="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-                </svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-              )}
-            </button>
-            <button className="header-btn" onClick={() => void refreshAll()} title="Refresh Status & History" disabled={isFetchingStatus || isFetchingHistory}>
-              <svg className={isFetchingStatus || isFetchingHistory ? 'spin' : undefined} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="23,4 23,10 17,10" />
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-              </svg>
-            </button>
-          </div>
-        </div>
-
         {project && (
-          <>
-            <div className="branch-bar">
-              <BranchIcon className="branch-icon" />
-              <button className="branch-name-btn" onClick={() => { setBranchPickerOpen((open) => !open); setBranchSearch(''); }} title="Switch branch or worktree">
+          <div className="sc-toolbar">
+            <div className="sc-toolbar-top">
+              <button
+                type="button"
+                className={`branch-name-btn${branchPickerOpen ? ' open' : ''}`}
+                onClick={() => {
+                  setBranchPickerOpen((open) => !open);
+                  setNewBranchMode(false);
+                  setBranchSearch('');
+                }}
+                title="Switch branch or worktree"
+              >
+                <BranchIcon className="branch-icon" />
                 <span className="branch-name-text">{activeBranchLabel}</span>
                 {viewedWorktree && <span className="branch-worktree-badge">worktree</span>}
-              </button>
-              {branches?.has_remote && (
-                isUnpublished ? (
-                  <span className="sync-badge unpublished" title="This branch is not on the remote yet: push to publish it">unpublished</span>
-                ) : (aheadCount > 0 || behindCount > 0) && (
-                  <span className="sync-badge" title={`${aheadCount} ahead / ${behindCount} behind ${branches?.upstream}`}>
-                    {aheadCount > 0 && <span className="ahead">&uarr;{aheadCount}</span>}
-                    {behindCount > 0 && <span className="behind">&darr;{behindCount}</span>}
-                  </span>
-                )
-              )}
-              <button className="branch-new-btn" onClick={() => { setNewBranchMode(true); setNewBranchName(''); setNewBranchFrom(branchesRef.current?.current || ''); setBranchPickerOpen(false); }} title="New branch">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                  <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                <svg className={`sc-branch-chevron${branchPickerOpen ? ' open' : ''}`} width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
                 </svg>
               </button>
+
+              <div className="sc-header-actions">
+                <button
+                  type="button"
+                  className="header-btn"
+                  onClick={() => {
+                    setNewBranchMode((open) => !open);
+                    setNewBranchName('');
+                    setNewBranchFrom(branchesRef.current?.current || '');
+                    setBranchPickerOpen(false);
+                  }}
+                  title="New branch"
+                  aria-label="New branch"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="header-btn"
+                  onClick={() => void triggerGitPull()}
+                  title={behindCount > 0 ? `Pull ${behindCount} incoming commit${behindCount === 1 ? '' : 's'}` : 'Pull remote changes'}
+                  aria-label="Pull remote changes"
+                  disabled={isPulling}
+                >
+                  {isPulling ? (
+                    <Spinner size={13} />
+                  ) : (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" />
+                    </svg>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="header-btn"
+                  onClick={() => void refreshAll()}
+                  title="Refresh status and commits"
+                  aria-label="Refresh status and commits"
+                  disabled={isFetchingStatus || isFetchingHistory}
+                >
+                  <svg className={isFetchingStatus || isFetchingHistory ? 'spin' : undefined} width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="23 4 23 10 17 10" />
+                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="header-btn"
+                  title="Open Issues"
+                  aria-label="Open Issues"
+                  onClick={onOpenIssues}
+                >
+                  <IssueIcon size={13} />
+                </button>
+              </div>
             </div>
+
+            {!notAGitRepo && (
+              <div className="sc-actions-bar">
+                <div className="sc-summary-group">
+                  {totalChanges > 0 ? (
+                    <span className="sc-diff-pill" title={`${totalChanges} changed file${totalChanges === 1 ? '' : 's'}`}>
+                      {totalAdditions > 0 && <span className="sc-stat-add">+{totalAdditions}</span>}
+                      {totalDeletions > 0 && <span className="sc-stat-del">-{totalDeletions}</span>}
+                      {totalAdditions === 0 && totalDeletions === 0 && <span>{totalChanges} {totalChanges === 1 ? 'file' : 'files'}</span>}
+                    </span>
+                  ) : (
+                    <span className="sc-clean-pill">Clean</span>
+                  )}
+                  {branches?.has_remote && (
+                    isUnpublished ? (
+                      <span className="sync-badge unpublished" title="Local branch not published to remote yet">Local</span>
+                    ) : (aheadCount > 0 || behindCount > 0) && (
+                      <span className="sync-badge" title={`${aheadCount} ahead / ${behindCount} behind ${branches?.upstream}`}>
+                        {aheadCount > 0 && <span className="ahead">&uarr;{aheadCount}</span>}
+                        {behindCount > 0 && <span className="behind">&darr;{behindCount}</span>}
+                      </span>
+                    )
+                  )}
+                </div>
+
+                <div className="sc-quick-actions">
+                  <button
+                    type="button"
+                    className={`sc-pill-btn${totalChanges > 0 ? ' primary' : ''}${commitComposerOpen ? ' active' : ''}`}
+                    onClick={() => setCommitComposerOpen((open) => !open)}
+                    aria-expanded={commitComposerOpen}
+                    title={totalChanges > 0 ? 'Open commit message composer' : 'Open commit composer to amend last commit'}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="12" r="4" /><line x1="1.05" y1="12" x2="7" y2="12" /><line x1="17.01" y1="12" x2="22.96" y2="12" />
+                    </svg>
+                    <span>Commit</span>
+                  </button>
+
+                  {needsPublish ? (
+                    <button
+                      type="button"
+                      className="sc-pill-btn"
+                      onClick={() => void openPublish()}
+                      title="Publish this repository to GitHub"
+                    >
+                      <span>Publish</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={`sc-pill-btn${hasUnpushed && totalChanges === 0 ? ' primary' : hasUnpushed ? ' has-unpushed' : ''}`}
+                      onClick={() => void triggerGitPush()}
+                      disabled={isPushing}
+                      title={hasUnpushed ? (isUnpublished ? 'Publish this branch to remote' : `Push ${aheadCount} commit${aheadCount === 1 ? '' : 's'} to remote`) : 'Push to remote'}
+                    >
+                      {isPushing ? (
+                        <Spinner size={11} />
+                      ) : (
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                          <line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" />
+                        </svg>
+                      )}
+                      <span>{isUnpublished ? 'Publish' : `Push${aheadCount > 0 ? ` ${aheadCount}` : ''}`}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {branchPickerOpen && (
               <div className="branch-picker">
-                <input className="branch-search" type="text" placeholder="Filter branches..." value={branchSearch} onChange={(event) => setBranchSearch(event.target.value)} />
+                <input
+                  className="branch-search"
+                  type="text"
+                  placeholder="Search branches or worktrees..."
+                  value={branchSearch}
+                  onChange={(event) => setBranchSearch(event.target.value)}
+                />
                 <div className="branch-list">
                   {filteredLocalBranches.map((branch) => {
                     const isCurrent = branch === activeBranchLabel;
@@ -1376,6 +1521,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                     return (
                       <div key={branch} className={`branch-item${isCurrent ? ' current' : ''}${inWorktree ? ' in-worktree' : ''}`}>
                         <button
+                          type="button"
                           className="branch-item-name"
                           title={
                             inWorktree
@@ -1388,11 +1534,13 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                           }
                           onClick={() => void switchBranch(branch)}
                         >
-                          {isCurrent && (
-                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          )}
+                          <span className="branch-check-slot" aria-hidden="true">
+                            {isCurrent && (
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            )}
+                          </span>
                           <span className="branch-label">{branch}</span>
                           {inWorktree && <span className="branch-worktree-badge">worktree</span>}
                           {isMainCheckout && <span className="branch-worktree-badge main">main</span>}
@@ -1400,16 +1548,17 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                         {canDelete && (
                           deleteConfirmBranch === branch ? (
                             <span className="delete-confirm-row">
-                              <button className="delete-yes" onClick={() => void confirmDeleteBranch(branch)}>Delete</button>
-                              <button className="delete-no" onClick={() => setDeleteConfirmBranch(null)}>Cancel</button>
+                              <button type="button" className="delete-yes" onClick={() => void confirmDeleteBranch(branch)}>Delete</button>
+                              <button type="button" className="delete-no" onClick={() => setDeleteConfirmBranch(null)}>Cancel</button>
                             </span>
                           ) : (
                             <button
+                              type="button"
                               className="branch-delete-btn"
                               onClick={() => setDeleteConfirmBranch(branch)}
                               title={inWorktree ? 'Delete worktree and branch' : 'Delete branch'}
                             >
-                              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                                 <polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" /><path d="M10 11v6M14 11v6" />
                               </svg>
                             </button>
@@ -1433,10 +1582,12 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                         return (
                           <div key={branch} className="branch-item remote">
                             <button
+                              type="button"
                               className="branch-item-name"
                               title={remoteTitle}
                               onClick={() => void createFromRemote(branch)}
                             >
+                              <span className="branch-check-slot" aria-hidden="true" />
                               <span className="branch-label">{branch}</span>
                             </button>
                           </div>
@@ -1453,7 +1604,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                 <input
                   className="branch-input"
                   type="text"
-                  placeholder="Branch name..."
+                  placeholder="New branch name..."
                   value={newBranchName}
                   onChange={(event) => setNewBranchName(event.target.value)}
                   onKeyDown={(event) => {
@@ -1462,8 +1613,8 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                   }}
                 />
                 <div className="new-branch-actions">
-                  <button className="branch-create-btn" onClick={() => void createBranchSubmit()}>Create</button>
-                  <button className="branch-cancel-btn" onClick={() => setNewBranchMode(false)}>Cancel</button>
+                  <button type="button" className="branch-create-btn" onClick={() => void createBranchSubmit()}>Create branch</button>
+                  <button type="button" className="branch-cancel-btn" onClick={() => setNewBranchMode(false)}>Cancel</button>
                 </div>
               </div>
             )}
@@ -1474,21 +1625,24 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                 <span className="branch-error-actions">
                   {forceDeleteBranch && (
                     <button
+                      type="button"
                       className="branch-force-delete-btn"
                       onClick={() => void confirmDeleteBranch(forceDeleteBranch, true)}
                     >
                       Force delete
                     </button>
                   )}
-                  <button onClick={() => { setBranchError(null); setForceDeleteBranch(null); }}>x</button>
+                  <button type="button" onClick={() => { setBranchError(null); setForceDeleteBranch(null); }} aria-label="Dismiss error">&times;</button>
                 </span>
               </div>
             )}
 
-            {viewedWorktree ? (
+            {viewedWorktree && (
               <div className="sc-scope-note is-worktree">
-                <span>Worktree</span>
-                <strong title={viewedWorktree.path}>{viewedWorktree.branch}</strong>
+                <div className="sc-scope-meta">
+                  <span className="sc-scope-tag">Worktree</span>
+                  <strong title={viewedWorktree.path}>{viewedWorktree.branch}</strong>
+                </div>
                 <div className="sc-scope-actions">
                   <button
                     type="button"
@@ -1516,44 +1670,31 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                   </button>
                 </div>
               </div>
-            ) : (
-              <div className="sc-scope-note">
-                <span>Project</span>
-                <strong title={project.root_path}>{project.name}</strong>
-                <em>Git actions run against this open project folder.</em>
-              </div>
             )}
-          </>
+          </div>
         )}
 
-        {/* Agent work that hasn't reached this checkout yet. Sits above the change
-            list because it's the upstream step: stage it here and it appears below
-            as ordinary changes to review, test and commit. */}
         <AgentChangesList />
 
         <div className="sc-content">
           {errorMsg && notAGitRepo ? (
             <div className="sc-clean">
-              <BranchIcon />
-              <p>Not on GitHub yet</p>
-              <p className="sub">This folder isn't a Git repository. Publish it to create a repo and push your files.</p>
-              {publishOpen ? renderPublishForm() : <button className="publish-cta" onClick={() => void openPublish()}>Publish to GitHub</button>}
+              <div className="sc-empty-icon"><BranchIcon /></div>
+              <p>Not a Git repository</p>
+              <p className="sub">Publish this folder to initialize Git and push to GitHub.</p>
+              {publishOpen ? renderPublishForm() : <button type="button" className="publish-cta" onClick={() => void openPublish()}>Publish to GitHub</button>}
             </div>
           ) : errorMsg ? (
             <div className="sc-error">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--error)" strokeWidth="2">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--error)" strokeWidth="2">
                 <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
               <p>{errorMsg}</p>
             </div>
           ) : (isFetchingStatus && !gitStatus) || (isFetchingHistory && !gitHistory) ? (
             <div className="sc-loading-skeleton-container">
-              <div className="skeleton-header">
-                <div className="skeleton-bar skeleton-header-short" />
-                <div className="skeleton-bar skeleton-header-long" />
-              </div>
               <div className="skeleton-list">
-                {[0, 1, 2].map((idx) => (
+                {[0, 1, 2, 3].map((idx) => (
                   <div key={idx} className="skeleton-list-item">
                     <div className="skeleton-bar skeleton-check" />
                     <div className="skeleton-bar skeleton-file" />
@@ -1563,229 +1704,238 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
             </div>
           ) : (
             <>
-              {needsPublish && (
+              {needsPublish && publishOpen && (
                 <div className="publish-banner">
-                  {publishOpen ? renderPublishForm() : (
-                    <div className="publish-banner-row">
-                      <span className="publish-banner-text">This repo isn't on GitHub yet.</span>
-                      <button className="publish-cta small" onClick={() => void openPublish()}>Publish to GitHub</button>
-                    </div>
-                  )}
+                  {renderPublishForm()}
                 </div>
               )}
 
-              <div className="sc-commit-section">
-                <div className="sc-commit-input-wrap">
-                  <textarea
-                    className="sc-commit-input"
-                    placeholder={`Commit message (${formatShortcutLabel('Ctrl+Enter')} to commit)...`}
-                    value={commitMessage}
-                    onFocus={() => armCommitGrace(commitMessageRef.current)}
-                    onChange={(event) => {
-                      // Arm off the OUTGOING value, so clearing the box is what
-                      // gets remembered for the restore.
-                      armCommitGrace(commitMessageRef.current);
-                      setCommitMessage(event.target.value);
-                    }}
-                    onKeyDown={handleInputKeyDown}
-                    rows={4}
-                  />
-                  <button
-                    className="ai-gen-btn"
-                    onClick={(e) => {
-                      if (e.altKey) {
-                        openSettings('source-control');
-                        return;
-                      }
-                      void generateCommitMessage();
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      openSettings('source-control');
-                    }}
-                    disabled={isGeneratingMsg}
-                    title="Generate commit message with AI · Alt+Click or right-click to configure in Settings → Source Control"
-                  >
-                    {isGeneratingMsg ? <Spinner /> : (
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5z" />
-                        <path d="M19 15l.75 2.25L22 18l-2.25.75L19 21l-.75-2.25L16 18l2.25-.75z" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
-
-                <label className="sc-amend-toggle" title="Add these changes to the last commit instead of creating a new one">
-                  <input
-                    type="checkbox"
-                    checked={amendMode}
-                    disabled={isCommitting || isFetchingHistory}
-                    onChange={(event) => {
-                      const next = event.target.checked;
-                      setAmendMode(next);
-                      // Prefill so amending doesn't require retyping the message
-                      // you're keeping — still fully editable before it commits.
-                      if (next && !commitMessage.trim()) {
-                        const lastSubject = gitHistory?.find((entry) => entry.hash)?.subject;
-                        if (lastSubject) {
-                          setCommitMessage(lastSubject);
-                          commitMessageRef.current = lastSubject;
-                        }
-                      }
-                    }}
-                  />
-                  <span>Amend last commit</span>
-                </label>
-
-                <button
-                  className="sc-action-btn commit-btn"
-                  onClick={() => void triggerGitCommit()}
-                  disabled={isCommitting || !commitMessage.trim() || (totalChanges > 0 && selectedCount === 0 && stagedPaths.size === 0)}
-                  title={totalChanges > 0 && selectedCount === 0 && stagedPaths.size === 0 ? 'Select at least one file to commit' : amendMode ? `Amend the last commit (${formatShortcutLabel('Ctrl+Enter')})` : `Commit changes locally (${formatShortcutLabel('Ctrl+Enter')})`}
-                >
-                  {isCommitting ? <><Spinner /><span>{amendMode ? 'Amending...' : 'Committing...'}</span></> : <span>{amendMode ? 'Amend' : 'Commit'}</span>}
-                </button>
-
-                <button
-                  className={`sc-action-btn push-btn${hasUnpushed ? ' has-unpushed' : ''}`}
-                  onClick={() => void triggerGitPush()}
-                  disabled={isPushing}
-                  title={hasUnpushed ? (isUnpublished ? 'Publish this branch to the remote' : `Push ${aheadCount} local commit${aheadCount === 1 ? '' : 's'} to remote`) : 'Push committed changes to remote repository'}
-                >
-                  {isPushing ? <><Spinner /><span>Pushing...</span></> : (
-                    <>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" />
-                      </svg>
-                      <span>Push{aheadCount > 0 ? ` (${aheadCount})` : ''}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="sc-sections">
-                <div className={`sc-section${changesExpanded ? '' : ' collapsed'}${changesLead ? ' leads' : ''}`}>
-                  <div className="sc-section-head-row">
-                    <button className="sc-section-header" onClick={() => setChangesExpanded((expanded) => !expanded)} aria-expanded={changesExpanded}>
-                      <svg className={`chevron${changesExpanded ? ' expanded' : ''}`} width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="9 18 15 12 9 6" />
-                      </svg>
-                      <span className="sc-section-title">Changes ({totalChanges})</span>
+              {commitComposerOpen && (
+                <div className="sc-commit-card">
+                  <div className="sc-commit-card-head">
+                    <span className="sc-commit-card-title">
+                      {amendMode ? 'Amend last commit' : 'Commit changes'}
+                    </span>
+                    <span className="sc-commit-card-meta">
+                      {totalChanges > 0 ? `${selectedCount} of ${totalChanges} selected` : 'Working tree clean'}
+                    </span>
+                    <button
+                      type="button"
+                      className="sc-commit-close"
+                      onClick={() => setCommitComposerOpen(false)}
+                      aria-label="Close commit composer"
+                      title="Close"
+                    >
+                      &times;
                     </button>
-                    {totalChanges > 0 && (
-                      <>
-                        {allChangedFiles.length > 0 && (
-                          <button
-                            className={`sc-stage-all${allStaged ? ' staged' : ''}`}
-                            onClick={toggleStageAll}
-                            disabled={stageAllBusy}
-                            title={
-                              allStaged
-                                ? `Unstage all ${allChangedFiles.length} files`
-                                : `Select and stage all ${allChangedFiles.length} files at once`
-                            }
-                            aria-pressed={allStaged}
-                          >
-                            {stageAllBusy ? <Spinner size={11} /> : <span className="sc-stage-all-glyph">{allStaged ? '−' : '+'}</span>}
-                            <span>{allStaged ? 'Unstage all' : 'Stage all'}</span>
-                          </button>
-                        )}
-                        <label className="sc-select-all" title="Select all / none">
-                          <input ref={selectAllRef} type="checkbox" checked={allSelected} onChange={toggleAllFiles} aria-label="Select all files for commit" />
-                          <span>{selectedCount}/{totalChanges}</span>
-                        </label>
-                      </>
-                    )}
                   </div>
 
-                  {changesExpanded && (
-                    <div className="sc-section-body">
-                      {gitStatus && totalChanges > 0 ? (
-                        <div className="sc-files">
-                          {(gitStatus.conflicted ?? []).map((file) => renderFileRow(file, 'conflicted', '!', true))}
-                          {gitStatus.modified.map((file) => renderFileRow(file, 'modified', 'M', true))}
-                          {gitStatus.added.map((file) => renderFileRow(file, 'added', 'A', true))}
-                          {gitStatus.deleted.map((file) => renderFileRow(file, 'deleted', 'D', false))}
-                          {gitStatus.untracked.map((file) => renderFileRow(file, 'untracked', 'U', true))}
-                        </div>
-                      ) : (
-                        <div className="sc-clean">
-                          <svg width="48" height="48" viewBox="0 0 64 64" fill="none" stroke="currentColor" className="animated-svg-floating">
-                            <circle cx="32" cy="32" r="28" fill="var(--bg-hover)" stroke="var(--border)" strokeWidth="1" />
-                            <circle cx="32" cy="32" r="20" fill="rgba(74, 222, 128, 0.08)" stroke="rgba(74, 222, 128, 0.2)" strokeWidth="1.5" />
-                            <path d="M22 18 L 32,28 M 32,28 L 32,46" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round" />
-                            <circle cx="22" cy="18" r="4" fill="var(--bg-secondary)" stroke="var(--text-muted)" strokeWidth="2" />
-                            <circle cx="32" cy="46" r="4" fill="var(--bg-secondary)" stroke="var(--text-muted)" strokeWidth="2" />
-                            <circle cx="42" cy="22" r="8" fill="var(--success)" stroke="var(--bg-secondary)" strokeWidth="2" />
-                            <polyline points="39 22 41 24 45 20" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                          <p>Workspace is Clean</p>
-                          <p className="sub">No modifications detected in your git working tree.</p>
-                        </div>
+                  <div className="sc-commit-input-wrap">
+                    <textarea
+                      className="sc-commit-input"
+                      placeholder={`Summary (${formatShortcutLabel('Ctrl+Enter')} to commit)...`}
+                      value={commitMessage}
+                      onFocus={() => armCommitGrace(commitMessageRef.current)}
+                      onChange={(event) => {
+                        armCommitGrace(commitMessageRef.current);
+                        setCommitMessage(event.target.value);
+                      }}
+                      onKeyDown={handleInputKeyDown}
+                      rows={3}
+                    />
+                    <button
+                      type="button"
+                      className="ai-gen-btn"
+                      onClick={(e) => {
+                        if (e.altKey) {
+                          openSettings('source-control');
+                          return;
+                        }
+                        void generateCommitMessage();
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        openSettings('source-control');
+                      }}
+                      disabled={isGeneratingMsg}
+                      title="Generate commit message with AI · Alt+Click or right-click to configure"
+                    >
+                      {isGeneratingMsg ? <Spinner /> : (
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5z" />
+                          <path d="M19 15l.75 2.25L22 18l-2.25.75L19 21l-.75-2.25L16 18l2.25-.75z" />
+                        </svg>
                       )}
-                    </div>
-                  )}
-                </div>
+                    </button>
+                  </div>
 
-                <div className={`sc-section${commitsExpanded ? '' : ' collapsed'}`}>
-                  <button className="sc-section-header" onClick={() => setCommitsExpanded((expanded) => !expanded)} aria-expanded={commitsExpanded}>
-                    <svg className={`chevron${commitsExpanded ? ' expanded' : ''}`} width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                    <span className="sc-section-title">Commits (Graph)</span>
+                  <div className="sc-commit-card-foot">
+                    <label className="sc-amend-toggle" title="Add these changes to the last commit instead of creating a new one">
+                      <input
+                        type="checkbox"
+                        checked={amendMode}
+                        disabled={isCommitting || isFetchingHistory}
+                        onChange={(event) => {
+                          const next = event.target.checked;
+                          setAmendMode(next);
+                          if (next && !commitMessage.trim()) {
+                            const lastSubject = gitHistory?.find((entry) => entry.hash)?.subject;
+                            if (lastSubject) {
+                              setCommitMessage(lastSubject);
+                              commitMessageRef.current = lastSubject;
+                            }
+                          }
+                        }}
+                      />
+                      <span>Amend</span>
+                    </label>
+
+                    <div className="sc-commit-btns">
+                      {branches?.has_remote && (
+                        <button
+                          type="button"
+                          className="sc-pill-btn"
+                          onClick={() => void triggerGitCommit(true)}
+                          disabled={!canCommit || isPushing}
+                          title="Commit and immediately push to remote"
+                        >
+                          {isCommittingAndPushing ? <Spinner size={11} /> : null}
+                          <span>{amendMode ? 'Amend & push' : 'Commit & push'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="sc-pill-btn primary commit-btn"
+                        onClick={() => void triggerGitCommit(false)}
+                        disabled={!canCommit}
+                        title={
+                          totalChanges > 0 && selectedCount === 0 && stagedPaths.size === 0
+                            ? 'Select at least one file to commit'
+                            : amendMode
+                              ? `Amend the last commit (${formatShortcutLabel('Ctrl+Enter')})`
+                              : `Commit changes locally (${formatShortcutLabel('Ctrl+Enter')})`
+                        }
+                      >
+                        {isCommitting && !isCommittingAndPushing ? (
+                          <><Spinner size={11} /><span>{amendMode ? 'Amending...' : 'Committing...'}</span></>
+                        ) : (
+                          <span>{amendMode ? 'Amend' : 'Commit'}</span>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="sc-tabs-bar">
+                <div className="sc-tabs-track" role="tablist" aria-label="Source control views">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'changes'}
+                    className={`sc-tab-btn${activeTab === 'changes' ? ' active' : ''}`}
+                    onClick={() => setActiveTab('changes')}
+                  >
+                    <span>Changes</span>
+                    <span className="sc-tab-count">{totalChanges}</span>
                   </button>
-
-                  {commitsExpanded && (
-                    <div className="sc-section-body">
-                      {gitHistory && gitHistory.length > 0 ? (
-                        <div className="sc-commits-list">
-                          {gitHistory.map((entry, entryIndex) => (
-                            <div key={`${entry.hash ?? 'graph'}:${entryIndex}`} className={`history-row${entry.hash ? '' : ' graph-only'}`}>
-                              <span className="graph-col">{entry.graph.split('').map(renderGraphChar)}</span>
-                              {entry.hash && (
-                                <div className="commit-info">
-                                  <div className="commit-meta">
-                                    <span className="commit-hash" title={entry.hash}>{entry.hash}</span>
-                                    {entry.refs && <span className="commit-ref-badge" title={entry.refs}>{entry.refs}</span>}
-                                    <span className="commit-date" title={`Author: ${entry.author || ''}`}>{entry.date}</span>
-                                  </div>
-                                  <span className="commit-subject" title={entry.subject ?? undefined}>{entry.subject}</span>
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      ) : isFetchingHistory ? (
-                        <div className="sc-loading-skeleton">
-                          {[0, 1, 2, 3].map((idx) => (
-                            <div key={idx} className="skeleton-item">
-                              <div className="skeleton-dot" />
-                              <div className="skeleton-col">
-                                <div className="skeleton-bar skeleton-commit-short" />
-                                <div className="skeleton-bar skeleton-commit-long" />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="sc-clean">
-                          <svg width="48" height="48" viewBox="0 0 64 64" fill="none" stroke="currentColor" className="animated-svg-floating">
-                            <circle cx="32" cy="32" r="28" fill="var(--bg-hover)" stroke="var(--border)" strokeWidth="1" />
-                            <path d="M32 14v36" stroke="var(--text-muted)" strokeDasharray="3,3" strokeWidth="2" />
-                            <circle cx="32" cy="20" r="4" fill="var(--text-muted)" />
-                            <circle cx="32" cy="32" r="4" fill="var(--text-muted)" />
-                            <circle cx="32" cy="44" r="4" fill="var(--text-muted)" />
-                            <circle cx="44" cy="32" r="7" fill="var(--warning)" stroke="var(--bg-secondary)" strokeWidth="1.5" />
-                            <line x1="44" y1="29" x2="44" y2="33" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
-                            <circle cx="44" cy="36" r="0.75" fill="#fff" />
-                          </svg>
-                          <p>No Commit History</p>
-                          <p className="sub">This branch has no commits recorded yet.</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'commits'}
+                    className={`sc-tab-btn${activeTab === 'commits' ? ' active' : ''}`}
+                    onClick={() => setActiveTab('commits')}
+                  >
+                    <span>Commits</span>
+                    {totalCommits > 0 && <span className="sc-tab-count">{totalCommits}</span>}
+                  </button>
                 </div>
+
+                {activeTab === 'changes' && totalChanges > 0 && (
+                  <div className="sc-list-controls">
+                    {allChangedFiles.length > 0 && (
+                      <button
+                        type="button"
+                        className={`sc-stage-all${allStaged ? ' staged' : ''}`}
+                        onClick={toggleStageAll}
+                        disabled={stageAllBusy}
+                        title={
+                          allStaged
+                            ? `Unstage all ${allChangedFiles.length} files`
+                            : `Select and stage all ${allChangedFiles.length} files at once`
+                        }
+                        aria-pressed={allStaged}
+                      >
+                        {stageAllBusy ? <Spinner size={11} /> : <span className="sc-stage-all-glyph">{allStaged ? '−' : '+'}</span>}
+                        <span className="sc-stage-all-label">{allStaged ? 'Unstage' : 'Stage all'}</span>
+                      </button>
+                    )}
+                    <label className="sc-select-all" title="Select all / none">
+                      <input ref={selectAllRef} type="checkbox" checked={allSelected} onChange={toggleAllFiles} aria-label="Select all files for commit" />
+                      <span>{selectedCount}/{totalChanges}</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="sc-section-body">
+                {activeTab === 'changes' ? (
+                  gitStatus && totalChanges > 0 ? (
+                    <div className="sc-files">
+                      {(gitStatus.conflicted ?? []).map((file) => renderFileRow(file, 'conflicted', '!', true))}
+                      {gitStatus.modified.map((file) => renderFileRow(file, 'modified', 'M', true))}
+                      {gitStatus.added.map((file) => renderFileRow(file, 'added', 'A', true))}
+                      {gitStatus.deleted.map((file) => renderFileRow(file, 'deleted', 'D', false))}
+                      {gitStatus.untracked.map((file) => renderFileRow(file, 'untracked', 'U', true))}
+                    </div>
+                  ) : (
+                    <div className="sc-clean">
+                      <div className="sc-empty-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      </div>
+                      <p>No uncommitted changes</p>
+                      <p className="sub">Working tree is clean on {activeBranchLabel}.</p>
+                    </div>
+                  )
+                ) : gitHistory && gitHistory.length > 0 ? (
+                  <div className="sc-commits-list">
+                    {gitHistory.map((entry, entryIndex) => (
+                      <div key={`${entry.hash ?? 'graph'}:${entryIndex}`} className={`history-row${entry.hash ? '' : ' graph-only'}`}>
+                        <span className="graph-col">{entry.graph.split('').map(renderGraphChar)}</span>
+                        {entry.hash && (
+                          <div className="commit-info">
+                            <span className="commit-subject" title={entry.subject ?? undefined}>{entry.subject}</span>
+                            <div className="commit-meta">
+                              <code className="commit-hash" title={entry.hash}>{entry.hash}</code>
+                              {entry.refs && <span className="commit-ref-badge" title={entry.refs}>{entry.refs}</span>}
+                              <span className="commit-date" title={`Author: ${entry.author || ''}`}>{entry.date}</span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : isFetchingHistory ? (
+                  <div className="sc-loading-skeleton">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div key={idx} className="skeleton-item">
+                        <div className="skeleton-dot" />
+                        <div className="skeleton-col">
+                          <div className="skeleton-bar skeleton-commit-short" />
+                          <div className="skeleton-bar skeleton-commit-long" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="sc-clean">
+                    <div className="sc-empty-icon"><BranchIcon /></div>
+                    <p>No commits yet</p>
+                    <p className="sub">This branch has no recorded commits yet.</p>
+                  </div>
+                )}
               </div>
             </>
           )}

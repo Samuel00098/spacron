@@ -16,10 +16,28 @@ const mocks = vi.hoisted(() => {
     checkout: vi.fn(),
     refreshBranches: vi.fn(async () => {}),
     setSidebarTab: vi.fn(),
+    invoke: vi.fn(async (cmd: string) => {
+      if (cmd === 'workspace_git_status') {
+        return {
+          modified: [],
+          added: [],
+          deleted: [],
+          untracked: [],
+          conflicted: [],
+          file_stats: {},
+          total_additions: 0,
+          total_deletions: 0,
+        };
+      }
+      if (cmd === 'workspace_git_log' || cmd === 'workspace_git_staged_paths') {
+        return [];
+      }
+      return null;
+    }),
   };
 });
 vi.mock('./branchWorktreeChat', () => ({ findBranchWorktree: mocks.find, openChatInWorktree: mocks.open }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('../orchestrator/AgentChangesList', () => ({ default: () => null }));
 vi.mock('../review/HunkDiffView.tsx', () => ({ default: () => null }));
@@ -51,6 +69,7 @@ vi.mock('$lib/stores/gitBranch', async () => {
 
 import SourceControl from './SourceControl';
 import { getViewedWorktree, viewedWorktreeByProject } from '$lib/stores/worktreeView';
+import { useGitStatusCache } from '$lib/stores/zustand/gitStatus';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -61,6 +80,7 @@ const click = (match: (button: HTMLButtonElement) => boolean) => act(async () =>
 beforeEach(async () => {
   vi.clearAllMocks();
   viewedWorktreeByProject.set({});
+  useGitStatusCache.setState({ statusByProject: {}, historyByProject: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -69,6 +89,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   viewedWorktreeByProject.set({});
+  useGitStatusCache.setState({ statusByProject: {}, historyByProject: {} });
   await act(async () => root.unmount());
   host.remove();
 });
@@ -114,4 +135,39 @@ it('keeps the explanation when the worktree is not one Spacron made', async () =
   await clickOccupied();
   expect(getViewedWorktree('p')).toBeNull();
   expect(host.querySelector('.branch-error')!.textContent).toContain('already checked out in another worktree');
+});
+
+it('shows compact diff stats, switches between Changes and Commits tabs, and opens Commit composer on demand', async () => {
+  await act(async () => {
+    useGitStatusCache.getState().setStatus('p', {
+      modified: ['src/app/index.ts'],
+      added: [],
+      deleted: [],
+      untracked: [],
+      conflicted: [],
+      file_stats: { 'src/app/index.ts': [12, 3] },
+      total_additions: 12,
+      total_deletions: 3,
+    });
+    useGitStatusCache.getState().setHistory('p', [
+      { graph: '* ', hash: 'abc1234', author: 'Dev', date: '2m ago', refs: 'HEAD -> main', subject: 'Initial commit' },
+    ]);
+  });
+
+  // Commit composer starts closed so Changes gets full height.
+  expect(host.querySelector('.sc-commit-card')).toBeNull();
+  expect(host.querySelector('.sc-diff-pill')!.textContent).toContain('+12');
+  expect(host.querySelector('.sc-diff-pill')!.textContent).toContain('-3');
+  expect(host.querySelector('.sc-file-name')!.textContent).toBe('index.ts');
+  expect(host.querySelector('.sc-file-dir')!.textContent).toBe('src/app');
+
+  // Clicking Commit opens the on-demand commit card with Commit & push.
+  await click((button) => button.classList.contains('sc-pill-btn') && button.textContent!.includes('Commit'));
+  expect(host.querySelector('.sc-commit-card')).not.toBeNull();
+  expect(host.querySelector('.sc-commit-card')!.textContent).toContain('Commit & push');
+
+  // Switch to Commits tab via the segmented switcher.
+  await click((button) => button.classList.contains('sc-tab-btn') && button.textContent!.includes('Commits'));
+  expect(host.querySelector('.sc-commits-list')!.textContent).toContain('Initial commit');
+  expect(host.querySelector('.sc-files')).toBeNull();
 });

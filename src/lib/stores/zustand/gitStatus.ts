@@ -6,6 +6,9 @@ export interface GitStatusData {
   deleted: string[];
   untracked: string[];
   conflicted?: string[];
+  file_stats?: Record<string, [number, number]>;
+  total_additions?: number;
+  total_deletions?: number;
 }
 
 export interface GitLogEntry {
