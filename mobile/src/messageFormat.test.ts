@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { visibleUserMessage } from './messageFormat';
+import { restoreAttachedFile, visibleUserMessage } from './messageFormat';
 
 describe('visibleUserMessage', () => {
   it('unwraps the project brief envelope and keeps only the user task', () => {
@@ -49,4 +49,11 @@ describe('visibleUserMessage', () => {
 it('shows the phone filename without the desktop scratch path', () => {
   expect(visibleUserMessage('Review\n\nAttached file: C:\\Temp\\spacron\\pasted\\123-0-phone-report.pdf'))
     .toBe('Review\n\nAttached file: report.pdf');
+});
+
+it('puts the attached file path back after an edit, unless its line was deleted', () => {
+  const original = 'Review\n\nAttached file: C:\\Temp\\spacron\\pasted\\123-0-phone-report.pdf';
+  expect(restoreAttachedFile(original, 'Check\n\nAttached file: report.pdf')).toBe(original.replace('Review', 'Check'));
+  expect(restoreAttachedFile(original, 'Check')).toBe('Check');
+  expect(restoreAttachedFile('Hi', 'Hello')).toBe('Hello');
 });

@@ -38,6 +38,7 @@ import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import { terminalThreadSessions } from '$lib/services/structured-chat/terminal-threads';
 import {
   archiveStructuredRecord,
+  dismissAwaitingAnswer,
   findPaneForRecord,
   listStandaloneStructuredRecords,
   type StructuredSessionRecord,
@@ -296,6 +297,7 @@ export default function ProjectListChatRows({
         bound: paneId !== null,
         phase: isTerminal ? terminalPhase : (turn?.phase ?? null),
         unread: Boolean(record.lastCompletedAt) || (!isTerminal && paneId !== null && !active && Boolean(unread[paneId])),
+        awaitingAnswer: !isTerminal && record.awaitingAnswer === true,
         continueAt: continueAt[record.id] ?? null,
       });
       const statusKind = status?.kind ?? null;
@@ -309,7 +311,8 @@ export default function ProjectListChatRows({
           const activeTurnSince = turn && (turn.phase === 'working' || turn.phase === 'blocked' || turn.phase === 'quiet')
             ? turn.since
             : null;
-          turnSince = activeTurnSince ?? Date.now();
+          // A question from before a restart has waited since its turn ended.
+          turnSince = activeTurnSince ?? (statusKind === 'needs-input' ? record.updatedAt : Date.now());
           runningMap.set(record.id, turnSince);
         }
       } else {
@@ -405,6 +408,7 @@ export default function ProjectListChatRows({
     setSettling(null);
     // The row moves to Settled without the mouse ever leaving it.
     setHoveredSlim((cur) => (cur?.recordId === recordId ? null : cur));
+    dismissAwaitingAnswer(recordId);
     updateStandaloneStructuredRecord(recordId, { settledAt: Date.now(), snoozedUntil: null, lastCompletedAt: null });
   }
 

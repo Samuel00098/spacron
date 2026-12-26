@@ -55,6 +55,7 @@ vi.mock('$lib/services/structured-chat/panes', async () => {
 });
 vi.mock('$lib/services/structured-chat/session-store', () => ({
   archiveStructuredRecord: vi.fn(),
+  dismissAwaitingAnswer: vi.fn(),
   findPaneForRecord: vi.fn(() => null),
   listStandaloneStructuredRecords: vi.fn(() => []),
   recordItemsSnapshot: vi.fn(() => []),

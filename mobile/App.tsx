@@ -29,7 +29,8 @@ import { clearPairing, loadConsent, loadLastActive, saveConsent, saveLastActive,
 import { PRIVACY_URL, TERMS_URL, openLink, reportReply } from './src/legal';
 import { clearNotifications, ensureNotificationPermission, getPushToken, isBackgroundAlertServiceActive, requestStartupPermissions, showLocalNotification, syncBackgroundAlerts } from './src/push';
 import { chatPhase, statusTone } from './src/chatStatus';
-import { visibleUserMessage } from './src/messageFormat';
+import { restoreAttachedFile, visibleUserMessage } from './src/messageFormat';
+import EditMessageSheet from './src/EditMessageSheet';
 import EdgeScrim from './src/EdgeScrim';
 import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
@@ -56,7 +57,7 @@ import TerminalRoom, { TerminalScreen, type TerminalSession } from './src/Termin
 import { ArenaList, ArenaMatchView, ArenaSetupModal } from './src/ArenaRoom';
 import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type ArenaRunView } from './src/arenaUtils';
 
-type ChatMessage = { media?: ChatMediaRef[]; turn?: TurnInfo; steps?: ChatMessage[]; pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity' | 'turn'; text: string; at?: number; handover?: Handover; author?: string; status?: 'running' | 'done' | 'error' };
+type ChatMessage = { editable?: boolean; media?: ChatMediaRef[]; turn?: TurnInfo; steps?: ChatMessage[]; pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity' | 'turn'; text: string; at?: number; handover?: Handover; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'usage' | 'settings';
 // Automations share the Tasks tab; its switcher picks between them.
 type Page = Tab | 'automations';
@@ -674,6 +675,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const openChatIsBot = Boolean(openChat?.bot);
   const chatModalOpen = openChatId !== null;
   useEffect(() => { if (openChatId) setOpenArenaRunId(null); }, [openChatId]);
+
+  // The sent message being edited. It belongs to the open chat.
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  useEffect(() => setEditing(null), [openChatId]);
 
   useEffect(() => {
     if (!chatModalOpen) { setChatKeyboardOpen(false); return; }
@@ -1603,7 +1608,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       ))}
       {visibleUserMessage(item.text) ? <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text> : null}
     </View>
-    {!!item.at && <Text style={[s.messageTime, { alignSelf: 'flex-end' }]}>{messageTime(item.at)}</Text>}
+    <View style={s.sentActions}>
+      {/* Only a desktop that can go back to this message marks it editable. */}
+      {item.editable && desktop && !openChatIsBot && !activeChat?.busy && !sendingNow && !chatQueue.length && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Edit this message" hitSlop={5}
+          onPress={() => setEditing(item)} style={({ pressed }) => [s.replyAction, pressed && { backgroundColor: t.active }]}>
+          <Ionicons name="pencil-outline" size={15} color={t.textSecondary} />
+        </Pressable>
+      )}
+      {!!item.at && <Text style={s.messageTime}>{messageTime(item.at)}</Text>}
+    </View>
     </View>
   ) : (
     <View>
@@ -2020,6 +2034,21 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           openFiles({ project: threadProject, initial: rel });
         } : undefined}
       />
+      {editing && <EditMessageSheet key={editing.id} theme={t} text={visibleUserMessage(editing.text)} images={editing.images?.length ?? 0}
+        onClose={() => setEditing(null)}
+        send={async (edited) => {
+          const text = restoreAttachedFile(editing.text, edited);
+          try {
+            const value = await chatCall<ChatState>('chats.revise', { messageId: editing.id, text });
+            setChatDetails({ id: openChat.id, value });
+            // Shown at once; the refresh brings the desktop's own copy.
+            setMessages((items) => {
+              const cut = items.findIndex((row) => row.id === editing.id);
+              return cut < 0 ? items : [...items.slice(0, cut), { id: `pending-${Date.now()}`, kind: 'user', text, images: editing.images, at: Date.now() }];
+            });
+            jumpToLatest();
+          } finally { setChatRefresh((value) => value + 1); }
+        }} />}
       <ImageLightbox uri={previewImage?.uri} label={previewImage?.label} onClose={() => setPreviewImage(null)} />
     </KeyboardAvoidingView>
   ) : null;
@@ -2887,6 +2916,7 @@ function createStyles(t: Theme) {
     threadBodyWide: { width: '100%', maxWidth: 780, alignSelf: 'center' },
     threadGap: { height: 8 },
     newThreadHeading: { color: t.text, fontSize: 28, lineHeight: 33, fontWeight: '500', letterSpacing: -0.9, textAlign: 'center', paddingHorizontal: 16, marginBottom: 14 },
+    sentActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, marginTop: 4 },
     replyActions: { flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: -5, marginTop: 4 },
     replyAction: { width: 28, height: 28, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
     messageTime: { color: t.textMuted, fontSize: 11.5, paddingHorizontal: 4, fontVariant: ['tabular-nums'] },

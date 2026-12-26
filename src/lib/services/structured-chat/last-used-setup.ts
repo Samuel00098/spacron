@@ -17,7 +17,8 @@ export interface ChatSetup {
  * order. Null leaves the choice to the agent's own default.
  */
 export function newChatSetup(projectId: string | null, state = get(structuredSessions)): ChatSetup {
-  const chats = Object.values(state)
+  // Newest added first, so two chats made in the same millisecond keep that order.
+  const chats = Object.values(state).reverse()
     .filter((record) => (record.listChat === true || record.standalone === true)
       && !record.arenaMetrics && !record.side && !record.fromPill && !isChatDeleting(record.id))
     .sort((x, y) => y.updatedAt - x.updatedAt);

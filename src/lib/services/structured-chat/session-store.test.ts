@@ -241,10 +241,24 @@ describe('structured session store', () => {
     await end();
     expect(phase()).toBe('blocked');
 
+    // Saved with the chat, so a restart does not turn the open question into "Done".
+    const { dismissAwaitingAnswer } = await import('./session-store');
+    const waits = () => recordForPane(1)!.awaitingAnswer;
+    expect(waits()).toBe(true);
+
     // A report never leaks into the next turn.
     end = await turn('Built it.');
+    expect(waits()).toBe(false);
     await end();
     expect(phase()).toBe('finished');
+    expect(waits()).toBe(false);
+
+    // Skipping the question clears it too.
+    end = await turn('Which option should I use?\n- Fast\n- Safe');
+    await end();
+    expect(waits()).toBe(true);
+    dismissAwaitingAnswer(recordForPane(1)!.id);
+    expect(waits()).toBe(false);
   });
 
   it('creates a record for a new structured pane and journals its conversation', async () => {

@@ -12,7 +12,7 @@ import { snoozePresets } from '$lib/components/workspace/chatRecency';
 import { mergeTaskWorktree } from '$lib/services/orchestrator/worktree-manager';
 import { worktreeForPath } from '$lib/services/project-worktrees';
 import { createThreadWorktree } from '$lib/services/thread-worktree';
-import { archiveStructuredRecord, listStandaloneStructuredRecords, moveEmptyStructuredRecord, recordItemsSnapshot, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { archiveStructuredRecord, dismissAwaitingAnswer, listStandaloneStructuredRecords, moveEmptyStructuredRecord, recordItemsSnapshot, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { busyChatsInFolder, ensureStandaloneRecordStarted } from '$lib/services/structured-chat/standalone-structured';
 
 export interface PhoneChatProject { id: string; root_path: string }
@@ -124,6 +124,7 @@ export async function updatePhoneChat(record: StructuredSessionRecord, busy: boo
     }
     case 'settle':
       if (busy) throw new Error('Wait for the current turn to finish.');
+      dismissAwaitingAnswer(record.id);
       updateStandaloneStructuredRecord(record.id, { settledAt: Date.now(), snoozedUntil: null, lastCompletedAt: null });
       return;
     case 'activate':

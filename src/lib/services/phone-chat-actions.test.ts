@@ -28,7 +28,7 @@ vi.mock('$lib/services/orchestrator/worktree-manager', () => ({ mergeTaskWorktre
 vi.mock('$lib/services/project-worktrees', () => ({ worktreeForPath: (rows: { path: string }[], cwd: string) => rows.find((row) => row.path === cwd) }));
 vi.mock('$lib/services/thread-worktree', () => ({ createThreadWorktree: m.create }));
 vi.mock('$lib/services/structured-chat/session-store', () => ({
-  archiveStructuredRecord: m.archive, listStandaloneStructuredRecords: () => [], moveEmptyStructuredRecord: m.move,
+  archiveStructuredRecord: m.archive, dismissAwaitingAnswer: vi.fn(), listStandaloneStructuredRecords: () => [], moveEmptyStructuredRecord: m.move,
   recordItemsSnapshot: m.items, updateStandaloneStructuredRecord: m.update, renameStructuredRecord: m.rename,
 }));
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({ busyChatsInFolder: m.busy, ensureStandaloneRecordStarted: vi.fn() }));

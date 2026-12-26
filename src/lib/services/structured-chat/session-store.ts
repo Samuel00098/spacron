@@ -37,7 +37,7 @@ import {
   updateSessionTitle,
 } from '$lib/stores/terminal';
 import { releaseBrowserAgent } from '$lib/platform/releaseBrowserAgent';
-import { noteAgentLaunched, syncStructuredTurn } from '$lib/stores/agentTurnState';
+import { noteAgentLaunched, noteStructuredQuestionSkipped, syncStructuredTurn } from '$lib/stores/agentTurnState';
 import {
   markStructuredChatPane,
   isNewStructuredChatPane,
@@ -175,6 +175,8 @@ export interface StructuredSessionRecord {
   lastVisitedAt?: number | null;
   /** Last time an agent turn completed and has not yet been acknowledged/moved on from. */
   lastCompletedAt?: number | null;
+  /** The last turn ended on a question nobody has answered or skipped yet. Kept here so a restart does not lose it. */
+  awaitingAnswer?: boolean;
   restoredMode?: 'native' | 'journal-only' | 'fresh' | null;
   /**
    * Child agents this chat spawned, with their status, reports and timeline.
@@ -441,7 +443,7 @@ function patchRecord(id: string, patch: Partial<StructuredSessionRecord>): void 
     // Reading a chat, dismissing its badge or naming it must not reorder the sidebar.
     const keys = Object.keys(patch);
     const readOnly = keys.length > 0 && keys.every(key =>
-      key === 'lastVisitedAt' || key === 'title' || key === 'titleAuto' || key === 'visualsKey' || (key === 'lastCompletedAt' && patch.lastCompletedAt === null));
+      key === 'lastVisitedAt' || key === 'title' || key === 'titleAuto' || key === 'visualsKey' || (key === 'awaitingAnswer' && !patch.awaitingAnswer) || (key === 'lastCompletedAt' && patch.lastCompletedAt === null));
     const next = { ...prev, ...patch, updatedAt: readOnly ? prev.updatedAt : updatedAt };
     const metrics = next.arenaMetrics;
     if (metrics && patch.lifecycle) {
@@ -674,6 +676,8 @@ function recordState(paneId: number): void {
   ) {
     if (record.lastCompletedAt != null) patch.lastCompletedAt = null;
   }
+  if (report?.state === 'needs_input') patch.awaitingAnswer = true;
+  else if (record.awaitingAnswer && (report || state.status === 'working')) patch.awaitingAnswer = false;
   const metrics = record.arenaMetrics;
   if (metrics) {
     const stats = state.contextStats;
@@ -1708,7 +1712,7 @@ export async function clearStructuredConversation(paneId: number): Promise<boole
   deleteRecordVisualsIfUnused(record.visualsKey, new Set([record.id]));
   patchRecord(record.id, {
     nativeSessionId: null, forkSourceId: null, seedContext: false, lifecycle: 'starting', turnId: null,
-    subagents: [], subagentSpawnReceipts: [], sourcePaths: [], visualsKey: nextVisualsKey,
+    subagents: [], subagentSpawnReceipts: [], sourcePaths: [], visualsKey: nextVisualsKey, awaitingAnswer: false,
   });
   bindStructuredVisualsKey(paneId, nextVisualsKey);
   await hydrateStructuredVisuals(paneId, nextVisualsKey);
@@ -2051,6 +2055,7 @@ export async function forkStructuredSession(
     snoozedUntil: null,
     lastVisitedAt: null,
     lastCompletedAt: null,
+    awaitingAnswer: false,
     ...(switching ? {
       provider: agent, preset: target!.command, accountId: null, accountLabel: null,
       model: null, effort: null, access: null, fast: false, ultracode: false,
@@ -2126,6 +2131,7 @@ export async function rewindStructuredSession(
       nativeSessionId: provider.conversationId?.(paneId) ?? current.nativeSessionId,
       lastSeq: 0, turnId: null, updatedAt: Date.now(),
     });
+    dismissAwaitingAnswer(current.id);
     scheduleSave();
     return true;
   }
@@ -2158,6 +2164,7 @@ export async function rewindStructuredSession(
     });
     await reopen();
   }
+  if (ok) dismissAwaitingAnswer(current.id);
   showJournaledHistory(paneId, current, ok ? shown.slice(0, cut) : shown);
   scheduleSave();
   return ok;
@@ -2559,12 +2566,20 @@ export function listArchivedProjectListChatRecords(
 
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'lastCompletedAt' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'fast' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side' | 'view' | 'machine' | 'accountId' | 'accountLabel'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'lastCompletedAt' | 'awaitingAnswer' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'fast' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side' | 'view' | 'machine' | 'accountId' | 'accountLabel'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;
   patchRecord(recordId, patch);
   return true;
+}
+
+/** The question a chat's last turn ended on was skipped or put away: it no longer needs the user. */
+export function dismissAwaitingAnswer(recordId: string): void {
+  if (!get(structuredSessions)[recordId]?.awaitingAnswer) return;
+  patchRecord(recordId, { awaitingAnswer: false });
+  const paneId = findPaneForRecord(recordId);
+  if (paneId !== null) noteStructuredQuestionSkipped(paneId);
 }
 
 /**

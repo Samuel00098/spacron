@@ -501,6 +501,8 @@ describe('project chat row status', () => {
     expect(listChatRowStatus({ lifecycle: 'ready', bound: true, phase: 'failed' })).toEqual({ kind: 'failed' });
     expect(listChatRowStatus({ lifecycle: 'ready', bound: true, phase: 'finished', unread: true })).toEqual({ kind: 'unread' });
     expect(listChatRowStatus({ lifecycle: 'detached', bound: false, continueAt: 5 })).toEqual({ kind: 'waiting', at: 5 });
+    // After a restart no agent runs, but the question is still open.
+    expect(listChatRowStatus({ lifecycle: 'detached', bound: false, unread: true, awaitingAnswer: true })).toEqual({ kind: 'needs-input' });
   });
 
   it('never calls a chat with no running agent working', () => {

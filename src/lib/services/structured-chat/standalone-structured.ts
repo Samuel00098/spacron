@@ -466,12 +466,15 @@ export function listChatRowStatus(input: {
   bound: boolean;
   phase?: string | null;
   unread?: boolean;
+  /** Its last turn ended on a question that is still open, also after a restart. */
+  awaitingAnswer?: boolean;
   continueAt?: number | null;
 }): ListChatRowStatus | null {
   if (input.bound && input.phase === 'blocked') return { kind: 'needs-input' };
   // A stored lifecycle can outlive the app; only a live agent is working.
   if (input.bound && (input.phase === 'working' || input.lifecycle === 'working')) return { kind: 'working' };
   if (input.lifecycle === 'failed' || (input.bound && input.phase === 'failed')) return { kind: 'failed' };
+  if (input.awaitingAnswer) return { kind: 'needs-input' };
   if (input.continueAt) return { kind: 'waiting', at: input.continueAt };
   if (input.unread) return { kind: 'unread' };
   return null;
@@ -596,7 +599,7 @@ function hasUnsentDraft(recordId: string): boolean {
  */
 function isPutAway(record: StructuredSessionRecord): boolean {
   if (record.settledAt) return true;
-  const statusKind = record.lifecycle === 'working' ? 'working' : record.lastCompletedAt ? 'unread' : null;
+  const statusKind = record.lifecycle === 'working' ? 'working' : record.awaitingAnswer ? 'needs-input' : record.lastCompletedAt ? 'unread' : null;
   const bucket = classifyChatBucket(
     { record, active: false, statusKind }, Date.now(), false,
     get(chatAutoSettleEnabled) ? get(chatAutoSettleMs) : null,

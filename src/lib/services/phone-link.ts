@@ -1,5 +1,6 @@
 import { phoneAttachments } from './phone-attachments';
 import { mergePhoneChat, phoneChatDetails, phoneChatWorktree, setPhoneChatWorkspace, updatePhoneChat } from './phone-chat-actions';
+import { PHONE_MESSAGE_LIMIT, phoneCanRevise, revisePhoneChat } from './phone-chat-revise';
 import { previousChatAgents } from './structured-chat/previous-chat-agents';
 import { visibleSwitches } from './structured-chat/visible-switches';
 import {
@@ -481,6 +482,18 @@ function phoneChatState(record: StructuredSessionRecord) {
   };
 }
 
+/** Send a phone's message, and fail when the agent stopped on an error straight away. */
+async function deliverPhoneMessage(record: StructuredSessionRecord, text: string, images: string[]): Promise<void> {
+  const pane = findPaneForRecord(record.id);
+  const previousStop = pane === null ? undefined : getStructuredChat(record.provider, pane)?.stoppedTurn;
+  if (record.standalone || record.listChat) await sendStandaloneStructuredMessage(record.id, text, images);
+  else if (pane !== null) await sendStructuredChat(record.provider, pane, text, images);
+  else throw new Error('Open this chat on the desktop to continue.');
+  const activePane = findPaneForRecord(record.id);
+  const stopped = activePane === null ? undefined : getStructuredChat(record.provider, activePane)?.stoppedTurn;
+  if (stopped?.reason === 'error' && stopped !== previousStop) throw new Error(stopped.detail || 'The desktop could not send this message.');
+}
+
 async function writePhoneChat(id: unknown, work: (record: StructuredSessionRecord) => Promise<void>) {
   const record = phoneChat(id);
   const chat = phoneChatState(record);
@@ -577,6 +590,7 @@ function phoneChatPhase(record: StructuredSessionRecord, chat: ReturnType<typeof
   if (state?.approvals?.length || turn?.phase === 'blocked') return 'Needs input';
   if (chat.busy) return 'Running';
   if (state?.status === 'failed') return 'Failed';
+  if (record.awaitingAnswer) return 'Needs input';
   return 'Idle';
 }
 
@@ -845,6 +859,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
       const images = saved.length ? saved.map((file) => savedImageRef(record.visualsKey!, file)) : item.images;
       const text = cleanUserText(saved.length ? withoutImageMarker(item.text) : item.text);
       if (text || images?.length) messages.push({ id: item.id, kind: 'user', author, ...sentAt(item),
+        ...(includeLiveActivity && phoneCanRevise(record, item, text) ? { editable: true } : {}),
         images: includeLiveActivity ? images : undefined, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
     } else if (item.kind === 'assistant' || item.kind === 'progress' || item.kind === 'command-output') {
       const text = stripFollowUp(item.text).trim();
@@ -1628,7 +1643,6 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         return { ...phoneChatState(record), queued: true, queue };
       }
       return writePhoneChat(p.id, async (activeRecord) => {
-        const pane = findPaneForRecord(activeRecord.id);
         const images: string[] = [];
         for (const attachment of phoneAttachments(p)) {
           const path = await invoke<string>('save_pasted_image', {
@@ -1638,14 +1652,22 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           if (attachment.photo) images.push(path);
           else text += '\n\nAttached file: '+path;
         }
-        const previousStop = pane === null ? undefined : getStructuredChat(activeRecord.provider, pane)?.stoppedTurn;
-        if (activeRecord.standalone || activeRecord.listChat) await sendStandaloneStructuredMessage(activeRecord.id, text, images);
-        else if (pane !== null) await sendStructuredChat(activeRecord.provider, pane, text, images);
-        else throw new Error('Open this chat on the desktop to continue.');
-        const activePane = findPaneForRecord(activeRecord.id);
-        const stopped = activePane === null ? undefined : getStructuredChat(activeRecord.provider, activePane)?.stoppedTurn;
-        if (stopped?.reason === 'error' && stopped !== previousStop) throw new Error(stopped.detail || 'The desktop could not send this message.');
+        await deliverPhoneMessage(activeRecord, text, images);
       });
+    }
+    case 'chats.revise': {
+      const typed = typeof p.text === 'string' ? p.text.trim() : '';
+      if (!typed || typed.length > PHONE_MESSAGE_LIMIT) throw new Error('Enter a message of up to 16,000 characters.');
+      const messageId = typeof p.messageId === 'string' ? p.messageId : '';
+      if (!messageId) throw new Error('Choose a message to edit.');
+      const record = phoneChat(p.id);
+      if (record.view === 'terminal' || record.arenaMetrics || record.side || !(record.standalone || record.listChat)) {
+        throw new Error('Messages in this chat cannot be edited.');
+      }
+      if (phoneChatQueues.get(record.id)?.length) throw new Error('Remove the queued messages first.');
+      const text = await secureOutgoing(typed);
+      return writePhoneChat(p.id, (activeRecord) => revisePhoneChat(activeRecord, messageId, text,
+        (images) => deliverPhoneMessage(activeRecord, text, images)));
     }
     case 'bots.list': {
       const hidden = new Set(get(hiddenBotIds));

@@ -180,7 +180,7 @@ import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
-import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, rewindStructuredSession, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { answerStructuredApproval, autoNameStructuredPane, dismissAwaitingAnswer, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, rewindStructuredSession, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { openSideChat, runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
@@ -3001,6 +3001,8 @@ export default function TerminalChatView({
             onSubmit={(answers) => submitTextAskAnswers(textAsk, answers)}
             onSkip={() => {
               dismissTextAsk(textAsk.key);
+              const asked = structuredMode ? recordForPane(sessionId) : null;
+              if (asked) dismissAwaitingAnswer(asked.id);
               requestAnimationFrame(() => textareaRef.current?.focus());
             }}
             onDictate={toggleTerminalTranscription}

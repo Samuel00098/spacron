@@ -26,7 +26,7 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
-          || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.media', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.queue.remove', 'chats.update', 'chats.details', 'chats.workspace', 'chats.merge', 'chats.menu', 'chats.export', 'chats.task', 'away.summary', 'chats.delete',
+          || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.media', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.revise', 'chats.stop', 'chats.queue.remove', 'chats.update', 'chats.details', 'chats.workspace', 'chats.merge', 'chats.menu', 'chats.export', 'chats.task', 'away.summary', 'chats.delete',
             'bots.chat.delete', 'bots.chat.queue.remove', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
             'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save',
             'arena.list', 'arena.models', 'arena.start', 'arena.rank', 'arena.judge.preview', 'arena.judge', 'arena.delete', 'arena.files'].includes(method)) {
@@ -130,6 +130,7 @@ describe('PhoneLinkServer', () => {
       ['tasks.sendToAgent', {projectId:'p1', agent:'claude', prompt:'Review PR #12'}],
       ['chats.answer', { id: 'c1', requestId: 7, answers: [{optionIds:['a'], other:''}] }],
       ['chats.send', { id: 'c1', text: 'Hello' }],
+      ['chats.revise', { id: 'c1', messageId: 'm1', text: 'Edited' }],
       ['chats.queue.remove', { id: 'c1', queueId: 'q1' }],
       ['chats.update', { id: 'c1', action: 'settle' }],
       ['chats.details', { id: 'c1' }],
