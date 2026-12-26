@@ -68,6 +68,7 @@ import {
 } from './mcpBridge';
 import { attachTurnSignals, nativeTurnSignalFlags, prepareStatusChannel } from '$lib/services/orchestrator/agent-hook-signals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
+import { todoToolEnv, todoToolFlags } from '$lib/services/agent-todo-tools';
 import { tokenSaverEnv, tokenSaverFlags } from '$lib/services/token-limits';
 import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { getActiveWorktreePath } from '$lib/stores/projectWorktrees';
@@ -2183,7 +2184,7 @@ export async function relaunchRestoredAgentSession(
     id,
     agentPreset,
     launchCommand,
-    `${launchCommand}${resume ? ` ${resume}` : ''}${launchArgs ? ` ${launchArgs}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
+    `${launchCommand}${resume ? ` ${resume}` : ''}${launchArgs ? ` ${launchArgs}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${todoToolFlags(agentPreset)}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
   );
 
   agentLaunchStartLengths.set(id, getSessionOutputLength(id));
@@ -2214,7 +2215,7 @@ export async function relaunchAgentInSession(id: number, agentPreset: string, ar
     id,
     agentPreset,
     launchCommand,
-    `${launchCommand}${args.trim() ? ` ${args.trim()}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
+    `${launchCommand}${args.trim() ? ` ${args.trim()}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${todoToolFlags(agentPreset)}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
   );
   agentLaunchStartLengths.set(id, getSessionOutputLength(id));
   suppressAgentDetection.add(id);
@@ -3029,7 +3030,7 @@ export async function spawnAgentPreset(
   }
   const visualsEnv: Record<string, string> = visuals ? { SPACRON_CHAT_VISUALS_DIR: visuals.dir } : {};
   // What the user wrote about themselves, as a file the brief tells the agent to read.
-  const effectiveEnv = { ...accountEnv, ...launchEnv, ...deepSeekEnv, ...visualsEnv, ...aboutYouEnv(), ...tokenSaverEnv(command) };
+  const effectiveEnv = { ...accountEnv, ...launchEnv, ...deepSeekEnv, ...visualsEnv, ...aboutYouEnv(), ...todoToolEnv(command), ...tokenSaverEnv(command) };
 
   const sessionId = await createTerminalSession(cwd, undefined, opts?.projectId, {
     assignPane: false,
@@ -3068,7 +3069,7 @@ export async function spawnAgentPreset(
     sessionId,
     command,
     launchCommand,
-    `${launchCommand}${launchArgs ? ` ${launchArgs}` : ''}${runtimeArgs ? ` ${runtimeArgs}` : ''}${platformLaunchFlags(command, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(command)}${mcpFlags}${nativeSignalFlags}`,
+    `${launchCommand}${launchArgs ? ` ${launchArgs}` : ''}${runtimeArgs ? ` ${runtimeArgs}` : ''}${platformLaunchFlags(command, undefined, get(agentCodexOwnServer))}${todoToolFlags(command)}${tokenSaverFlags(command)}${mcpFlags}${nativeSignalFlags}`,
     nativeSignalFlags,
   );
 

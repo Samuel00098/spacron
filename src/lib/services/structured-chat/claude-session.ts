@@ -20,6 +20,7 @@ import { accountEnvFor } from '$lib/stores/agentAccounts';
 import { imageDataUrlsFor, parseImageDataUrl } from './attachments';
 import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
+import { todoToolEnv } from '$lib/services/agent-todo-tools';
 import { tokenSaverEnv } from '$lib/services/token-limits';
 import { get } from '$lib/stores/storeCompat';
 import { autoAllowsDesktopTool } from '$lib/services/desktop-tool-approval';
@@ -376,7 +377,7 @@ async function startSession(sessionId: number, cwd: string, options: ClaudeStart
     } catch {
       // Best-effort: Claude still starts if MCP config preparation is unavailable.
     }
-    const session = await openAgentSession('claude', claudeArgs({ effort: targetEffort, resumeId: options.resumeId ?? null, access, forkSession: options.forkSession, resumeAt: options.resumeAt, mcpConfigPath }), cwd, { ...mcpEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv(), ...tokenSaverEnv('claude') });
+    const session = await openAgentSession('claude', claudeArgs({ effort: targetEffort, resumeId: options.resumeId ?? null, access, forkSession: options.forkSession, resumeAt: options.resumeAt, mcpConfigPath }), cwd, { ...mcpEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv(), ...todoToolEnv('claude'), ...tokenSaverEnv('claude') });
     runtime = {
       session,
       cwd,

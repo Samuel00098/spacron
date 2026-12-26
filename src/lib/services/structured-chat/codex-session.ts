@@ -30,6 +30,7 @@ import type { StructuredChatProvider, StructuredSubagentSession } from './provid
 import { imageDataUrlsFor } from './attachments';
 import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
+import { todoToolArgs } from '$lib/services/agent-todo-tools';
 import { tokenSaverArgs } from '$lib/services/token-limits';
 import { RESUME_TURN_PROMPT, withoutApproval } from './state';
 import { applyCodexSubagentEvent, endOpenChildren } from './codex-subagents';
@@ -392,7 +393,7 @@ async function startCodexSession(sessionId: number, cwd: string, opts: { access?
     // Without this Codex offers its question tool only in Plan mode. A `-c` key,
     // not `--enable`, so a Codex that doesn't know the feature still starts.
     const args = [...launch.args, '-c', 'features.default_mode_request_user_input=true', ...mcpArgs];
-    const session = await openAcpSession(launch.command, [...args, ...tokenSaverArgs('codex')], cwd, { ...launch.env, ...identityEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+    const session = await openAcpSession(launch.command, [...args, ...todoToolArgs('codex'), ...tokenSaverArgs('codex')], cwd, { ...launch.env, ...identityEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
     if (!stillCurrent()) {
       await session.close().catch(() => undefined);
       return;

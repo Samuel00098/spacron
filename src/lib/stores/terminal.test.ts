@@ -672,7 +672,7 @@ describe('agent launch failure detection', () => {
     const callCount = vi.mocked(openPty).mock.results.length;
     const mockPty = await vi.mocked(openPty).mock.results[callCount - 1].value;
     expect(mockPty.write).toHaveBeenCalledWith(
-      `codex --sandbox read-only --ask-for-approval on-request --model gpt-5.6-sol -c model_reasoning_effort=high${platformLaunchFlags('codex')}\r`,
+      `codex --sandbox read-only --ask-for-approval on-request --model gpt-5.6-sol -c model_reasoning_effort=high${platformLaunchFlags('codex')} -c tools.update_plan.enabled=true\r`,
     );
     expect(get(sessions).find((session) => session.id === sessionId)?.agentPreset).toBe('codex');
   });
