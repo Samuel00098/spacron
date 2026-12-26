@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import NewThreadWorkspaceBar from './NewThreadWorkspaceBar';
 
+const disk = vi.hoisted(() => ({ trees: [] as string[] }));
 vi.mock('$lib/react/useStore', () => ({ useStore: (value: unknown) => value }));
 vi.mock('$lib/services/backend', () => ({ backendInvoke: vi.fn(async () => ({ branch: 'thread/fix-login-abc123' })) }));
-vi.mock('$lib/services/orchestrator/worktree-manager', () => ({ mergeTaskWorktree: vi.fn() }));
+vi.mock('$lib/services/orchestrator/worktree-manager', () => ({
+  mergeTaskWorktree: vi.fn(), listWorktreesOnDisk: vi.fn(async () => disk.trees),
+}));
 vi.mock('$lib/services/thread-worktree', () => ({ worktreeBranchVersion: 0 }));
 vi.mock('$lib/stores/notification', () => ({ showToast: vi.fn() }));
 vi.mock('$lib/stores/projectWorktrees', () => ({
@@ -16,12 +19,12 @@ vi.mock('$lib/stores/projectWorktrees', () => ({
   ] },
 }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); disk.trees = []; });
 
-const show = (selectedPath: string | null) => render(
+const show = (selectedPath: string | null, onSelectPath = vi.fn()) => render(
   <NewThreadWorkspaceBar
     project={{ id: 'p', name: 'repo', root_path: 'C:\\repo' }}
-    selectedPath={selectedPath} onSelectPath={vi.fn()}
+    selectedPath={selectedPath} onSelectPath={onSelectPath}
     newWorktree={false} onNewWorktreeChange={vi.fn()} preparing={false}
   />,
 );
@@ -44,4 +47,26 @@ it('marks only the picked worktree as current', () => {
   show('C:\\repo\\.spacron\\trees\\test');
   fireEvent.click(picker());
   expect(rows()).toEqual(['mastermain checkout', 'testcurrent']);
+});
+
+it('lists a worktree another chat made since the last open, and can pick it', async () => {
+  const pick = vi.fn();
+  const path = 'C:\\repo\\.spacron\\worktrees\\thread-fix-login-abc123';
+  show(null, pick);
+  fireEvent.click(picker());
+  expect(rows()).toEqual(['mastercurrent', 'testworktree']);
+  fireEvent.click(picker());
+  disk.trees = [path];
+  fireEvent.click(picker());
+  await waitFor(() => expect(rows()).toEqual(['mastercurrent', 'testworktree', 'thread/fix-login-abc123worktree']));
+  fireEvent.click(screen.getByText('thread/fix-login-abc123'));
+  expect(pick).toHaveBeenCalledWith(path, 'thread/fix-login-abc123');
+});
+
+it("does not list a chat's own worktree twice", async () => {
+  const path = 'C:\\repo\\.spacron\\worktrees\\thread-fix-login-abc123';
+  disk.trees = [path];
+  show(path);
+  fireEvent.click(picker());
+  await waitFor(() => expect(rows()).toEqual(['mastermain checkout', 'testworktree', 'thread/fix-login-abc123current']));
 });

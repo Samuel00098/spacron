@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown';
 import { useStore } from '$lib/react/useStore';
-import { useChatWorkspace } from './chatWorkspace';
+import { listChatTrees, useChatWorkspace, type ChatTree } from './chatWorkspace';
 import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
 
 /**
  * The strip under the composer of an empty project thread: where the work will
  * happen. "Current checkout" opens the workspace menu (create a new worktree),
- * and the branch picker lists the project's worktrees to start in. It is only
+ * and the branch picker lists every worktree of the project to start in. It is only
  * drawn before the first message; after that the thread is bound to its tree.
  */
 export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, project, accessControl, newWorktree, onNewWorktreeChange, preparing }: {
   /** Folder the thread will start in; null or the project root means the main checkout. */
   selectedPath: string | null;
   /** Pick an existing worktree (null = the main checkout). */
-  onSelectPath: (path: string | null) => void;
+  onSelectPath: (path: string | null, branch?: string | null) => void;
   project: { id: string; name: string; root_path: string };
   accessControl?: React.ReactNode;
   /** Draft mode: the worktree is made on the first send, not on click. */
@@ -26,9 +26,16 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
   const rows = lists[project.id];
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [chatTrees, setChatTrees] = useState<ChatTree[]>([]);
   const branchRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { void refreshProjectWorktrees(project.id, project.root_path); }, [project.id, project.root_path]);
+  // Read again on every open, so a worktree made since then is listed.
+  useEffect(() => {
+    let stale = false;
+    void refreshProjectWorktrees(project.id, project.root_path);
+    void listChatTrees(project.id).then((trees) => { if (!stale) setChatTrees(trees); });
+    return () => { stale = true; };
+  }, [project.id, project.root_path, open]);
   useEffect(() => {
     if (!open) return undefined;
     const close = (event: MouseEvent) => {
@@ -38,13 +45,13 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
 
-  const worktrees = useMemo(() => (rows ?? []).filter((row) => !row.missing), [rows]);
+  const worktrees = useMemo(() => [...(rows ?? []).filter((row) => !row.missing), ...chatTrees], [rows, chatTrees]);
   const main = worktrees.find((row) => row.is_main);
   const norm = (value: string | null | undefined) => (value ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const cwd = selectedPath || project.root_path;
   const { inWorktree, branch } = useChatWorkspace(project.id, project.root_path, cwd);
   const listed = worktrees.find((row) => norm(row.path) === norm(cwd));
-  // A worktree made for one chat is not in the project's list, so it gets its own row.
+  // The chat's own worktree, until the list that holds it has loaded.
   const own = !listed && inWorktree
     ? { path: cwd, branch, name: cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd, is_main: false }
     : null;
@@ -52,8 +59,8 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
   const label = selected?.branch || selected?.name || 'main';
   const shown = [...(own ? [own] : []), ...worktrees].filter((row) => `${row.branch ?? ''} ${row.name}`.toLowerCase().includes(query.trim().toLowerCase()));
 
-  const choose = (path: string | null) => {
-    onSelectPath(path);
+  const choose = (path: string | null, branch: string | null) => {
+    onSelectPath(path, branch);
     setOpen(false);
     setQuery('');
   };
@@ -89,8 +96,8 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
               <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search worktrees..." aria-label="Search worktrees" />
               <div className="new-thread-branch-list">
                 {shown.map((row) => (
-                  <button key={row.path} type="button" role="option" aria-selected={row === selected} className={row === selected ? 'active' : ''} onClick={() => choose(row.is_main ? null : row.path)}>
-                    <span>{row.branch || row.name}</span>
+                  <button key={row.path} type="button" role="option" aria-selected={row === selected} className={row === selected ? 'active' : ''} onClick={() => choose(row.is_main ? null : row.path, row.branch)}>
+                    <span title={row.path}>{row.branch || row.name}</span>
                     <small>{row === selected ? 'current' : row.is_main ? 'main checkout' : 'worktree'}</small>
                   </button>
                 ))}

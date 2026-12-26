@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { backendInvoke } from '$lib/services/backend';
-import { mergeTaskWorktree } from '$lib/services/orchestrator/worktree-manager';
+import { listWorktreesOnDisk, mergeTaskWorktree } from '$lib/services/orchestrator/worktree-manager';
 import { isPathInside, worktreeForPath } from '$lib/services/project-worktrees';
 import { worktreeBranchVersion } from '$lib/services/thread-worktree';
 import { showToast } from '$lib/stores/notification';
@@ -29,6 +29,19 @@ export async function chatWorktreeBranch(projectId: string, cwd: string): Promis
     projectId, worktreePath: cwd,
   });
   return branch && branch !== 'HEAD' ? branch : null;
+}
+
+export interface ChatTree { path: string; branch: string | null; name: string; is_main: false }
+
+/** The worktrees made for chats and agents, which the project's own list leaves out. */
+export async function listChatTrees(projectId: string): Promise<ChatTree[]> {
+  const paths = await listWorktreesOnDisk(projectId);
+  return Promise.all(paths.map(async (path) => ({
+    path,
+    branch: await chatWorktreeBranch(projectId, path).catch(() => null),
+    name: path.split(/[\\/]/).filter(Boolean).pop() ?? path,
+    is_main: false as const,
+  })));
 }
 
 /** The chat's worktree when it holds work the project folder does not have. */

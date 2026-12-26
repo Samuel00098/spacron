@@ -2720,7 +2720,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
           <DictationWaveformBar phase={composerDictation} />
           <input ref={fileInputRef} className="chat-mode-file-input" type="file" multiple onChange={(event) => void handleFiles(event.target.files)} />
           {emptyNewThread && !standalone && project
-            ? <NewThreadWorkspaceBar selectedPath={thread?.worktree?.path ?? null} onSelectPath={(path) => { if (thread) setChatThreadWorktree(thread.id, sharedWorktreeAt(project.id, path)); }} project={project} accessControl={accessControl} newWorktree={newWorktreeMode} onNewWorktreeChange={setNewWorktreeMode} preparing={preparingWorktree} />
+            ? <NewThreadWorkspaceBar selectedPath={thread?.worktree?.path ?? null} onSelectPath={(path, branch) => { if (!thread) return; const picked = sharedWorktreeAt(project.id, path); setChatThreadWorktree(thread.id, picked && branch ? { ...picked, branch } : picked); }} project={project} accessControl={accessControl} newWorktree={newWorktreeMode} onNewWorktreeChange={setNewWorktreeMode} preparing={preparingWorktree} />
             : thread && <ThreadWorktreeBar thread={thread} projectId={project?.id ?? ''} />}
           <div className="chat-mode-composer-footer">
             <div className="chat-mode-composer-settings">

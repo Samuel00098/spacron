@@ -3390,6 +3390,8 @@
 .app-shell .new-thread-branch-list button { display: flex; justify-content: space-between; gap: 12px; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
 .app-shell .new-thread-branch-list button:hover { background: var(--bg-hover); }
 .app-shell .new-thread-branch-list button.active { background: var(--surface-selected); }
+.app-shell .new-thread-branch-list button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .new-thread-branch-list small { flex: none; }
 .app-shell .new-thread-branch-list small, .app-shell .new-thread-branch-empty { color: var(--text-muted, #9aa0a6); font-size: 11px; }
 .app-shell .new-thread-branch-empty { padding: 8px; }
 .app-shell .chat-mode-empty-subtitle { margin: 10px 0 0; color: var(--text-primary); font-size: 14px; font-weight: 600; }
