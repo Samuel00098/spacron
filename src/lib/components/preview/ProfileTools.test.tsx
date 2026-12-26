@@ -25,6 +25,8 @@ it('prefills the listing, excludes installed suggestions and installs for the ch
   const url = 'https://chromewebstore.google.com/detail/' + item.id;
   const ui = render(<ProfileTools partition="work" url={url} />);
   await ui.findByText('Enabled');
+  expect(ui.getByText(/How to install from the Chrome Web Store/)).toBeTruthy();
+  expect(ui.getByText(/Switch to Chrome/)).toBeTruthy();
   expect(ui.queryByLabelText('Install Dark Reader')).toBeNull();
   expect(ui.getByDisplayValue(url)).toBeTruthy();
   fireEvent.click(ui.getByLabelText('Install uBlock Origin Lite'));

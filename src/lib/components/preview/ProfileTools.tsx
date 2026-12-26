@@ -140,7 +140,11 @@ export function ProfileTools({
           </button>
         )}
         {installed}
-        {ready && !items.length && <small>None installed for this tab's profile</small>}
+        {ready && !busy && !storeId && url.startsWith('https://chromewebstore.google.com/') ? (
+          <small>Open an extension's page, then choose Tools &rarr; Install in Spacron.</small>
+        ) : ready && !items.length && !storeId && (
+          <small>None installed for this tab's profile. Choose Manage to add extensions.</small>
+        )}
         {status && <small role="status">{status}</small>}
       </div>
     );
@@ -200,9 +204,15 @@ export function ProfileTools({
               </button>
             </div>
           )}
-          <small>
-            On a Chrome Web Store listing, choose Tools &rarr; Install in Spacron. No Chrome sign-in required.
-          </small>
+          <aside className="extension-install-guide">
+            <strong>How to install from the Chrome Web Store</strong>
+            <ol>
+              <li>Choose a browser profile above, then open the Chrome Web Store in Spacron.</li>
+              <li>Open an extension's page and choose <b>Tools &rarr; Install in Spacron</b> in the browser toolbar.</li>
+              <li>Review the permissions. If you trust the extension, select <b>Install extension</b>.</li>
+            </ol>
+            <small>You can ignore the store's &ldquo;Switch to Chrome&rdquo; banner. No Chrome sign-in is required.</small>
+          </aside>
           <details open={Boolean(url.startsWith('https://chromewebstore.google.com/detail/'))}>
             <summary>Install by link or ID</summary>
             <form

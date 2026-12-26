@@ -61,3 +61,12 @@
   font: inherit;
 }
 .extension-settings section:has(.extension-grid:empty) { display: none; }
+
+.extension-install-guide {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  line-height: 1.5;
+}
+.extension-install-guide ol { margin: 6px 0; padding-inline-start: 20px; list-style: decimal; }
+.extension-install-guide li + li { margin-top: 4px; }
