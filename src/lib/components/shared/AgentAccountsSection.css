@@ -81,6 +81,9 @@
 
 .agent-accounts-row {
   display: flex;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
@@ -144,6 +147,10 @@
 .agent-accounts-flag {
   color: var(--warning, #e2c08d);
   background: color-mix(in srgb, var(--warning, #e2c08d) 14%, transparent);
+}
+
+.agent-accounts-actions:empty {
+  display: none;
 }
 
 .agent-accounts-actions {
