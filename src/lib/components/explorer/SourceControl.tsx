@@ -825,8 +825,16 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     const slashIdx = branch.indexOf('/');
     const localName = slashIdx > 0 ? branch.slice(slashIdx + 1).trim() : '';
     if (!localName || localName === 'HEAD') return;
+    const currentBranches = branchesRef.current;
+    const hasLocal = currentBranches?.local.includes(localName) ?? false;
     try {
-      await createBranch(currentProject.id, localName, branch);
+      if (hasLocal) {
+        if (currentBranches?.current !== localName) {
+          await checkoutBranch(currentProject.id, localName);
+        }
+      } else {
+        await createBranch(currentProject.id, localName, branch);
+      }
       setBranchPickerOpen(false);
       setBranchError(null);
     } catch (err) {
@@ -1136,13 +1144,27 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                   {filteredRemoteBranches.length > 0 && (
                     <>
                       <div className="branch-section-label">Remote</div>
-                      {filteredRemoteBranches.map((branch) => (
-                        <div key={branch} className="branch-item remote">
-                          <button className="branch-item-name" onClick={() => void createFromRemote(branch)}>
-                            <span className="branch-label">{branch}</span>
-                          </button>
-                        </div>
-                      ))}
+                      {filteredRemoteBranches.map((branch) => {
+                        const localName = branch.slice(branch.indexOf('/') + 1);
+                        const hasLocal = branches?.local.includes(localName) ?? false;
+                        const remoteTitle =
+                          hasLocal && branches?.current === localName
+                            ? `Already on local branch '${localName}'`
+                            : hasLocal
+                              ? `Switch to local branch '${localName}'`
+                              : `Checkout '${branch}' as local branch '${localName}'`;
+                        return (
+                          <div key={branch} className="branch-item remote">
+                            <button
+                              className="branch-item-name"
+                              title={remoteTitle}
+                              onClick={() => void createFromRemote(branch)}
+                            >
+                              <span className="branch-label">{branch}</span>
+                            </button>
+                          </div>
+                        );
+                      })}
                     </>
                   )}
                 </div>
