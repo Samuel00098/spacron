@@ -309,13 +309,29 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
 
       {viewedWorktree && project && (
         <div className="explorer-worktree-bar" title={viewedWorktree.path}>
-          <span className="explorer-worktree-tag">Worktree</span>
+          <svg
+            className="explorer-worktree-icon"
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <line x1="6" y1="3" x2="6" y2="15" />
+            <circle cx="18" cy="6" r="3" />
+            <circle cx="6" cy="18" r="3" />
+            <path d="M18 9a9 9 0 0 1-9 9" />
+          </svg>
           <span className="explorer-worktree-branch">{viewedWorktree.branch}</span>
           <button
             type="button"
             className="explorer-worktree-reset"
             onClick={() => clearViewedWorktree(project.id)}
-            title="Return to main checkout"
+            title="Switch Files & Changes back to main checkout"
           >
             Main
           </button>

@@ -2188,14 +2188,14 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
             {viewedWorktree && (
               <div className="sc-scope-note is-worktree">
                 <div className="sc-scope-meta">
-                  <span className="sc-scope-tag">Worktree</span>
+                  <BranchIcon className="sc-scope-icon" />
                   <strong title={viewedWorktree.path}>{viewedWorktree.branch}</strong>
                 </div>
                 <div className="sc-scope-actions">
                   <button
                     type="button"
                     className="sc-scope-btn"
-                    title="Browse this worktree's folders and files"
+                    title="Open the Files tab showing this worktree's files"
                     onClick={() => {
                       setRightSidebarTab?.('files');
                       openRightSidebar?.();
@@ -2207,7 +2207,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                   <button
                     type="button"
                     className="sc-scope-btn"
-                    title="Start a new chat in this worktree"
+                    title="Start a new chat inside this worktree"
                     onClick={() => openChatInWorktree(project.id, viewedWorktree.path)}
                   >
                     New chat
@@ -2215,7 +2215,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                   <button
                     type="button"
                     className="sc-scope-btn"
-                    title={`Return to main checkout (${mainCheckoutBranch ?? project.name})`}
+                    title={`Switch Files & Changes back to main checkout (${mainCheckoutBranch ?? project.name})`}
                     onClick={() => clearViewedWorktree(project.id)}
                   >
                     Main
