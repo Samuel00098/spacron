@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { backendInvoke } from '$lib/services/backend';
-import { deriveThreadBranch as deriveWorktreeBranch, noteWorktreeCreation, renameTaskWorktree } from '$lib/services/orchestrator/worktree-manager';
+import { deriveThreadBranch as deriveWorktreeBranch, renameTaskWorktree, whileCreatingWorktree } from '$lib/services/orchestrator/worktree-manager';
 import { typedPrompt } from '$lib/services/side-chat-context';
 import { writable } from '$lib/stores/storeCompat';
 import type { ChatThreadPullRequest, ChatThreadWorktree } from '$lib/types/chat';
@@ -56,20 +56,32 @@ export function threadWorkingRoot(
   return worktree ? worktree : projectRoot;
 }
 
-/** Branch name for a thread: `thread/<title-slug>-<short>`, stable per thread. */
-export function deriveThreadBranch(threadId: string, title?: string | null): string {
+/** Title as a branch slug, cut at a whole word. */
+function titleSlug(title?: string | null): string {
   // Keep complete words within the worktree manager's 24-character slug limit.
   const slug = (title ?? '').normalize('NFKD').replace(/\p{M}/gu, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const boundary = slug.lastIndexOf('-', 24);
-  return deriveWorktreeBranch(threadId, slug.length > 24 && boundary > 0 ? slug.slice(0, boundary) : slug);
+  return (slug.length > 24 && boundary > 0 ? slug.slice(0, boundary) : slug.slice(0, 24)).replace(/-+$/, '') || 'agent';
+}
+
+/** Branch name for a thread: `thread/<title-slug>`. The backend adds `-2`, `-3`… only when it is taken. */
+export function threadBranchName(title?: string | null): string {
+  return `thread/${titleSlug(title)}`;
+}
+
+/** What an auto-made name may end in: a clash number, or the short id older branches always had. */
+const NAME_ENDING = String.raw`(?:-(?:\d+|(?=[a-z]*\d)[a-z0-9]{6}))?$`;
+
+function isNamedAfter(branch: string, title: string): boolean {
+  return new RegExp(`^${threadBranchName(title)}${NAME_ENDING}`).test(branch);
 }
 
 const PLACEHOLDER_TITLES = new Set(['', 'new thread', 'new chat', 'general', 'conversation']);
 
 /**
  * What to name a thread's branch after. A fresh thread is still called "New
- * thread", which made branches like `thread/new-thread-ab12cd`; in that case
+ * thread", which made branches like `thread/new-thread`; in that case
  * name it after the first thing the user asked for.
  */
 export function threadWorktreeLabel(
@@ -92,13 +104,12 @@ export function threadWorktreeLabel(
   return cleaned || named;
 }
 
-const PLACEHOLDER_BRANCH = /^thread\/(new-thread|new-chat|general|conversation|agent)-[a-z0-9]+$/i;
+const PLACEHOLDER_BRANCH = new RegExp(`^thread/(?:new-thread|new-chat|general|conversation|agent)${NAME_ENDING}`);
 
 /**
  * The branch a placeholder-named checkout should be renamed to once the user
  * has said what the thread is for, or null when it is already meaningfully
  * named, was joined rather than made for this thread, or has no request yet.
- * Keeps the trailing short id, so a rename never collides with another thread.
  */
 export function branchRenameFromRequest(
   worktree: { branch: string; shared?: boolean } | null | undefined,
@@ -107,16 +118,15 @@ export function branchRenameFromRequest(
   if (!worktree || worktree.shared || !PLACEHOLDER_BRANCH.test(worktree.branch)) return null;
   const label = threadWorktreeLabel('', messages);
   if (!label) return null;
-  const next = deriveThreadBranch(worktree.branch.split('-').pop() ?? '', label);
-  return next === worktree.branch ? null : next;
+  return isNamedAfter(worktree.branch, label) ? null : threadBranchName(label);
 }
 
 /**
  * Next branch name once a concise generated title arrives for a thread's
  * auto-created checkout (T3 Code-style background semantic rename). Only
- * renames branches that are still a placeholder (`thread/new-thread-<id>`) or
+ * renames branches that are still a placeholder (`thread/new-thread`) or
  * the initial prompt-derived branch for `firstMessage`, so a branch the user
- * named themselves is never touched. Keeps the trailing short id.
+ * named themselves is never touched.
  */
 export function branchRenameFromTitle(
   worktree: { branch: string; shared?: boolean } | null | undefined,
@@ -126,20 +136,16 @@ export function branchRenameFromTitle(
   if (!worktree || worktree.shared || !worktree.branch.startsWith('thread/')) return null;
   const cleanTitle = (title ?? '').trim();
   if (!cleanTitle || PLACEHOLDER_TITLES.has(cleanTitle.toLowerCase())) return null;
-  const short = worktree.branch.split('-').pop() ?? '';
-  if (!short) return null;
-
   const isPlaceholder = PLACEHOLDER_BRANCH.test(worktree.branch);
   if (!isPlaceholder) {
     const promptLabel = firstMessage?.trim()
       ? threadWorktreeLabel('', [{ role: 'user', text: firstMessage }])
       : '';
     if (!promptLabel) return null;
-    if (worktree.branch !== deriveThreadBranch(short, promptLabel)) return null;
+    if (!isNamedAfter(worktree.branch, promptLabel)) return null;
   }
 
-  const next = deriveThreadBranch(short, cleanTitle);
-  return next === worktree.branch ? null : next;
+  return isNamedAfter(worktree.branch, cleanTitle) ? null : threadBranchName(cleanTitle);
 }
 
 /** Whether `cwd` is an isolated per-chat checkout under `.spacron/worktrees/`. */
@@ -172,7 +178,7 @@ export async function renameThreadBranchFromRequest(
 ): Promise<ChatThreadWorktree | null> {
   const next = branchRenameFromRequest(worktree, messages);
   if (!next) return null;
-  const renamed = await serializeWorktreeRename(worktree.path, () => renameTaskWorktree(projectId, worktree, next));
+  const renamed = await serializeWorktreeRename(worktree.path, () => renameTaskWorktree(projectId, worktree, next, true));
   if (!renamed) return null;
   notifyWorktreeBranchChanged();
   return { ...worktree, branch: renamed };
@@ -187,7 +193,7 @@ export async function renameThreadBranchFromTitle(
 ): Promise<ChatThreadWorktree | null> {
   const next = branchRenameFromTitle(worktree, title, firstMessage);
   if (!next) return null;
-  const renamed = await serializeWorktreeRename(worktree.path, () => renameTaskWorktree(projectId, worktree, next));
+  const renamed = await serializeWorktreeRename(worktree.path, () => renameTaskWorktree(projectId, worktree, next, true));
   if (!renamed) return null;
   notifyWorktreeBranchChanged();
   return { ...worktree, branch: renamed };
@@ -223,6 +229,7 @@ export async function renameChatWorktreeByPath(
       projectId,
       { path: cwd, branch, baseBranch: '', baseCommit: '', createdAt: 0 },
       next,
+      true,
     );
     if (!renamed) return null;
     notifyWorktreeBranchChanged();
@@ -242,10 +249,11 @@ export async function createThreadWorktree(args: {
   onWarning?: (message: string) => void;
 }): Promise<ChatThreadWorktree> {
   const label = threadWorktreeLabel(args.title, [{ role: 'user', text: args.firstMessage ?? '' }]);
-  const branch = deriveThreadBranch(args.threadId, label);
-  noteWorktreeCreation(branch);
+  // A backend that does not know `preferredBranch` yet (a remote workspace on an
+  // older version) would put two chats in one folder without the id.
+  const branch = deriveWorktreeBranch(args.threadId, titleSlug(label));
   try {
-    const raw = await backendInvoke<{
+    const raw = await whileCreatingWorktree(() => backendInvoke<{
       path: string;
       branch: string;
       base_branch: string;
@@ -254,8 +262,10 @@ export async function createThreadWorktree(args: {
     }>('workspace_git_create_worktree', {
       projectId: args.projectId,
       branch,
+      preferredBranch: threadBranchName(label),
+      threadId: args.threadId,
       ...(args.baseRef ? { baseRef: args.baseRef } : {}),
-    });
+    }));
     if (!raw?.path) throw new Error('the checkout has no path');
     if (raw.warning) args.onWarning?.(raw.warning);
     return {

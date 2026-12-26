@@ -13,6 +13,8 @@ import {
   renameTaskWorktree,
   mergeTaskWorktree,
   sweepAgentBranches,
+  wasJustCreated,
+  whileCreatingWorktree,
   type WorktreeInfo,
 } from './worktree-manager';
 
@@ -454,5 +456,22 @@ describe('worktreeUnavailableReason', () => {
   it('refuses a folder that is not a repository', async () => {
     backendInvoke.mockRejectedValue('This project is not a Git repository.');
     await expect(worktreeUnavailableReason('p')).resolves.toMatch(/not a Git repository/);
+  });
+});
+
+describe('whileCreatingWorktree', () => {
+  it('protects every checkout until the backend has named the new one, then only that one', async () => {
+    let answer!: (made: { path: string }) => void;
+    const creating = whileCreatingWorktree(() => new Promise<{ path: string }>((resolve) => { answer = resolve; }));
+    expect(wasJustCreated('/proj/.spacron/worktrees/thread-unknown-yet')).toBe(true);
+    answer({ path: 'C:\\proj\\.spacron\\worktrees\\thread-hello-2' });
+    await creating;
+    expect(wasJustCreated('/proj/.spacron/worktrees/thread-hello-2')).toBe(true);
+    expect(wasJustCreated('/proj/.spacron/worktrees/thread-unknown-yet')).toBe(false);
+  });
+
+  it('stops protecting when the creation fails', async () => {
+    await expect(whileCreatingWorktree(async () => { throw new Error('no'); })).rejects.toThrow('no');
+    expect(wasJustCreated('/proj/.spacron/worktrees/thread-failed')).toBe(false);
   });
 });

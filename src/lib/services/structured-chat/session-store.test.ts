@@ -941,7 +941,8 @@ describe('structured session store', () => {
       projectId: 'proj-1',
       worktreePath: worktreeCwd,
       branch: initialBranch,
-      newBranch: 'thread/hidden-bots-menu-abc123',
+      newBranch: 'thread/hidden-bots-menu',
+      unique: true,
     });
   });
 

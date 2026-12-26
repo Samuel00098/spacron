@@ -1348,10 +1348,17 @@ fn git_create_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         ),
     };
 
-    let safe_branch = branch.replace('/', "-");
-    let worktree_path = crate::commands::clean_path_buf(
-        worktree_area(workspace).join(&safe_branch)
-    );
+    let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::trim);
+    let chat = text("preferredBranch").zip(text("threadId"));
+    let (branch, folder) = match chat {
+        Some((preferred, _)) if !is_valid_remote_branch_name(preferred) => return Err("Invalid branch name".to_string()),
+        Some((preferred, thread_id)) => crate::commands::project_worktrees::thread_checkout(
+            workspace, &worktree_area(workspace), thread_id, preferred, branch,
+        ),
+        None => (branch.to_string(), worktree_area(workspace).join(branch.replace('/', "-"))),
+    };
+    let branch = branch.as_str();
+    let worktree_path = crate::commands::clean_path_buf(folder);
     let path_str = worktree_path.to_string_lossy().to_string();
 
     // Reuse existing worktree (idempotent on retry).
@@ -1378,6 +1385,9 @@ fn git_create_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
 
     if !worktree_path.is_dir() {
         return Err("Worktree directory was not created.".to_string());
+    }
+    if let Some((_, thread_id)) = chat {
+        crate::commands::project_worktrees::remember_thread_branch(workspace, branch, thread_id);
     }
 
     Ok(json!({
@@ -1746,6 +1756,10 @@ fn git_rename_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
     if !branch.is_empty() && current != branch {
         return Err(format!("Worktree is on '{current}', not '{branch}', so the rename was refused."));
     }
+    let numbered = args.get("unique").and_then(Value::as_bool).unwrap_or(false).then(|| {
+        crate::commands::project_worktrees::free_branch_name(workspace, new_branch, Some(&current), None)
+    });
+    let new_branch = numbered.as_deref().unwrap_or(new_branch);
 
     let out = git_cmd()
         .args(["branch", "-m", new_branch])
@@ -2433,5 +2447,53 @@ mod worktree_base_tests {
         assert!(offline["warning"].as_str().unwrap().contains("Could not fetch"));
 
         assert!(make(json!({ "branch": "thread/d", "baseRef": "master" })).is_err());
+    }
+
+    #[test]
+    fn chat_branches_are_numbered_only_when_the_name_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "-q", "-b", "master"]);
+        git(repo, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        let make = |thread: &str, name: &str| {
+            let made = git_create_worktree(json!({
+                "branch": format!("thread/{name}-{thread}"), "preferredBranch": format!("thread/{name}"), "threadId": thread,
+            }), repo).unwrap();
+            (made["branch"].as_str().unwrap().to_string(), PathBuf::from(made["path"].as_str().unwrap()))
+        };
+        let same = |a: &Path, b: &Path| assert_eq!(a.canonicalize().unwrap(), b.canonicalize().unwrap());
+
+        let first = make("aaa111", "hello");
+        let second = make("bbb222", "hello");
+        assert_eq!((first.0.as_str(), second.0.as_str()), ("thread/hello", "thread/hello-2"));
+        assert_ne!(first.1, second.1);
+        // A retry for the same chat gets its own checkout back, not a third one.
+        let again = make("bbb222", "hello");
+        assert_eq!(again.0, "thread/hello-2");
+        same(&again.1, &second.1);
+
+        // Renamed: the name is free again but the folder still stands, so a new
+        // chat must not land in it.
+        let renamed = git_rename_worktree(json!({
+            "worktreePath": first.1, "branch": "thread/hello", "newBranch": "thread/hello-2", "unique": true,
+        }), repo).unwrap();
+        assert_eq!(renamed, "thread/hello-2-2");
+        let third = make("ccc333", "hello");
+        assert_eq!(third.0, "thread/hello-3");
+
+        // Leaving keeps the branch; coming back continues on it, whatever the title is now.
+        git(&first.1, &["commit", "-q", "--allow-empty", "-m", "my work"]);
+        git(repo, &["worktree", "remove", first.1.to_str().unwrap()]);
+        let back = make("aaa111", "another-title");
+        assert_eq!(back.0, "thread/hello-2-2");
+        assert_eq!(git(&back.1, &["log", "-1", "--format=%s"]), "my work");
+
+        // A branch from the older naming is still picked up by its chat.
+        git(repo, &["branch", "thread/old-ddd444"]);
+        assert_eq!(make("ddd444", "old").0, "thread/old-ddd444");
+
+        // A name only the remote has is taken too, or a push would land on it.
+        git(repo, &["update-ref", "refs/remotes/origin/thread/shared", "HEAD"]);
+        assert_eq!(make("eee555", "shared").0, "thread/shared-2");
     }
 }

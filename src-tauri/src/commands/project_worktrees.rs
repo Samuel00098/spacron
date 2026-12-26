@@ -415,6 +415,90 @@ fn refresh_base(root: &Path, base: &str) -> Result<(String, Option<String>), Str
     Err(format!("Base \"{base}\" was not found. Check your network and try again."))
 }
 
+/// `preferred`, or `preferred-2`, `-3`… when that name is taken by a branch here
+/// or on a remote, or (with `area`) by a checkout folder left from an older name.
+/// `current` is the branch being renamed: its own name counts as free.
+/// Call with the repo write lock held.
+pub(crate) fn free_branch_name(root: &Path, preferred: &str, current: Option<&str>, area: Option<&Path>) -> String {
+    // Lowercase: refs are files, and `Fix` and `fix` are one file on Windows and macOS.
+    let taken: std::collections::HashSet<String> = git_out(root, &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|name| {
+            name.strip_prefix("refs/heads/")
+                .or_else(|| name.strip_prefix("refs/remotes/")?.split_once('/').map(|(_, branch)| branch))
+        })
+        .map(str::to_lowercase)
+        .collect();
+    let free = |name: &String| {
+        current == Some(name.as_str())
+            || (!taken.contains(&name.to_lowercase())
+                && !area.is_some_and(|area| area.join(name.replace('/', "-")).exists()))
+    };
+    std::iter::once(preferred.to_string())
+        .chain((2..).map(|n| format!("{preferred}-{n}")))
+        .find(free)
+        .expect("an endless list of names has a free one")
+}
+
+/// Which chat a branch was made for, kept in the branch's own git config so it
+/// follows renames and goes away with the branch.
+const THREAD_KEY: &str = "spacronthread";
+
+/// The branch and folder for a chat's checkout: the branch it already has (it
+/// left its checkout and came back, or creation is being retried), else a new
+/// readable name. `fallback` is the older `<name>-<id>` form, still used when a
+/// chat from before this naming has a branch called that.
+pub(crate) fn thread_checkout(root: &Path, area: &Path, thread_id: &str, preferred: &str, fallback: &str) -> (String, PathBuf) {
+    let folder = |branch: &str| area.join(branch.replace('/', "-"));
+    let owned = git_out(root, &["config", "--get-regexp", &format!(r"^branch\..*\.{THREAD_KEY}$")])
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| {
+            let (key, value) = line.split_once(' ')?;
+            (value == thread_id)
+                .then(|| key.strip_prefix("branch.")?.strip_suffix(&format!(".{THREAD_KEY}")).map(str::to_string))?
+        });
+    let existing = owned
+        .into_iter()
+        .chain([fallback.to_string()])
+        .find(|branch| git_out(root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_some());
+    if let Some(branch) = existing {
+        let open_at = git_out(root, &["for-each-ref", "--format=%(worktreepath)", &format!("refs/heads/{branch}")])
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        match open_at {
+            None => {
+                let base = folder(&branch);
+                let path = std::iter::once(base.clone())
+                    .chain((2..).map(|n| PathBuf::from(format!("{}-{n}", base.display()))))
+                    .find(|path| !path.exists())
+                    .expect("an endless list of folders has a free one");
+                return (branch, path);
+            }
+            // Only a checkout in the managed area is this chat's own to reuse.
+            Some(path) if path.exists() && same_folder(path.parent(), area) => return (branch, path),
+            Some(_) => {}
+        }
+    }
+    let branch = free_branch_name(root, preferred, None, Some(area));
+    let path = folder(&branch);
+    (branch, path)
+}
+
+fn same_folder(a: Option<&Path>, b: &Path) -> bool {
+    match (a.map(|a| a.canonicalize()), b.canonicalize()) {
+        (Some(Ok(a)), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Remember which chat `branch` belongs to. Best effort: without it a chat that
+/// leaves its checkout gets a new branch when it returns.
+pub(crate) fn remember_thread_branch(root: &Path, branch: &str, thread_id: &str) {
+    let _ = git_out(root, &["config", &format!("branch.{branch}.{THREAD_KEY}"), thread_id]);
+}
+
 /// The commit a chat worktree starts from when it is based on a remote branch
 /// (`origin/master`), fetched first. The second value says when it may be stale.
 pub(crate) fn remote_start_commit(root: &Path, base: &str) -> Result<(String, Option<String>), String> {

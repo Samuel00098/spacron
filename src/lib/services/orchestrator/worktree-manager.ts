@@ -143,6 +143,8 @@ export async function renameTaskWorktree(
   projectId: string,
   worktree: WorktreeInfo,
   newBranch: string,
+  /** Let the backend add `-2`, `-3`… when the name is taken, instead of refusing. */
+  unique = false,
 ): Promise<string | null> {
   try {
     const renamed = await backendInvoke<string>('workspace_git_rename_worktree', {
@@ -150,6 +152,7 @@ export async function renameTaskWorktree(
       worktreePath: worktree.path,
       branch: worktree.branch,
       newBranch,
+      ...(unique ? { unique } : {}),
     });
     return typeof renamed === 'string' && renamed ? renamed : null;
   } catch {
@@ -187,7 +190,26 @@ export function noteWorktreeCreation(branch: string): void {
   recentlyCreated.set(branch.replace(/\//g, '-').toLowerCase(), Date.now());
 }
 
+let creationsInFlight = 0;
+
+/**
+ * Run a creation whose folder name the backend picks. Until it answers, the new
+ * folder cannot be told from an orphan, so every checkout counts as just created.
+ */
+export async function whileCreatingWorktree<T extends { path?: string } | null | undefined>(create: () => Promise<T>): Promise<T> {
+  creationsInFlight++;
+  try {
+    const made = await create();
+    const folder = made?.path?.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+    if (folder) noteWorktreeCreation(folder);
+    return made;
+  } finally {
+    creationsInFlight--;
+  }
+}
+
 export function wasJustCreated(worktreePath: string, now = Date.now()): boolean {
+  if (creationsInFlight > 0) return true;
   const folder = worktreePath.replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.toLowerCase() ?? '';
   const at = recentlyCreated.get(folder);
   return at !== undefined && now - at < CREATION_GRACE_MS;
