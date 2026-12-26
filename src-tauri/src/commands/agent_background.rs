@@ -2,14 +2,14 @@
 //!
 //! The chat protocol (ACP) says when such a command starts but, for some agents,
 //! never when it ends. Each keeps the answer elsewhere on this machine:
-//! Antigravity and Copilot in their own session log, OpenCode only in whether the
-//! process is still alive. This reads those places and changes nothing.
+//! Antigravity and Copilot in their own session log, Cursor at the top of each
+//! command's output file, OpenCode only in whether the process is still alive. This reads those places and changes nothing.
 
 use super::agent_history::{env_dir, home, session_homes};
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use serde_json::Value;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 
@@ -18,6 +18,8 @@ use sysinfo::{Pid, ProcessesToUpdate, System};
 pub struct BackgroundCommand {
     pub id: String,
     pub command: String,
+    /// What the agent called it, when it gave a name.
+    pub title: Option<String>,
     pub output_file: Option<String>,
     /// ISO time, as the agent wrote it.
     pub started_at: String,
@@ -34,6 +36,7 @@ pub struct FinishedShell {
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundReport {
     /// Antigravity: every command its log shows as started and not ended.
+    /// Cursor: every command still running, from any of its chats.
     pub running: Vec<BackgroundCommand>,
     /// Copilot: every background shell its log shows as ended.
     pub finished_shells: Vec<FinishedShell>,
@@ -50,6 +53,7 @@ fn agent_homes(agent: &str) -> Vec<PathBuf> {
         "antigravity" => ("GEMINI_HOME", ".gemini"),
         "copilot" => ("COPILOT_HOME", ".copilot"),
         "grok" => ("GROK_HOME", ".grok"),
+        "cursor" => ("CURSOR_DATA_DIR", ".cursor"),
         _ => return Vec::new(),
     };
     let mut homes: Vec<PathBuf> = session_homes(agent, home().map(|h| h.join(folder))).into_iter().map(|(_, path)| path).collect();
@@ -127,11 +131,48 @@ fn antigravity_running(transcript: &Path, native_id: &str) -> Vec<BackgroundComm
         running.push(BackgroundCommand {
             id: id.to_string(),
             command: command.to_string(),
+            title: None,
             output_file: logs.lines().next().and_then(file_url_path),
             started_at: row["created_at"].as_str().unwrap_or_default().to_string(),
         });
     }
     running
+}
+
+/// Cursor opens each output file with a `---` block it keeps up to date.
+fn cursor_header(text: &str) -> Option<(&str, &str)> {
+    text.strip_prefix("---\n")?.split_once("\n---\n")
+}
+
+fn cursor_command(path: &Path) -> Option<(u32, BackgroundCommand)> {
+    let mut head = Vec::new();
+    std::fs::File::open(path).ok()?.take(64 * 1024).read_to_end(&mut head).ok()?;
+    let text = String::from_utf8_lossy(&head);
+    let (header, _) = cursor_header(&text)?;
+    let field = |name: &str| header.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(": ")).map(str::trim);
+    let quoted = |name: &str| field(name).and_then(|value| serde_json::from_str::<String>(value).ok());
+    if field("status") != Some("running") {
+        return None;
+    }
+    Some((field("pid")?.parse().ok()?, BackgroundCommand {
+        id: format!("cursor-{}", path.file_stem()?.to_str()?),
+        command: quoted("command")?,
+        title: quoted("title"),
+        output_file: Some(path.to_string_lossy().into_owned()),
+        started_at: field("started_at")?.to_string(),
+    }))
+}
+
+fn cursor_running(home: &Path) -> Vec<BackgroundCommand> {
+    let entries = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
+    let commands: Vec<_> = entries(home.join("projects"))
+        .flat_map(|project| entries(project.join("terminals")))
+        .filter(|path| path.extension().is_some_and(|e| e == "txt"))
+        .filter_map(|path| cursor_command(&path))
+        .collect();
+    // A Cursor that was killed leaves "running" behind.
+    let gone = ended(commands.iter().map(|(pid, _)| *pid).collect());
+    commands.into_iter().filter(|(pid, _)| !gone.contains(pid)).map(|(_, command)| command).collect()
 }
 
 fn copilot_finished(events: &Path) -> Vec<FinishedShell> {
@@ -175,6 +216,7 @@ pub fn agent_background_status(agent: String, native_id: String, pids: Vec<u32>)
                 report.finished_shells = copilot_finished(&path);
             }
         }
+        "cursor" => report.running = agent_homes(&agent).iter().flat_map(|home| cursor_running(home)).collect(),
         "opencode" => report.ended_pids = ended(pids.into_iter().take(64).collect()),
         _ => return Err("This agent keeps no record of background commands".to_string()),
     }
@@ -186,8 +228,21 @@ pub fn agent_background_status(agent: String, native_id: String, pids: Vec<u32>)
 pub fn is_agent_task_output(path: &Path) -> bool {
     let data = env_dir("XDG_DATA_HOME").or_else(|| home().map(|h| h.join(".local").join("share")));
     agent_homes("antigravity").iter().any(|home| antigravity_output(home, path))
+        || is_cursor_output(path)
         || agent_homes("grok").iter().any(|home| grok_output(home, path))
         || data.is_some_and(|data| opencode_output(&data, path))
+}
+
+fn is_cursor_output(path: &Path) -> bool {
+    agent_homes("cursor").iter().any(|home| cursor_output(home, path))
+}
+
+/// `text`, read from the start of `path`, without Cursor's own block at the top.
+pub fn without_header(path: &Path, text: String) -> String {
+    match cursor_header(&text) {
+        Some((_, output)) if is_cursor_output(path) => output.to_string(),
+        _ => text,
+    }
 }
 
 /// The folder and file names of `path` below `base`, when it is below it.
@@ -203,6 +258,13 @@ fn named(name: &str, start: &str, end: &str) -> bool {
 fn antigravity_output(home: &Path, path: &Path) -> bool {
     below(&home.join("antigravity-cli/brain"), path).is_some_and(|parts| {
         matches!(parts.as_slice(), [_, system, tasks, file] if system == ".system_generated" && tasks == "tasks" && named(file, "task-", ".log"))
+    })
+}
+
+fn cursor_output(home: &Path, path: &Path) -> bool {
+    below(&home.join("projects"), path).is_some_and(|parts| {
+        matches!(parts.as_slice(), [_, terminals, file] if terminals == "terminals"
+            && file.strip_suffix(".txt").is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit())))
     })
 }
 
@@ -247,6 +309,7 @@ mod tests {
         assert_eq!(antigravity_running(&path, "abc"), vec![BackgroundCommand {
             id: "abc/task-1".into(),
             command: "npm test".into(),
+            title: None,
             output_file: Some("C:/Users/A B/task-1.log".into()),
             started_at: "2026-12-26T13:13:44Z".into(),
         }]);
@@ -275,6 +338,27 @@ mod tests {
         let mut timer = started(1);
         timer["content"] = json!(timer["content"].as_str().unwrap().replace("npm test", "Timer: 30s, Prompt: check the build"));
         assert_eq!(ids(&[timer]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn cursor_lists_only_live_running_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("projects").join("C-a").join("terminals");
+        std::fs::create_dir_all(&folder).unwrap();
+        // Padded as Cursor pads them, so it can rewrite them in place.
+        let write = |id: u32, pid: u32, status: &str| std::fs::write(folder.join(format!("{id}.txt")), format!(
+            "---\npid: {pid}\ncwd: \"C:\\\\a b\"\ncommand: \"echo \\\"hi\\\"\\nnpm test\"\ntitle: \"Run tests\"\nstatus: {status:<9}\nstarted_at: 2026-12-26T13:00:00.123Z\nrunning_for_ms: 5000     \n---\nstatus: succeeded\n")).unwrap();
+        write(1, std::process::id(), "running");
+        write(2, std::process::id(), "succeeded");
+        write(3, u32::MAX - 7, "running");
+        assert_eq!(cursor_running(dir.path()), vec![BackgroundCommand {
+            id: "cursor-1".into(),
+            command: "echo \"hi\"\nnpm test".into(),
+            title: Some("Run tests".into()),
+            output_file: Some(folder.join("1.txt").to_string_lossy().into_owned()),
+            started_at: "2026-12-26T13:00:00.123Z".into(),
+        }]);
+        assert_eq!(cursor_header("---\npid: 1\n---\nout\n---\n").unwrap().1, "out\n---\n");
     }
 
     #[test]
@@ -314,6 +398,9 @@ mod tests {
         assert!(grok_output(dir.path(), &file("sessions/C%3A/s1/terminal/call-1.log")));
         assert!(!grok_output(dir.path(), &file("sessions/C%3A/s1/updates.jsonl")));
         assert!(!grok_output(dir.path(), &file("auth.json")));
+        assert!(cursor_output(dir.path(), &file("projects/C-a/terminals/123.txt")));
+        assert!(!cursor_output(dir.path(), &file("projects/C-a/terminals/notes.txt")));
+        assert!(!cursor_output(dir.path(), &file("projects/C-a/mcp-auth.json")));
         assert!(opencode_output(dir.path(), &file("opencode/shell/abc/sh_1.out")));
         assert!(!opencode_output(dir.path(), &file("opencode/auth.json")));
         assert!(!opencode_output(dir.path(), &file("opencode/shell/abc/other.txt")));

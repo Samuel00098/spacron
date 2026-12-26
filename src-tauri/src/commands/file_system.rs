@@ -617,7 +617,8 @@ pub fn fs_tail_task_output(path: String, max_bytes: Option<u64>) -> Result<Strin
     file.seek(SeekFrom::Start(len.saturating_sub(limit))).map_err(|e| sanitize_io_error(e, &path))?;
     let mut bytes = Vec::new();
     file.take(limit).read_to_end(&mut bytes).map_err(|e| sanitize_io_error(e, &path))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    Ok(if len <= limit { super::agent_background::without_header(&p, text) } else { text })
 }
 
 /// Show a project file in the system file manager.

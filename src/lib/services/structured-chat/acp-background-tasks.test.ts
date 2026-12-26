@@ -137,3 +137,21 @@ describe('Antigravity', () => {
     expect(check).not.toHaveBeenCalled();
   });
 });
+
+describe('Cursor', () => {
+  it('lists only the commands this chat ran', async () => {
+    const { chat, check, tracker, poll } = setup('cursor');
+    const row = { outputFile: 'C:/p/terminals/7.txt', startedAt: '2026-12-26T13:00:01Z' };
+    check.mockResolvedValue({ ...nothing, running: [
+      { ...row, id: 'cursor-7', command: 'npm run dev', title: 'Start the app' },
+      { ...row, id: 'cursor-8', command: 'from another chat' },
+    ] });
+    tracker.observe(1, { sessionUpdate: 'tool_call', toolCallId: 'c1', status: 'pending', rawInput: { command: 'npm run dev' } });
+    await poll();
+    expect(chat.tasks).toEqual([{ id: 'cursor-7', description: 'Start the app', command: 'npm run dev', outputFile: 'C:/p/terminals/7.txt' }]);
+    chat.working = false;
+    check.mockResolvedValue(nothing);
+    await poll();
+    expect(chat.tasks).toEqual([]);
+  });
+});

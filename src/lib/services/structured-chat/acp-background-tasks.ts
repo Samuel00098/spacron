@@ -7,8 +7,9 @@
  * - OpenCode: the call's result names the process; it ended once that is gone.
  * - Copilot: the call's result names a shell; its session log records the end.
  * - Antigravity: its session log records both.
+ * - Cursor: a file per command holds its state, but not which chat ran it.
  *
- * Shapes taken from real sessions of all four. Agents not listed have no known
+ * Shapes taken from real sessions, except Cursor's: read from its program (2026.12.23). Agents not listed have no known
  * signal, so they show no tasks rather than ones that never end.
  */
 import type { StructuredBackgroundTask } from './codex-session';
@@ -20,7 +21,7 @@ const rec = (value: unknown): Json | null => value && typeof value === 'object' 
 
 /** Mirrors `BackgroundReport` in `agent_background.rs`. */
 export interface BackgroundReport {
-  running: { id: string; command: string; outputFile: string | null; startedAt: string }[];
+  running: { id: string; command: string; title?: string | null; outputFile: string | null; startedAt: string }[];
   finishedShells: { shellId: string; at: string }[];
   endedPids: number[];
 }
@@ -37,13 +38,17 @@ interface Session {
   startedAt: number;
   /** A call's input comes before the result that says it went to the background. */
   inputs: Map<string, Json>;
+  /** Cursor: every command this chat ran, to tell its own from another chat's. */
+  commands: Set<string>;
   /** What to ask about each listed task: its process or its shell. */
   refs: Map<string, { pid?: number; shellId?: string; startedAt: number }>;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
 export const BACKGROUND_POLL_MS = 3000;
-const POLLED = new Set(['antigravity', 'copilot', 'opencode']);
+/** Their calls never say a command went to the background, so they are asked during every turn. */
+const LISTED = new Set(['antigravity', 'cursor']);
+const POLLED = new Set(['antigravity', 'copilot', 'cursor', 'opencode']);
 
 function contentText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -84,15 +89,16 @@ export function createAcpBackgroundTracker(agent: string, host: Host) {
     if (sessions.get(sessionId) !== session) return;
     session.timer = null;
     if (report) apply(sessionId, session, report);
-    if (host.tasks(sessionId).length || (agent === 'antigravity' && host.working(sessionId))) schedule(sessionId);
+    if (host.tasks(sessionId).length || (LISTED.has(agent) && host.working(sessionId))) schedule(sessionId);
   }
 
   function apply(sessionId: number, session: Session, report: BackgroundReport): void {
-    if (agent === 'antigravity') {
+    if (LISTED.has(agent)) {
       // A command from before this process started died with the previous one.
       const tasks = report.running
         .filter((task) => Date.parse(task.startedAt) >= session.startedAt)
-        .map((task) => ({ id: task.id, description: task.command || 'Background command', command: task.command || null, outputFile: task.outputFile }));
+        .filter((task) => agent !== 'cursor' || session.commands.has(task.command.trim()))
+        .map((task) => ({ id: task.id, description: task.title || task.command || 'Background command', command: task.command || null, outputFile: task.outputFile }));
       const key = (list: Tasks) => list.map((task) => task.id).join('\n');
       if (key(tasks) !== key(host.tasks(sessionId))) host.setTasks(sessionId, tasks);
       return;
@@ -160,7 +166,7 @@ export function createAcpBackgroundTracker(agent: string, host: Host) {
     /** Call once the chat is open: anything sent earlier is replayed history. */
     opened(sessionId: number, nativeId: string, startedAt: number): void {
       // The log's times are whole seconds.
-      sessions.set(sessionId, { nativeId, startedAt: Math.floor(startedAt / 1000) * 1000, inputs: new Map(), refs: new Map(), timer: null });
+      sessions.set(sessionId, { nativeId, startedAt: Math.floor(startedAt / 1000) * 1000, inputs: new Map(), commands: new Set(), refs: new Map(), timer: null });
     },
 
     observe(sessionId: number, update: Json): void {
@@ -168,7 +174,11 @@ export function createAcpBackgroundTracker(agent: string, host: Host) {
       if (!session) return;
       if (agent === 'grok') observeGrok(sessionId, update);
       else if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return;
-      else if (agent === 'antigravity') schedule(sessionId);
+      else if (LISTED.has(agent)) {
+        const command = str(rec(update.rawInput)?.command);
+        if (command) session.commands.add(command.trim());
+        schedule(sessionId);
+      }
       else if (POLLED.has(agent)) observeCall(sessionId, session, update);
     },
 
