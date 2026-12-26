@@ -13,7 +13,7 @@
 
 .source-control .sc-toolbar,
 .source-control .sc-tabs-bar,
-.source-control .sc-commit-card,
+.source-control .sc-commit-prompt-dock,
 .source-control .sc-scope-note,
 .source-control .branch-picker,
 .source-control .new-branch-form,
@@ -32,6 +32,7 @@
 .source-control :is(
   .header-btn,
   .sc-tab-btn:not(.active),
+  .sc-mode-btn:not(.active),
   .sc-file-open,
   .sc-file-diff,
   .branch-item-name,
@@ -39,11 +40,13 @@
   .sc-commit-close,
   .publish-help,
   .branch-error button:not(.branch-force-delete-btn),
-  .branch-search
+  .branch-search,
+  .sc-commit-input
 ),
 .source-control :is(
   .header-btn,
   .sc-tab-btn:not(.active),
+  .sc-mode-btn:not(.active),
   .sc-file-open,
   .sc-file-diff,
   .branch-item-name,
@@ -51,7 +54,8 @@
   .sc-commit-close,
   .publish-help,
   .branch-error button:not(.branch-force-delete-btn),
-  .branch-search
+  .branch-search,
+  .sc-commit-input
 ):is(:hover, :active, :focus) {
   box-shadow: none !important;
 }
@@ -61,6 +65,8 @@
   .sc-pill-btn:not(.primary),
   .sc-scope-btn,
   .sc-tab-btn.active,
+  .sc-mode-btn.active,
+  .sc-wrap-btn.active,
   .sc-stage-all,
   .sc-file-stage-toggle,
   .ai-gen-btn,
@@ -254,6 +260,46 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.source-control .sc-diff-mode-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+
+.source-control .sc-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.source-control .sc-mode-btn:hover {
+  color: var(--text-primary);
+}
+
+.source-control .sc-mode-btn.active {
+  background: var(--app-surface);
+  color: var(--text-primary);
+  box-shadow: var(--surface-outline) !important;
+}
+
+.source-control .sc-wrap-btn.active {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  color: var(--text-primary);
+  box-shadow: var(--surface-outline) !important;
 }
 
 .source-control .sc-pill-btn {
@@ -639,48 +685,26 @@
   overscroll-behavior: none;
 }
 
-/* ── On-demand T3 Code Commit card ── */
-.source-control .sc-commit-card {
-  margin: 10px 12px 2px;
-  padding: 10px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
-  box-shadow: var(--surface-outline) !important;
+/* ── Small commit prompt box docked at the bottom ── */
+.source-control .sc-commit-prompt-dock {
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
+  background: transparent;
+}
+
+.source-control .sc-commit-prompt {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  padding: 7px 9px 7px 10px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  box-shadow: var(--surface-outline) !important;
+  transition: background var(--dur-fast) var(--ease-out);
 }
 
-.source-control .sc-commit-card-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.source-control .sc-commit-card-title {
-  color: var(--text-primary);
-  white-space: nowrap;
-}
-
-.source-control .sc-commit-card-meta {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.source-control .sc-commit-close {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  flex-shrink: 0;
-}
-
-.source-control .sc-commit-input-wrap {
-  position: relative;
+.source-control .sc-commit-prompt:focus-within {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
 }
 
 .source-control .sc-commit-input,
@@ -689,37 +713,54 @@
 .right-utility-panel .source-control .sc-commit-input:focus {
   width: 100%;
   box-sizing: border-box;
-  border-radius: 8px;
-  padding: 8px 34px 8px 10px;
+  min-height: 22px;
+  max-height: 72px;
+  padding: 2px 0;
   color: var(--text-primary);
   font-family: inherit;
+  line-height: 1.4;
   resize: none;
+  border: none !important;
   border-color: transparent !important;
   outline: none !important;
-  box-shadow: var(--surface-outline) !important;
-  background: color-mix(in srgb, var(--text-primary) 4%, transparent) !important;
+  box-shadow: none !important;
+  background: transparent !important;
 }
 
-.right-utility-panel .source-control .sc-commit-input:focus,
-.source-control .sc-commit-input:focus {
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent) !important;
+.source-control .sc-commit-prompt-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.source-control .sc-commit-prompt-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.source-control .sc-prompt-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .source-control .ai-gen-btn {
-  position: absolute;
-  bottom: 7px;
-  right: 7px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
   border: none;
   box-shadow: var(--surface-outline) !important;
-  background: var(--app-surface);
+  background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .source-control .ai-gen-btn:hover:not(:disabled) {
@@ -727,18 +768,10 @@
   background: var(--bg-hover) !important;
 }
 
-.source-control .sc-commit-card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .source-control .sc-amend-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
@@ -752,8 +785,15 @@
 .source-control .sc-commit-btns {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   margin-left: auto;
+  flex-shrink: 0;
+}
+
+.source-control .sc-prompt-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
 }
 
 /* ── T3 Code segmented tabs bar (Changes | Commits) ── */
@@ -1031,6 +1071,11 @@
 .source-control .sc-file-diff:hover {
   background: color-mix(in srgb, var(--text-primary) 8%, transparent);
   color: var(--text-primary);
+}
+
+.source-control .sc-file-discard:hover {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--error);
 }
 
 .source-control .sc-file-stage-toggle {

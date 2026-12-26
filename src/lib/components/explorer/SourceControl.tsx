@@ -38,10 +38,12 @@ import { get } from '$lib/stores/storeCompat';
 import { openSettings, setSidebarTab } from '$lib/stores/layout';
 import { IssueIcon } from '../workspace/tasks/TasksIcons';
 import HunkDiffView from '../review/HunkDiffView.tsx';
+import InlineCodeDiff from '../review/InlineCodeDiff.tsx';
 import { findBranchWorktree, openChatInWorktree } from './branchWorktreeChat';
 import './SourceControl.css';
 
 type FileKind = 'modified' | 'added' | 'deleted' | 'untracked' | 'conflicted';
+type DiffViewMode = 'inline' | 'split' | 'hunks';
 
 const graphColors = ['#22d3ee', '#a78bfa', '#fb7185', '#34d399', '#fbbf24', '#60a5fa', '#f472b6'];
 
@@ -119,8 +121,22 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const [isGeneratingMsg, setIsGeneratingMsg] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'changes' | 'commits'>('changes');
-  const [commitComposerOpen, setCommitComposerOpen] = useState(false);
+  const [diffMode, setDiffMode] = useState<DiffViewMode>(() => {
+    const saved = localStorage.getItem('spacron_diff_mode');
+    if (saved === 'split' || saved === 'hunks') return saved;
+    return 'inline';
+  });
+  const [wrapLines, setWrapLines] = useState<boolean>(() => localStorage.getItem('spacron_diff_wrap') !== '0');
+  const [diffRefreshKey, setDiffRefreshKey] = useState(0);
   const [isCommittingAndPushing, setIsCommittingAndPushing] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem('spacron_diff_mode', diffMode);
+  }, [diffMode]);
+
+  useEffect(() => {
+    localStorage.setItem('spacron_diff_wrap', wrapLines ? '1' : '0');
+  }, [wrapLines]);
 
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishName, setPublishName] = useState('');
@@ -246,7 +262,6 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       setDeleteConfirmBranch(null);
       setBranchError(null);
       setCommitMessage('');
-      setCommitComposerOpen(false);
       setAmendMode(false);
       clearCommitGrace();
       setSelectedFiles(new Set());
@@ -554,6 +569,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       );
       if (generation !== refreshGenerationRef.current || requestGeneration !== statusRequestGenerationRef.current) return;
       useGitStatusCache.getState().setStatus(cacheKey, status);
+      setDiffRefreshKey((k) => k + 1);
 
       const files = [...status.modified, ...status.added, ...status.deleted, ...status.untracked];
       const nextSelection = new Set<string>();
@@ -680,7 +696,6 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       // for the next commit is wanted, and there is nothing to restore.
       clearCommitGrace();
       setAmendMode(false);
-      setCommitComposerOpen(false);
       // The next commit needs fresh file and index state. History and branch
       // information can finish loading after the commit button is ready.
       await refreshAll(false, false);
@@ -758,10 +773,29 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     }
   }
 
+  async function discardFile(relativePath: string) {
+    const id = projectIdRef.current;
+    if (!id) return;
+    const { name } = splitFilePath(relativePath);
+    if (!confirm(`Discard all changes to ${relativePath}? This cannot be undone.`)) return;
+    const repoPath = activeRepoPathRef.current;
+    try {
+      await invoke(
+        'workspace_git_discard_file',
+        repoPath ? { projectId: id, filePath: relativePath, repoPath } : { projectId: id, filePath: relativePath },
+      );
+      showToast(`Discarded changes for ${name}`, 'success');
+      if (expandedFile === relativePath) setExpandedFile(null);
+      await refreshAll();
+    } catch (err) {
+      showToast(`Failed to discard changes: ${err}`, 'error');
+    }
+  }
+
   function handleInputKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    if (event.key === 'Enter' && (!event.shiftKey || event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      void triggerGitCommit();
+      void triggerGitCommit(false);
     }
   }
 
@@ -1262,6 +1296,18 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
             )}
             <button
               type="button"
+              className="sc-file-diff sc-file-discard"
+              onClick={() => void discardFile(file)}
+              title={`Discard changes to ${file}`}
+              aria-label={`Discard ${file}`}
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <polyline points="3 3 3 8 8 8" />
+              </svg>
+            </button>
+            <button
+              type="button"
               className="sc-file-stage-toggle"
               disabled={isBusy || kind === 'conflicted'}
               onClick={() => void (isStaged ? unstagePaths([file]) : stagePaths([file]))}
@@ -1273,34 +1319,47 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
         </div>
         {isExpanded && id && (
           <div className="sc-file-expanded-diff">
-            {isStaged && (
-              <div className="sc-file-diff-side">
-                <div className="sc-file-diff-side-label">Staged for commit</div>
-                <HunkDiffView
-                  projectId={id}
-                  repoPath={activeRepoPath}
-                  filePath={file}
-                  side="staged"
-                  onIndexChanged={() => {
-                    const generation = refreshGenerationRef.current;
-                    void Promise.all([fetchStatus(generation), fetchStagedPaths(generation)]);
-                  }}
-                />
-              </div>
-            )}
-            <div className="sc-file-diff-side">
-              {isStaged && <div className="sc-file-diff-side-label">Unstaged</div>}
-              <HunkDiffView
+            {diffMode === 'hunks' ? (
+              <>
+                {isStaged && (
+                  <div className="sc-file-diff-side">
+                    <div className="sc-file-diff-side-label">Staged for commit</div>
+                    <HunkDiffView
+                      projectId={id}
+                      repoPath={activeRepoPath}
+                      filePath={file}
+                      side="staged"
+                      onIndexChanged={() => {
+                        const generation = refreshGenerationRef.current;
+                        void Promise.all([fetchStatus(generation), fetchStagedPaths(generation)]);
+                      }}
+                    />
+                  </div>
+                )}
+                <div className="sc-file-diff-side">
+                  {isStaged && <div className="sc-file-diff-side-label">Unstaged</div>}
+                  <HunkDiffView
+                    projectId={id}
+                    repoPath={activeRepoPath}
+                    filePath={file}
+                    side="unstaged"
+                    onIndexChanged={() => {
+                      const generation = refreshGenerationRef.current;
+                      void Promise.all([fetchStatus(generation), fetchStagedPaths(generation)]);
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              <InlineCodeDiff
                 projectId={id}
                 repoPath={activeRepoPath}
                 filePath={file}
-                side="unstaged"
-                onIndexChanged={() => {
-                  const generation = refreshGenerationRef.current;
-                  void Promise.all([fetchStatus(generation), fetchStagedPaths(generation)]);
-                }}
+                mode={diffMode}
+                wrapLines={wrapLines}
+                refreshKey={diffRefreshKey}
               />
-            </div>
+            )}
           </div>
         )}
       </div>
@@ -1459,23 +1518,58 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                 </div>
 
                 <div className="sc-quick-actions">
-                  <button
-                    type="button"
-                    className={`sc-pill-btn${totalChanges > 0 ? ' primary' : ''}${commitComposerOpen ? ' active' : ''}`}
-                    onClick={() => setCommitComposerOpen((open) => !open)}
-                    aria-expanded={commitComposerOpen}
-                    title={totalChanges > 0 ? 'Open commit message composer' : 'Open commit composer to amend last commit'}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="12" cy="12" r="4" /><line x1="1.05" y1="12" x2="7" y2="12" /><line x1="17.01" y1="12" x2="22.96" y2="12" />
-                    </svg>
-                    <span>Commit</span>
-                  </button>
+                  {activeTab === 'changes' && totalChanges > 0 && (
+                    <>
+                      <div className="sc-diff-mode-group" role="group" aria-label="Diff view mode">
+                        <button
+                          type="button"
+                          className={`sc-mode-btn${diffMode === 'inline' ? ' active' : ''}`}
+                          onClick={() => setDiffMode('inline')}
+                          title="Unified inline diff"
+                        >
+                          Inline
+                        </button>
+                        <button
+                          type="button"
+                          className={`sc-mode-btn${diffMode === 'split' ? ' active' : ''}`}
+                          onClick={() => setDiffMode('split')}
+                          title="Side-by-side split diff"
+                        >
+                          Split
+                        </button>
+                        <button
+                          type="button"
+                          className={`sc-mode-btn${diffMode === 'hunks' ? ' active' : ''}`}
+                          onClick={() => setDiffMode('hunks')}
+                          title="Stage individual hunks or lines"
+                        >
+                          Hunks
+                        </button>
+                      </div>
+                      {diffMode !== 'hunks' && (
+                        <button
+                          type="button"
+                          className={`header-btn sc-wrap-btn${wrapLines ? ' active' : ''}`}
+                          onClick={() => setWrapLines((on) => !on)}
+                          aria-pressed={wrapLines}
+                          aria-label="Wrap long diff lines"
+                          title={wrapLines ? 'Wrapping long lines (click to scroll horizontally)' : 'Wrap long diff lines'}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <line x1="3" y1="6" x2="21" y2="6" />
+                            <path d="M3 12h15a3 3 0 0 1 0 6h-4" />
+                            <polyline points="16 15 13 18 16 21" />
+                            <line x1="3" y1="18" x2="8" y2="18" />
+                          </svg>
+                        </button>
+                      )}
+                    </>
+                  )}
 
                   {needsPublish ? (
                     <button
                       type="button"
-                      className="sc-pill-btn"
+                      className="sc-pill-btn primary"
                       onClick={() => void openPublish()}
                       title="Publish this repository to GitHub"
                     >
@@ -1484,7 +1578,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                   ) : (
                     <button
                       type="button"
-                      className={`sc-pill-btn${hasUnpushed && totalChanges === 0 ? ' primary' : hasUnpushed ? ' has-unpushed' : ''}`}
+                      className={`sc-pill-btn${hasUnpushed ? ' primary' : ''}`}
                       onClick={() => void triggerGitPush()}
                       disabled={isPushing}
                       title={hasUnpushed ? (isUnpublished ? 'Publish this branch to remote' : `Push ${aheadCount} commit${aheadCount === 1 ? '' : 's'} to remote`) : 'Push to remote'}
@@ -1710,123 +1804,6 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                 </div>
               )}
 
-              {commitComposerOpen && (
-                <div className="sc-commit-card">
-                  <div className="sc-commit-card-head">
-                    <span className="sc-commit-card-title">
-                      {amendMode ? 'Amend last commit' : 'Commit changes'}
-                    </span>
-                    <span className="sc-commit-card-meta">
-                      {totalChanges > 0 ? `${selectedCount} of ${totalChanges} selected` : 'Working tree clean'}
-                    </span>
-                    <button
-                      type="button"
-                      className="sc-commit-close"
-                      onClick={() => setCommitComposerOpen(false)}
-                      aria-label="Close commit composer"
-                      title="Close"
-                    >
-                      &times;
-                    </button>
-                  </div>
-
-                  <div className="sc-commit-input-wrap">
-                    <textarea
-                      className="sc-commit-input"
-                      placeholder={`Summary (${formatShortcutLabel('Ctrl+Enter')} to commit)...`}
-                      value={commitMessage}
-                      onFocus={() => armCommitGrace(commitMessageRef.current)}
-                      onChange={(event) => {
-                        armCommitGrace(commitMessageRef.current);
-                        setCommitMessage(event.target.value);
-                      }}
-                      onKeyDown={handleInputKeyDown}
-                      rows={3}
-                    />
-                    <button
-                      type="button"
-                      className="ai-gen-btn"
-                      onClick={(e) => {
-                        if (e.altKey) {
-                          openSettings('source-control');
-                          return;
-                        }
-                        void generateCommitMessage();
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        openSettings('source-control');
-                      }}
-                      disabled={isGeneratingMsg}
-                      title="Generate commit message with AI · Alt+Click or right-click to configure"
-                    >
-                      {isGeneratingMsg ? <Spinner /> : (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5z" />
-                          <path d="M19 15l.75 2.25L22 18l-2.25.75L19 21l-.75-2.25L16 18l2.25-.75z" />
-                        </svg>
-                      )}
-                    </button>
-                  </div>
-
-                  <div className="sc-commit-card-foot">
-                    <label className="sc-amend-toggle" title="Add these changes to the last commit instead of creating a new one">
-                      <input
-                        type="checkbox"
-                        checked={amendMode}
-                        disabled={isCommitting || isFetchingHistory}
-                        onChange={(event) => {
-                          const next = event.target.checked;
-                          setAmendMode(next);
-                          if (next && !commitMessage.trim()) {
-                            const lastSubject = gitHistory?.find((entry) => entry.hash)?.subject;
-                            if (lastSubject) {
-                              setCommitMessage(lastSubject);
-                              commitMessageRef.current = lastSubject;
-                            }
-                          }
-                        }}
-                      />
-                      <span>Amend</span>
-                    </label>
-
-                    <div className="sc-commit-btns">
-                      {branches?.has_remote && (
-                        <button
-                          type="button"
-                          className="sc-pill-btn"
-                          onClick={() => void triggerGitCommit(true)}
-                          disabled={!canCommit || isPushing}
-                          title="Commit and immediately push to remote"
-                        >
-                          {isCommittingAndPushing ? <Spinner size={11} /> : null}
-                          <span>{amendMode ? 'Amend & push' : 'Commit & push'}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="sc-pill-btn primary commit-btn"
-                        onClick={() => void triggerGitCommit(false)}
-                        disabled={!canCommit}
-                        title={
-                          totalChanges > 0 && selectedCount === 0 && stagedPaths.size === 0
-                            ? 'Select at least one file to commit'
-                            : amendMode
-                              ? `Amend the last commit (${formatShortcutLabel('Ctrl+Enter')})`
-                              : `Commit changes locally (${formatShortcutLabel('Ctrl+Enter')})`
-                        }
-                      >
-                        {isCommitting && !isCommittingAndPushing ? (
-                          <><Spinner size={11} /><span>{amendMode ? 'Amending...' : 'Committing...'}</span></>
-                        ) : (
-                          <span>{amendMode ? 'Amend' : 'Commit'}</span>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
               <div className="sc-tabs-bar">
                 <div className="sc-tabs-track" role="tablist" aria-label="Source control views">
                   <button
@@ -1936,6 +1913,110 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                     <p className="sub">This branch has no recorded commits yet.</p>
                   </div>
                 )}
+              </div>
+
+              <div className="sc-commit-prompt-dock">
+                <div className="sc-commit-prompt">
+                  <textarea
+                    className="sc-commit-input"
+                    placeholder={amendMode ? 'Amend commit message…' : 'Commit message…'}
+                    value={commitMessage}
+                    onFocus={() => armCommitGrace(commitMessageRef.current)}
+                    onChange={(event) => {
+                      armCommitGrace(commitMessageRef.current);
+                      setCommitMessage(event.target.value);
+                    }}
+                    onKeyDown={handleInputKeyDown}
+                    rows={1}
+                  />
+                  <div className="sc-commit-prompt-foot">
+                    <div className="sc-commit-prompt-left">
+                      <label className="sc-amend-toggle" title="Amend the last commit instead of creating a new one">
+                        <input
+                          type="checkbox"
+                          checked={amendMode}
+                          disabled={isCommitting || isFetchingHistory}
+                          onChange={(event) => {
+                            const next = event.target.checked;
+                            setAmendMode(next);
+                            if (next && !commitMessage.trim()) {
+                              const lastSubject = gitHistory?.find((entry) => entry.hash)?.subject;
+                              if (lastSubject) {
+                                setCommitMessage(lastSubject);
+                                commitMessageRef.current = lastSubject;
+                              }
+                            }
+                          }}
+                        />
+                        <span>Amend</span>
+                      </label>
+                      {totalChanges > 0 && selectedCount < totalChanges && (
+                        <span className="sc-prompt-count" title="Selected files included in commit">
+                          {selectedCount}/{totalChanges}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="sc-commit-btns">
+                      <button
+                        type="button"
+                        className="ai-gen-btn"
+                        onClick={(e) => {
+                          if (e.altKey) {
+                            openSettings('source-control');
+                            return;
+                          }
+                          void generateCommitMessage();
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          openSettings('source-control');
+                        }}
+                        disabled={isGeneratingMsg}
+                        title="Generate commit message with AI · Alt+Click or right-click to configure"
+                        aria-label="Generate commit message with AI"
+                      >
+                        {isGeneratingMsg ? <Spinner size={12} /> : (
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5z" />
+                            <path d="M19 15l.75 2.25L22 18l-2.25.75L19 21l-.75-2.25L16 18l2.25-.75z" />
+                          </svg>
+                        )}
+                      </button>
+                      {branches?.has_remote && (
+                        <button
+                          type="button"
+                          className="sc-pill-btn sc-prompt-btn"
+                          onClick={() => void triggerGitCommit(true)}
+                          disabled={!canCommit || isPushing}
+                          title="Commit and push to remote"
+                        >
+                          {isCommittingAndPushing ? <Spinner size={11} /> : null}
+                          <span>{amendMode ? 'Amend & push' : 'Commit & push'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="sc-pill-btn primary sc-prompt-btn commit-btn"
+                        onClick={() => void triggerGitCommit(false)}
+                        disabled={!canCommit}
+                        title={
+                          totalChanges > 0 && selectedCount === 0 && stagedPaths.size === 0
+                            ? 'Select at least one file to commit'
+                            : amendMode
+                              ? `Amend last commit (Enter or ${formatShortcutLabel('Ctrl+Enter')})`
+                              : `Commit changes (Enter or ${formatShortcutLabel('Ctrl+Enter')})`
+                        }
+                      >
+                        {isCommitting && !isCommittingAndPushing ? (
+                          <Spinner size={11} />
+                        ) : (
+                          <span>{amendMode ? 'Amend' : 'Commit'}</span>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </>
           )}

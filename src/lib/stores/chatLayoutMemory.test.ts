@@ -60,3 +60,24 @@ it('starts a new chat closed and empty, whatever the last chat had open', async 
   expect(resolveChatLayout(newChatLayout(400, 700), [], ['p1']))
     .toMatchObject({ open: false, tabs: [], activeTabId: null, tool: null, tab: 'files', drawerWidth: 400 });
 });
+
+
+it('merges legacy saved git tabs into review and deduplicates them', async () => {
+  const { resolveChatLayout } = await import('./chatLayoutMemory');
+  const saved = layout({
+    tab: 'git' as ChatLayout['tab'],
+    tool: null,
+    activeTabId: 'rtab-git',
+    tabs: [
+      { id: 'rtab-rev', surface: 'review' },
+      { id: 'rtab-git', surface: 'git' },
+    ],
+  });
+  expect(resolveChatLayout(saved, [], [])).toMatchObject({
+    open: true,
+    tab: 'review',
+    tool: 'review',
+    activeTabId: 'rtab-rev',
+    tabs: [{ id: 'rtab-rev', surface: 'review' }],
+  });
+});

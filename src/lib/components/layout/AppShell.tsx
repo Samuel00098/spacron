@@ -46,7 +46,6 @@ import UsagePanel from '$lib/components/usage/UsagePanel.tsx';
 import ContainersPanel from '$lib/components/containers/ContainersPanelLazy.tsx';
 import DbExplorerPanel from '$lib/components/db/DbExplorerPanelLazy.tsx';
 import HttpClientPanel from '$lib/components/http/HttpClientPanelLazy.tsx';
-import ReviewPanel from '$lib/components/review/ReviewPanelLazy.tsx';
 import ToolboxPanel from '$lib/components/toolbox/ToolboxPanelLazy.tsx';
 import TasksPanel from '$lib/components/workspace/TasksPanelLazy.tsx';
 import ChatModePanel from '$lib/components/workspace/ChatModePanel.tsx';
@@ -430,8 +429,9 @@ const LEFT_TOOL_META: Record<LeftDrawerTool, { title: string; icon: React.ReactN
 
 // The first group in the right sidebar is the workspace navigator. The
 // existing utility tools follow it in the same sidebar.
-// Search lives inside Files (its search box), so it is not a surface of its own.
-const RIGHT_NAVIGATOR_TOOLS = ['files', 'git', 'snapshots', 'snippets'] as const;
+// Search lives inside Files (its search box), and Source Control is merged
+// into Diff (`review`), so neither is a separate surface of its own.
+const RIGHT_NAVIGATOR_TOOLS = ['files', 'snapshots', 'snippets'] as const;
 type RightNavigatorTool = (typeof RIGHT_NAVIGATOR_TOOLS)[number];
 
 // The RIGHT drawer hosts the layout-backed tools (including Code Review).
@@ -468,7 +468,7 @@ function AuxTab({
   );
 }
 
-function PanelHost({ id, onClose }: { id: AuxPanelId; onClose?: () => void }) {
+function PanelHost({ id, onClose, onOpenIssues }: { id: AuxPanelId; onClose?: () => void; onOpenIssues?: () => void }) {
   // Sketch's window key handler retains its callback between renders. Keep it
   // stable while forwarding to the current Chat/Code close action.
   const onCloseRef = useRef(onClose);
@@ -485,7 +485,7 @@ function PanelHost({ id, onClose }: { id: AuxPanelId; onClose?: () => void }) {
   if (id === 'containers') return <ContainersPanel />;
   if (id === 'db') return <DbExplorerPanel />;
   if (id === 'http') return <HttpClientPanel />;
-  if (id === 'review') return <ReviewPanel />;
+  if (id === 'review') return <SourceControl onOpenIssues={onOpenIssues ?? (() => {})} />;
   if (id === 'toolbox') return <ToolboxPanel />;
   if (id === 'tasks') return <TasksPanel />;
   if (id === 'fleet') {
@@ -1719,11 +1719,7 @@ export default function AppShell() {
       case 'goToGit': {
         closeBots();
         dismissStandaloneChat();
-        if (rightSidebarOpen && activeRightTab?.surface === 'git') {
-          closeRightTab(activeRightTab);
-        } else {
-          openRightSurfaceTab('git');
-        }
+        toggleRightTool('review');
         return true;
       }
       case 'goToMobile':
@@ -2700,7 +2696,7 @@ export default function AppShell() {
   const editorIcon = <Icon><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></Icon>;
   const terminalIcon = <Icon><rect x="2" y="3" width="20" height="18" rx="3" /><polyline points="8,9 4,12 8,15" /><line x1="12" y1="15" x2="20" y2="15" /></Icon>;
   const NAVIGATOR_SHORTCUTS: Record<RightNavigatorTool, string> = {
-    files: 'F', git: 'G', snapshots: 'N', snippets: 'I',
+    files: 'F', snapshots: 'N', snippets: 'I',
   };
   const TOOL_SHORTCUTS: Record<RightTool, string> = {
     review: 'D', fleet: 'A', toolbox: 'T', http: 'H', db: 'Q', containers: 'C', env: 'E', mobile: 'M',
@@ -2913,7 +2909,7 @@ export default function AppShell() {
       ? <SidebarContent key={standaloneLayerOpen ? `standalone:${activeStandaloneRecord?.id ?? ''}:${standaloneRootPath ?? ''}` : activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} noProjectChat={standaloneLayerOpen ? { root: standaloneRootPath, workspaceId: activeStandaloneRecord?.standaloneWorkspaceId ?? null } : null} />
       : tab.surface === 'review' && standaloneTurnReview && chatReview
       ? <ChatDiffReview review={chatReview} />
-      : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} />;
+      : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} onOpenIssues={openIssues} />;
     return (
       <div
         key={paneKey}

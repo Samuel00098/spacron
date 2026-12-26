@@ -1025,23 +1025,18 @@ fn git_status_in_repo(root_path: &std::path::Path) -> Result<GitStatus, String> 
 pub fn workspace_git_discard_file(
     project_id: String,
     file_path: String,
+    repo_path: Option<String>,
     state: State<AppState>,
 ) -> Result<(), String> {
-    let projects = state.workspace_manager.list_projects();
-    let project = projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "Project not found".to_string())?;
-
-    let root_path = &project.root_path;
-
-    if !root_path.join(".git").exists() {
-        return Err("This project is not a Git repository.".to_string());
-    }
+    let root_path = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    let root_path = &root_path;
 
     validate_relative_path(&file_path)?;
 
-    // Verify the absolute path stays within the project root
+    // Verify the absolute path stays within the resolved repo root
+    let canonical_root = std::fs::canonicalize(root_path)
+        .map(crate::commands::clean_path_buf)
+        .unwrap_or_else(|_| crate::commands::clean_path_buf(root_path.to_path_buf()));
     let absolute_check = root_path.join(&file_path);
     let canonical_check = if absolute_check.exists() {
         std::fs::canonicalize(&absolute_check).map_err(|_| "Invalid path".to_string())?
@@ -1056,7 +1051,7 @@ pub fn workspace_git_discard_file(
         absolute_check.clone()
     };
     let canonical_check = crate::commands::clean_path_buf(canonical_check);
-    if !canonical_check.starts_with(root_path) {
+    if !canonical_check.starts_with(&canonical_root) {
         return Err("Access denied: path is outside project root".to_string());
     }
 

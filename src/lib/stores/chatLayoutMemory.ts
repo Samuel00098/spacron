@@ -95,14 +95,26 @@ export function resolveChatLayout(
   previewTabIds: readonly string[],
 ): ChatLayout {
   const side = sideTabs.filter((tab) => tab.surface === 'sidechat');
+  const seenReview = new Set<string>();
+  let remappedActiveId = saved.activeTabId;
   const kept = saved.tabs.flatMap((tab) => {
     if (tab.surface === 'sidechat') return side.filter((live) => live.id === tab.id);
     if (tab.previewTabId && !previewTabIds.includes(tab.previewTabId)) return [];
-    return [tab];
+    // Source Control merged into Diff ('review'): migrate legacy 'git' tabs and deduplicate.
+    const normalizedSurface = tab.surface === 'git' ? 'review' : tab.surface;
+    if (normalizedSurface === 'review') {
+      const existingId = seenReview.values().next().value as string | undefined;
+      if (existingId) {
+        if (remappedActiveId === tab.id) remappedActiveId = existingId;
+        return [];
+      }
+      seenReview.add(tab.id);
+    }
+    return [normalizedSurface === tab.surface ? tab : { ...tab, surface: normalizedSurface }];
   });
   const tabs = [...kept, ...side.filter((live) => !kept.some((tab) => tab.id === live.id))];
-  const active = tabs.find((tab) => tab.id === saved.activeTabId)
-    ?? (saved.activeTabId ? kept.at(-1) : undefined);
+  const active = tabs.find((tab) => tab.id === remappedActiveId)
+    ?? (remappedActiveId ? kept.at(-1) : undefined);
   const surface = active?.surface;
 
   // The layout stores must name the same surface as the active tab, or the

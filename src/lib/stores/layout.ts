@@ -78,7 +78,7 @@ export function requestRevealTerminalTab(): void {
  * every launch or reload starts closed, and it stays open only once the user
  * opens it during the session. */
 export const rightSidebarVisible = writable(false);
-export const RIGHT_SIDEBAR_NAVIGATOR_TABS = ['files', 'search', 'git', 'snapshots', 'snippets'] as const;
+export const RIGHT_SIDEBAR_NAVIGATOR_TABS = ['files', 'search', 'snapshots', 'snippets'] as const;
 export type RightSidebarNavigatorTab = (typeof RIGHT_SIDEBAR_NAVIGATOR_TABS)[number];
 // 'preview' is the docked Preview. It is not a drawer tool: it has no aux flag,
 // and it stays mounted while another tab is showing so the page never reloads.
@@ -87,6 +87,8 @@ export function sanitiseRightSidebarTab(
   value: unknown,
   fallback: RightSidebarTab = 'files',
 ): RightSidebarTab {
+  // Source Control merged into Diff (`review`), so legacy saved 'git' tabs open Diff.
+  if (value === 'git') return 'review';
   return ([...RIGHT_SIDEBAR_NAVIGATOR_TABS, ...RIGHT_DRAWER_TOOLS, 'preview'] as readonly string[]).includes(value as string)
     ? value as RightSidebarTab
     : fallback;

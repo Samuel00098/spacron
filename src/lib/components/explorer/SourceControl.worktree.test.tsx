@@ -40,7 +40,12 @@ vi.mock('./branchWorktreeChat', () => ({ findBranchWorktree: mocks.find, openCha
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('../orchestrator/AgentChangesList', () => ({ default: () => null }));
-vi.mock('../review/HunkDiffView.tsx', () => ({ default: () => null }));
+vi.mock('../review/HunkDiffView.tsx', () => ({ default: () => <div data-testid="hunk-diff" /> }));
+vi.mock('../review/InlineCodeDiff.tsx', () => ({
+  default: ({ mode, filePath }: { mode: string; filePath: string }) => (
+    <div data-testid="inline-code-diff" data-mode={mode}>{filePath}</div>
+  ),
+}));
 vi.mock('$lib/stores/layout', () => ({ openSettings: vi.fn(), setSidebarTab: mocks.setSidebarTab }));
 vi.mock('$lib/stores/workspace', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
@@ -137,7 +142,7 @@ it('keeps the explanation when the worktree is not one Spacron made', async () =
   expect(host.querySelector('.branch-error')!.textContent).toContain('already checked out in another worktree');
 });
 
-it('shows compact diff stats, switches between Changes and Commits tabs, and opens Commit composer on demand', async () => {
+it('merges inline/split/hunks diffs with a small bottom commit prompt box and Changes/Commits tabs', async () => {
   await act(async () => {
     useGitStatusCache.getState().setStatus('p', {
       modified: ['src/app/index.ts'],
@@ -154,17 +159,23 @@ it('shows compact diff stats, switches between Changes and Commits tabs, and ope
     ]);
   });
 
-  // Commit composer starts closed so Changes gets full height.
-  expect(host.querySelector('.sc-commit-card')).toBeNull();
+  // Compact bottom commit prompt box is always right there, with Commit and Commit & push.
+  expect(host.querySelector('.sc-commit-prompt')).not.toBeNull();
+  expect(host.querySelector('.sc-commit-prompt')!.textContent).toContain('Commit & push');
   expect(host.querySelector('.sc-diff-pill')!.textContent).toContain('+12');
   expect(host.querySelector('.sc-diff-pill')!.textContent).toContain('-3');
   expect(host.querySelector('.sc-file-name')!.textContent).toBe('index.ts');
   expect(host.querySelector('.sc-file-dir')!.textContent).toBe('src/app');
 
-  // Clicking Commit opens the on-demand commit card with Commit & push.
-  await click((button) => button.classList.contains('sc-pill-btn') && button.textContent!.includes('Commit'));
-  expect(host.querySelector('.sc-commit-card')).not.toBeNull();
-  expect(host.querySelector('.sc-commit-card')!.textContent).toContain('Commit & push');
+  // Expanding a file shows Inline diff by default, then switches cleanly to Split and Hunks.
+  await click((button) => button.classList.contains('sc-file-open'));
+  expect(host.querySelector('[data-testid="inline-code-diff"]')!.getAttribute('data-mode')).toBe('inline');
+
+  await click((button) => button.classList.contains('sc-mode-btn') && button.textContent === 'Split');
+  expect(host.querySelector('[data-testid="inline-code-diff"]')!.getAttribute('data-mode')).toBe('split');
+
+  await click((button) => button.classList.contains('sc-mode-btn') && button.textContent === 'Hunks');
+  expect(host.querySelector('[data-testid="hunk-diff"]')).not.toBeNull();
 
   // Switch to Commits tab via the segmented switcher.
   await click((button) => button.classList.contains('sc-tab-btn') && button.textContent!.includes('Commits'));
