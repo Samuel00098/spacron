@@ -155,3 +155,32 @@ describe('Cursor', () => {
     expect(chat.tasks).toEqual([]);
   });
 });
+
+describe('PID tracking', () => {
+  it.each([
+    ['kimi', 'task_id: t1\npid: 42\ndescription: Build\nstatus: running\nautomatic_notification: true'],
+    ['kimi', 'task_id: t1\npid: 42\ndescription: Build\nstatus: running\ndetached_by_user: true\nautomatic_notification: true'],
+    ['hermes', 'terminal result\n- **output:** Background process started\n- **session_id:** t1\n- **pid:** 42'],
+    ['hermes', 'terminal result\n- **status:** yielded_to_background\n- **session_id:** t1\n- **pid:** 42'],
+  ])('tracks %s until the process exits', async (agent, result) => {
+    const { tracker, chat, check, poll } = setup(agent);
+    tracker.observe(1, call({ content: text(agent === 'kimi' ? '{"command":"make"}' : '$ make') }));
+    tracker.observe(1, call({ status: 'completed', ...(agent === 'kimi' ? { rawOutput: result } : { content: text(result) }) }));
+    expect(chat.tasks).toMatchObject([{ id: 't1', command: 'make' }]);
+    check.mockResolvedValueOnce({ ...nothing, endedPids: [42] });
+    await poll();
+    expect(check).toHaveBeenCalledWith(agent, 'native', [42]);
+    expect(chat.tasks).toEqual([]);
+  });
+});
+
+it.each(['completed', 'failed', 'cancelled'])('removes an OMP job when %s', (state) => {
+  const { tracker, chat } = setup('omp');
+  const output = (state: string) => ({ details: { async: { state, jobId: 'j1', type: 'bash' } } });
+  tracker.observe(1, call({ status: 'in_progress', rawOutput: output('running'), content: text('$ make') }));
+  expect(chat.tasks).toEqual([]);
+  tracker.observe(1, call({ status: 'completed', rawOutput: output('running') }));
+  expect(chat.tasks).toMatchObject([{ id: 'j1', command: 'make' }]);
+  tracker.observe(1, call({ status: state === 'completed' ? state : 'failed', rawOutput: output(state) }));
+  expect(chat.tasks).toEqual([]);
+});

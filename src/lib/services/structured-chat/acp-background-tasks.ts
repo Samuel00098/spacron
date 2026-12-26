@@ -48,7 +48,7 @@ interface Session {
 export const BACKGROUND_POLL_MS = 3000;
 /** Their calls never say a command went to the background, so they are asked during every turn. */
 const LISTED = new Set(['antigravity', 'cursor']);
-const POLLED = new Set(['antigravity', 'copilot', 'cursor', 'opencode']);
+const POLLED = new Set(['antigravity', 'copilot', 'cursor', 'hermes', 'kimi', 'opencode']);
 
 function contentText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -127,15 +127,53 @@ export function createAcpBackgroundTracker(agent: string, host: Host) {
     if (!callId) return;
     const input = { ...session.inputs.get(callId), ...rec(update.rawInput) };
     const status = str(update.status);
+    const text = contentText(update.content);
+    if (agent === 'hermes' || agent === 'omp') {
+      input.command ??= /^\$ (.+)/.exec(text)?.[1] ?? /^\$ (.+)/.exec(str(update.title) ?? '')?.[1];
+    }
+    if (agent === 'kimi' && status !== 'completed' && text.trimStart().startsWith('{')) {
+      try {
+        input.command ??= str(rec(JSON.parse(text))?.command);
+      } catch { /* Arguments may still be streaming. */ }
+    }
     if (status !== 'completed' && status !== 'failed') {
       session.inputs.set(callId, input);
       return;
     }
     session.inputs.delete(callId);
-    if (status === 'failed') return;
-    const text = contentText(update.content);
     const command = str(input.command);
     const description = str(input.description) ?? command ?? 'Background command';
+    if (agent === 'omp') {
+      // The call returns successfully while the job runs. A later update settles it.
+      const job = rec(rec(rec(update.rawOutput)?.details)?.async);
+      const id = str(job?.jobId);
+      if (!id || job?.type !== 'bash') return;
+      if (status === 'completed' && job.state === 'running') add(sessionId, { id, command, description });
+      else remove(sessionId, [id]);
+      return;
+    }
+    if (status === 'failed') return;
+    if (agent === 'kimi' || agent === 'hermes') {
+      const result = str(update.rawOutput) ?? text;
+      let id: string | undefined;
+      let pid: number;
+      let title: string | undefined;
+      if (agent === 'kimi') {
+        const start = /^task_id: (\S+)\r?\npid: (\d+)\r?\ndescription: (.*?)\r?\nstatus: running\r?\n(?:detached_by_user: true\r?\n)?automatic_notification: true/s.exec(result);
+        id = start?.[1];
+        pid = Number(start?.[2]);
+        title = start?.[3];
+      } else {
+        if (!/^- \*\*(?:output:\*\* Background process started|status:\*\* yielded_to_background)$/m.test(result)) return;
+        id = /^- \*\*session_id:\*\* (\S+)$/m.exec(result)?.[1];
+        pid = Number(/^- \*\*pid:\*\* (\d+)$/m.exec(result)?.[1]);
+      }
+      if (!id || !Number.isInteger(pid) || pid <= 0 || pid > 0xffffffff) return;
+      session.refs.set(id, { pid, startedAt: Date.now() });
+      add(sessionId, { id, command, description: title || description });
+      schedule(sessionId);
+      return;
+    }
     if (agent === 'opencode') {
       const shellId = /background \(shell ID: (sh_\w+)\)/.exec(text)?.[1] ?? str(rec(rec(update.rawOutput)?.metadata)?.shellID);
       const pid = Number(/^PID: (\d+)\s*$/m.exec(text)?.[1]);
@@ -179,7 +217,7 @@ export function createAcpBackgroundTracker(agent: string, host: Host) {
         if (command) session.commands.add(command.trim());
         schedule(sessionId);
       }
-      else if (POLLED.has(agent)) observeCall(sessionId, session, update);
+      else if (POLLED.has(agent) || agent === 'omp') observeCall(sessionId, session, update);
     },
 
     forget(sessionId: number): void {

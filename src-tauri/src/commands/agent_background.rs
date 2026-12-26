@@ -40,7 +40,7 @@ pub struct BackgroundReport {
     pub running: Vec<BackgroundCommand>,
     /// Copilot: every background shell its log shows as ended.
     pub finished_shells: Vec<FinishedShell>,
-    /// OpenCode: which of the asked processes no longer exist.
+    /// Hermes, Kimi and OpenCode: which of the asked processes no longer exist.
     pub ended_pids: Vec<u32>,
 }
 
@@ -217,7 +217,7 @@ pub fn agent_background_status(agent: String, native_id: String, pids: Vec<u32>)
             }
         }
         "cursor" => report.running = agent_homes(&agent).iter().flat_map(|home| cursor_running(home)).collect(),
-        "opencode" => report.ended_pids = ended(pids.into_iter().take(64).collect()),
+        "hermes" | "kimi" | "opencode" => report.ended_pids = ended(pids.into_iter().take(64).collect()),
         _ => return Err("This agent keeps no record of background commands".to_string()),
     }
     Ok(report)
