@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => void saved.set(key, value),
+    removeItem: (key: string) => void saved.delete(key),
+  });
+  return { find: vi.fn(), open: vi.fn(), checkout: vi.fn() };
+});
+vi.mock('./branchWorktreeChat', () => ({ findBranchWorktree: mocks.find, openChatInWorktree: mocks.open }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
+vi.mock('../orchestrator/AgentChangesList', () => ({ default: () => null }));
+vi.mock('../review/HunkDiffView.tsx', () => ({ default: () => null }));
+vi.mock('$lib/stores/workspace', async () => {
+  const { writable } = await import('$lib/stores/storeCompat');
+  return { activeProject: writable({ id: 'p', name: 'P', root_path: '/r' }), activeProjectId: writable('p') };
+});
+vi.mock('$lib/stores/gitBranch', async () => {
+  const { writable } = await import('$lib/stores/storeCompat');
+  return {
+    branchInfo: writable({
+      current: 'main', local: ['main', 'fix'], remote: [], worktree_branches: ['fix'],
+      upstream: null, ahead: 0, behind: 0, has_remote: true,
+    }),
+    checkoutBranch: mocks.checkout, createBranch: vi.fn(), deleteBranch: vi.fn(), refreshBranches: vi.fn(async () => {}),
+  };
+});
+
+import SourceControl from './SourceControl';
+
+let host: HTMLDivElement;
+let root: Root;
+const click = (match: (button: HTMLButtonElement) => boolean) => act(async () => {
+  [...host.querySelectorAll('button')].find(match)!.click();
+});
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  await act(async () => root.render(<SourceControl onOpenIssues={() => {}} />));
+  await click((button) => button.title === 'Switch branch');
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+const clickOccupied = () => click((button) => button.classList.contains('branch-item-name') && button.textContent!.includes('fix'));
+
+it('offers a chat in the worktree that has the clicked branch', async () => {
+  mocks.find.mockResolvedValue('/r/.spacron/trees/fix');
+  await clickOccupied();
+  expect(host.querySelector('.branch-error')).toBeNull();
+  expect(mocks.open).not.toHaveBeenCalled();
+  await click((button) => button.textContent === 'Start a chat there');
+  expect(mocks.open).toHaveBeenCalledWith('p', '/r/.spacron/trees/fix');
+  expect(mocks.checkout).not.toHaveBeenCalled();
+  expect(host.querySelector('.branch-picker')).toBeNull();
+});
+
+it('keeps the explanation when the worktree is not one Spacron made', async () => {
+  mocks.find.mockResolvedValue(null);
+  await clickOccupied();
+  expect(host.querySelector('.branch-worktree-offer')).toBeNull();
+  expect(host.querySelector('.branch-error')!.textContent).toContain('already checked out in another worktree');
+});
