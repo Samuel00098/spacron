@@ -1716,12 +1716,6 @@ export default function AppShell() {
         }
         return true;
       }
-      case 'goToGit': {
-        closeBots();
-        dismissStandaloneChat();
-        toggleRightTool('review');
-        return true;
-      }
       case 'goToMobile':
         toggleRightTool('mobile');
         return true;
@@ -4099,7 +4093,6 @@ export default function AppShell() {
       sketch: shortcutOf('goToSketch'),
       library: shortcutOf('goToLibrary'),
       files: shortcutOf('goToFiles'),
-      git: shortcutOf('goToGit'),
       review: shortcutOf('goToReview'),
       fleet: shortcutOf('goToFleet'),
       http: shortcutOf('goToHttp'),

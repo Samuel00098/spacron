@@ -45,6 +45,7 @@ export const RETIRED_SHORTCUT_IDS = new Set([
   'startProxy',
   'stopProxy',
   'quickCapture',
+  'goToGit',
 ]);
 
 export const shortcutActions: ShortcutAction[] = [
@@ -74,7 +75,6 @@ export const shortcutActions: ShortcutAction[] = [
   { id: 'goToEditor', label: 'Open Editor', category: 'Sidebar Tools' },
   { id: 'goToTerminal', label: 'Open Terminal', category: 'Sidebar Tools' },
   { id: 'goToFiles', label: 'Files', category: 'Sidebar Tools' },
-  { id: 'goToGit', label: 'Changes (Git)', category: 'Sidebar Tools' },
   { id: 'goToReview', label: 'Changes', category: 'Sidebar Tools' },
   { id: 'goToFleet', label: 'Sessions', category: 'Sidebar Tools' },
   { id: 'goToHttp', label: 'HTTP Client', category: 'Sidebar Tools' },
@@ -124,7 +124,6 @@ export const defaultShortcuts: KeyboardShortcut[] = [
   { id: 'goToEditor', label: 'Open Editor', keys: 'Ctrl+E' },
   { id: 'goToTerminal', label: 'Open Terminal', keys: 'Ctrl+`' },
   { id: 'goToFiles', label: 'Files', keys: 'Alt+Shift+E' },
-  { id: 'goToGit', label: 'Changes (Git)', keys: 'Alt+Shift+G' },
   { id: 'goToReview', label: 'Changes', keys: 'Ctrl+Shift+R' },
   { id: 'goToFleet', label: 'Sessions', keys: 'Ctrl+Shift+G' },
   { id: 'goToHttp', label: 'HTTP Client', keys: 'Ctrl+Shift+H' },
