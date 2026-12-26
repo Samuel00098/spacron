@@ -20,10 +20,46 @@ import {
   type BrowserThemeMode,
   type BrowserLinkRouting,
 } from '$lib/stores/settings';
-import { clearPreviewData } from '$lib/stores/preview';
+import { ProfileTools } from '../preview/ProfileTools';
+import { browserProfiles, createBrowserProfile, sharedPartition, storagePartition } from '$lib/stores/browserProfiles';
+import { activePreviewTabId, currentUrl, previewTabs, clearPreviewData } from '$lib/stores/preview';
 import { clearBrowsingHistory } from '$lib/stores/previewHistory';
 import { showToast } from '$lib/stores/notification';
 import Dropdown, { type DropdownOption } from './Dropdown';
+
+function ExtensionSettings() {
+  const { items } = useStore(browserProfiles);
+  const active = useStore(activePreviewTabId);
+  const tabs = useStore(previewTabs);
+  const url = useStore(currentUrl);
+  const [partition, select] = useState(() => storagePartition(tabs.find(tab => tab.id === active)?.partition));
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  return (
+    <Section title="Profiles & Extensions">
+      <SettingRow title="Browser profile" detail="Extensions and cookies apply to the selected profile.">
+        <SettingSelect ariaLabel="Extension profile" value={partition} onChange={select}
+          options={[{ label: 'Default', value: sharedPartition }, ...items.map(p => ({ label: p.name, value: p.partition }))]} />
+      </SettingRow>
+      <div className="extension-settings">
+        <form onSubmit={event => {
+          event.preventDefault();
+          try {
+            select(createBrowserProfile(name));
+            setName('');
+            setError('');
+          } catch (err) { setError(err instanceof Error ? err.message : 'Could not create profile.'); }
+        }}>
+          <input aria-label="New profile name" placeholder="New profile name" maxLength={40}
+            value={name} onChange={e => setName(e.target.value)} />
+          <button className="settings-secondary" type="submit" disabled={!name.trim()}>Create profile</button>
+        </form>
+        {error && <small role="alert">{error}</small>}
+      </div>
+      <ProfileTools key={partition} partition={partition} url={url} />
+    </Section>
+  );
+}
 
 function SettingSelect({ value, options, onChange, ariaLabel }: {
   value: string;
@@ -167,6 +203,8 @@ export default function BrowserSettingsSection() {
           />
         </SettingRow>
       </Section>
+      {isElectronRuntime() && <ExtensionSettings />}
+
       <Section title="Dev server & Connection">
         <SettingRow
           title="Default port"

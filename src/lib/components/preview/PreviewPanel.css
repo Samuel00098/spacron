@@ -2099,35 +2099,24 @@
 }
 .preview-panel .browser-profiles {
   display: grid;
-  gap: 9px;
-  padding: 4px 8px 12px;
+  gap: 5px;
+  padding: 2px 8px 8px;
   font-size: 12px;
 }
-.preview-panel .browser-profiles .profile-field { display: grid; gap: 4px; min-width: 0; }
-.preview-panel .browser-profiles :is(.profile-actions, form) { display: flex; gap: 5px; flex-wrap: wrap; }
-.preview-panel .browser-profiles :is(input, button:not(.dd-trigger)) {
-  min-width: 0;
+.browser-profiles .profile-field { display: grid; grid-template-columns: 94px minmax(0, 1fr); align-items: center; }
+.browser-profiles .profile-actions { display: flex; gap: 5px; }
+.browser-profiles .profile-actions button { flex: 1; background: var(--bg-secondary); }
+.browser-profiles .extension-summary { border-top: 1px solid var(--border); margin-top: 5px; padding-top: 5px; }
+.browser-profiles .extension-summary div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.browser-profiles .extension-summary span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.browser-profiles .extension-summary small { color: var(--text-secondary); font-size: 11px; }
+.preview-panel .browser-profiles button:not(.dd-trigger) {
   color: inherit;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
   font: inherit;
-  padding: 6px;
+  border-radius: 6px;
+  padding: 5px 7px;
+  cursor: pointer;
 }
-.browser-profiles .profile-tools { min-width: 0; overflow-wrap: anywhere; }
-.browser-profiles .profile-tools summary { cursor: pointer; padding-block: 6px; font-weight: 600; }
-.browser-profiles .profile-tools fieldset, .browser-profiles .profile-addon {
-  display: grid;
-  min-width: 0;
-  gap: 7px;
-  margin: 0;
-  border: 0;
-  padding: 5px 0;
-}
-.browser-profiles .profile-addon { border-block-start: 1px solid var(--border); }
-.browser-profiles .profile-tools small { font-size: 11px; color: var(--text-secondary); line-height: 1.45; }
-.preview-panel .browser-profiles input { flex: 1 1 100px; }
-.preview-panel .browser-profiles button:not(.dd-trigger) { flex: auto; cursor: pointer; }
 .preview-panel .browser-profiles button:not(.dd-trigger):disabled { opacity: .55; cursor: default; }
 .preview-panel .browser-profiles button:not(.dd-trigger):hover:enabled { background: var(--bg-hover); }
 .preview-panel .browser-tools-menu {

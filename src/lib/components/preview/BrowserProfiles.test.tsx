@@ -27,16 +27,15 @@ it('creates a named session, opens a copy and applies the project default only t
   });
   const original = createPreviewBrowserTab(url);
   const close = vi.fn();
+  createBrowserProfile(' Work ');
   const ui = render(<BrowserProfiles active={sharedPartition} root="/a" url={url} close={close} />);
-  fireEvent.change(ui.getByLabelText('New profile name'), { target: { value: ' Work ' } });
-  fireEvent.click(ui.getByText('Create'));
   const work = get(browserProfiles).items[0];
   expect(work.name).toBe('Work');
   expect(isProfilePartition(work.partition)).toBe(true);
   expect(() => createBrowserProfile('work')).toThrow(/already/);
   fireEvent.click(ui.getByRole('button', { name: 'Browser profile' }));
   fireEvent.click(ui.getByRole('option', { name: 'Work' }));
-  fireEvent.click(ui.getByText('Open page in new tab'));
+  fireEvent.click(ui.getByLabelText('Open page in new tab'));
   expect(close).toHaveBeenCalled();
   expect(get(previewTabs).at(-1)).toMatchObject({ url, partition: work.partition });
   expect(get(previewTabs).find(t => t.id === original)?.partition).toBeUndefined();

@@ -1,0 +1,31 @@
+.extension-settings fieldset, .extension-settings section {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.extension-settings strong {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.extension-settings form, .extension-settings fieldset div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.extension-settings span { flex: 1 1 140px; overflow-wrap: anywhere; }
+.extension-settings small { color: var(--text-secondary); line-height: 1.5; overflow-wrap: anywhere; }
+.extension-settings input {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+}
