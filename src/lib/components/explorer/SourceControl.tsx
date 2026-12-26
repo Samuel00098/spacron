@@ -35,7 +35,6 @@ import { allProjectSettings, getProjectConfig, projectConfigFor, DEFAULT_SOURCE_
 import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
 import { clearViewedWorktree, setViewedWorktree, viewedWorktreeByProject } from '$lib/stores/worktreeView';
 import { chatDiffReview, type ChatDiffRequest } from '$lib/stores/chatDiffReview';
-import ChatDiffReview from '../terminal/ChatDiffReview';
 import { deleteProjectWorktree } from '$lib/services/project-worktrees';
 import { get } from '$lib/stores/storeCompat';
 import { openRightSidebar, openSettings, setRightSidebarTab, setSidebarTab } from '$lib/stores/layout';
@@ -139,12 +138,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const [isPulling, setIsPulling] = useState(false);
   const [isGeneratingMsg, setIsGeneratingMsg] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  // The turn's patches survive a commit, unlike the live Git status. Keep
-  // staging and discard actions scoped to the working tree.
-  const turnReview = chatReview?.kind === 'turn' && !chatReview.standalone
-    && chatReview.files.some((file) => file.patches.length) ? chatReview : null;
-  const [selectedTab, setActiveTab] = useState<'turn' | 'changes' | 'commits'>('changes');
-  const activeTab = selectedTab === 'turn' && !turnReview ? 'changes' : selectedTab;
+  const [activeTab, setActiveTab] = useState<'changes' | 'commits'>('changes');
   const [diffMode, setDiffMode] = useState<DiffViewMode>(() => {
     const saved = localStorage.getItem('spacron_diff_mode');
     if (saved === 'split' || saved === 'hunks') return saved;
@@ -335,7 +329,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     if (lastHandledReviewRef.current === chatReview) return;
     lastHandledReviewRef.current = chatReview;
 
-    setActiveTab(turnReview ? 'turn' : 'changes');
+    setActiveTab('changes');
 
     const requestedRepo = chatReview.repoPath ?? null;
     const isLinkedWorktree = Boolean(
@@ -377,7 +371,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
         return next;
       });
     }
-  }, [chatReview, turnReview, project, allWorktrees]);
+  }, [chatReview, project, allWorktrees]);
 
   // Reconcile pending file expansion once the file list for the target repo loads.
   useEffect(() => {
@@ -2273,18 +2267,6 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
 
               <div className="sc-tabs-bar">
                 <div className="sc-tabs-track" role="tablist" aria-label="Source control views">
-                  {turnReview && (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'turn'}
-                      className={`sc-tab-btn${activeTab === 'turn' ? ' active' : ''}`}
-                      title="Recorded changes from this chat turn, including committed edits"
-                      onClick={() => setActiveTab('turn')}
-                    >
-                      Turn
-                    </button>
-                  )}
                   <button
                     type="button"
                     role="tab"
@@ -2335,9 +2317,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
               </div>
 
               <div className="sc-section-body">
-                {activeTab === 'turn' && turnReview ? (
-                  <ChatDiffReview review={turnReview} />
-                ) : activeTab === 'changes' ? (
+                {activeTab === 'changes' ? (
                   gitStatus && totalChanges > 0 ? (
                     <div className="sc-files">
                       {(gitStatus.conflicted ?? []).map((file) => renderFileRow(file, 'conflicted', '!', true))}

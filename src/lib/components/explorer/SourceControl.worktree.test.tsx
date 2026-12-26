@@ -116,26 +116,20 @@ afterEach(async () => {
 
 const clickOccupied = () => click((button) => button.classList.contains('branch-item-name') && button.textContent!.includes('fix'));
 
-it('shows the recorded turn after a commit leaves the working tree clean', async () => {
+it('keeps Review clean after a commit even when the chat contains a saved patch', async () => {
   const path = 'src/login.ts';
   await act(async () => {
     chatDiffReview.set({
       kind: 'turn', standalone: false, repoPath: '/r', initialPath: path, onOpenFile: vi.fn(),
-      files: [{ path, added: 1, removed: 1, patches: [{
-        path, kind: 'edit', added: 1, removed: 1,
-        lines: [{ type: 'del', text: 'before login' }, { type: 'add', text: 'after login' }],
+      files: [{ path, added: 1, removed: 0, patches: [{
+        path, kind: 'edit', added: 1, removed: 0,
+        lines: [{ type: 'add', text: 'already committed' }],
       }] }],
     });
   });
-  expect(host.querySelector('.chat-diff-patch')?.textContent).toContain('before login');
-  expect(host.querySelector('.chat-diff-patch')?.textContent).toContain('after login');
-  await click((button) => button.getAttribute('role') === 'tab' && button.textContent!.startsWith('Changes'));
   expect(host.textContent).toContain('No uncommitted changes');
-  await click((button) => button.textContent === 'Turn');
-  expect(host.querySelector('.chat-diff-patch')?.textContent).toContain('after login');
-  await act(async () => { chatDiffReview.set(null); });
-  expect(host.querySelector('.chat-diff-patch')).toBeNull();
-  expect(host.textContent).toContain('No uncommitted changes');
+  expect(host.textContent).not.toContain('already committed');
+  expect(host.querySelector('.sc-file-row')).toBeNull();
 });
 
 it('switches Files and Source Control directly into the worktree holding the clicked branch', async () => {
