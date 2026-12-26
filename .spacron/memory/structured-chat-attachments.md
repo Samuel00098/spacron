@@ -16,7 +16,11 @@ inline paths share is `structured-chat/attachments.ts`.
 
 A provider item's `images` still holds data URLs, so the transcript thumbnail
 and the bytes the model saw are the same image; the journal drops them
-(`journalItem`) and keeps a count in the text instead.
+(`journalItem`) and keeps a count in the text instead. Pasted images sit in a
+temp folder emptied on exit, so `session-store.ts` also saves each sent image in
+the chat's visuals folder (`chat_image_save`) and journals the file names as
+`savedImages`; showing the history loads them back. Messages sent before
+2026-12-26 have none: their images cannot be recovered.
 
 **Visuals need a folder, not a PTY.** Visuals live permanently under
 `<local-app-data>/spacron/chat-visuals/<key>` (`commands/chat_visuals.rs`),
@@ -27,7 +31,7 @@ binds that key to the pane, hydrates it into the reactive
 `$lib/stores/sessionVisuals.ts` store (re-exported by `terminal.ts`, shared
 with CLI panes — don't create a second map), and passes
 `SPACRON_CHAT_VISUALS_DIR` at launch (ACP, Codex, Claude, Pi). Forking copies
-the parent's `.html` files into a new key (`chat_visuals_copy`); deleting,
+the parent's `.html` files and saved images into a new key (`chat_visuals_copy`); deleting,
 pruning, evicting, or `/clear`ing a chat removes its folder
 (`chat_visuals_delete`) and its saved control state. A reply's
 `::spacron-visual{…}` then renders with `ChatVisual`; without a spot it says

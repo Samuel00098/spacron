@@ -295,6 +295,97 @@ describe('structured session store', () => {
     expect(claimClosedChat('proj', 'codex', 'codex', record.cwd)).toBeNull();
   });
 
+  describe('images of sent messages', () => {
+    const png = 'data:image/png;base64,AA';
+    const disk = new Map<string, string>();
+    const history = (pane: number) => get(panes.structuredChatHistory)[pane];
+    beforeEach(() => {
+      disk.clear();
+      titles.agent.mockImplementation(async (command: string, raw?: unknown) => {
+        const args = raw as Record<string, string>;
+        if (command === 'chat_image_save') {
+          const file = `img-${args.dataUrl.at(-1)}.png`;
+          disk.set(`${args.key}/${file}`, args.dataUrl);
+          return file;
+        }
+        if (command === 'chat_image_load') {
+          const data = disk.get(`${args.key}/${args.file}`);
+          if (!data) throw new Error('missing');
+          return data;
+        }
+        if (command === 'chat_visuals_copy') {
+          await tick();
+          for (const [path, data] of [...disk]) {
+            if (path.startsWith(`${args.fromKey}/`)) disk.set(path.replace(args.fromKey, args.toKey), data);
+          }
+        }
+        return '';
+      });
+      return () => { titles.agent.mockImplementation(async () => ''); };
+    });
+    const send = async (pane: number) => {
+      fake.set(pane, { status: 'ready', error: null, items: [{ id: 'u', kind: 'user', text: 'look', images: [png] }], models: [], model: null, effort: null, access: 'ask', threadId: `thread-${pane}`, approvals: [], contextUsed: null, contextWindow: null });
+      panes.markStructuredChatPane(pane, 'codex');
+      await tick();
+      await tick();
+      return recordForPane(pane)!.id;
+    };
+    const restart = async () => {
+      flushSessionStore();
+      const saved = new Map(env.data);
+      __resetSessionStoreForTests();
+      panes.structuredChatPanes.set({});
+      panes.structuredChatHistory.set({});
+      fake.states.clear();
+      for (const [key, value] of saved) env.data.set(key, value);
+      structuredSessions.set(JSON.parse(env.data.get('spacron_structured_sessions')!));
+    };
+
+    it('come back after a restart, and no image bytes go in the journal', async () => {
+      const id = await send(71);
+      expect(recordItemsSnapshot(id)[0]).toMatchObject({ savedImages: ['img-A.png'], text: 'look\n[1 image attachment]' });
+      await restart();
+      expect([...env.data.values()].join()).not.toContain(png);
+      await attachStandaloneRecordToPane(-71, id, { startProvider: false });
+      await tick();
+      expect(history(-71)[0]).toMatchObject({ text: 'look', images: [png] });
+    });
+
+    it('come along to a fork that opens before its files are copied', async () => {
+      await send(72);
+      const fork = await forkStructuredSession(72);
+      await attachStandaloneRecordToPane(-72, fork!.id, { startProvider: false });
+      expect(history(-72)[0].images).toBeUndefined();
+      await tick();
+      await tick();
+      expect(history(-72)[0]).toMatchObject({ text: 'look', images: [png] });
+    });
+
+    it('leave the attachment line in place when the file is gone', async () => {
+      const id = await send(73);
+      disk.clear();
+      await restart();
+      await attachStandaloneRecordToPane(-73, id, { startProvider: false });
+      await tick();
+      expect(history(-73)[0].text).toBe('look\n[1 image attachment]');
+      expect(history(-73)[0].images).toBeUndefined();
+    });
+
+    it('do not bring back the folder of a chat deleted while saving', async () => {
+      titles.agent.mockClear();
+      const pending = send(74);
+      const save = titles.agent.getMockImplementation()!;
+      titles.agent.mockImplementation(async (command: string, raw?: unknown) => {
+        const args = raw as Record<string, string>;
+        if (command === 'chat_image_save') structuredSessions.set({});
+        return save(command, args);
+      });
+      await pending.catch(() => {});
+      const { key } = titles.agent.mock.calls.find(([command]) => command === 'chat_image_save')![1] as { key: string };
+      expect(titles.agent).toHaveBeenLastCalledWith('chat_visuals_delete', { key });
+    });
+  });
+
   it('restores an open chat record into a new pane with its history, resuming the native id', async () => {
     fake.set(3, { status: 'ready', error: null, items: [{ id: 'u', kind: 'user', text: 'remember me' }], models: [], model: 'gpt', effort: 'high', access: 'ask', threadId: 'thread-3', approvals: [], contextUsed: null, contextWindow: null });
     panes.markStructuredChatPane(3, 'codex');

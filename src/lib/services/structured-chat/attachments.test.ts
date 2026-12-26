@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { acpImageBlocks, imageDataUrlsFor, parseDroppedPaths, parseImageDataUrl } from './attachments';
+import { describe, expect, it, vi } from 'vitest';
+import { acpImageBlocks, imageDataUrlsFor, parseDroppedPaths, parseImageDataUrl, savedImageRef, withoutImageMarker } from './attachments';
+
+const backend = vi.hoisted(() => ({ invoke: vi.fn(async (_command: string, _args?: unknown): Promise<string> => { throw new Error('no backend'); }) }));
+vi.mock('@tauri-apps/api/core', () => backend);
 
 describe('paths dropped on the composer', () => {
   it('reads one path per line and strips the quotes a drag adds', () => {
@@ -37,5 +40,19 @@ describe('image attachments for inline providers', () => {
     await expect(imageDataUrlsFor(['data:image/jpeg;base64,AAAA', '/no/such/image.png']))
       .resolves.toEqual(['data:image/jpeg;base64,AAAA']);
     await expect(imageDataUrlsFor(['data:text/plain;base64,AAAA'])).resolves.toEqual([]);
+  });
+});
+
+describe('images kept in a chat folder', () => {
+  it('reads a saved image from its chat, not as a file path', async () => {
+    backend.invoke.mockResolvedValueOnce('data:image/png;base64,AAAA');
+    expect(await imageDataUrlsFor([savedImageRef('key-1', 'img-0a.png')])).toEqual(['data:image/png;base64,AAAA']);
+    expect(backend.invoke).toHaveBeenLastCalledWith('chat_image_load', { key: 'key-1', file: 'img-0a.png' });
+  });
+
+  it('removes only the attachment line at the end', () => {
+    expect(withoutImageMarker('look\n[1 image attachment]')).toBe('look');
+    expect(withoutImageMarker('\n[2 image attachments]')).toBe('');
+    expect(withoutImageMarker('[1 image attachment]\nlook')).toBe('[1 image attachment]\nlook');
   });
 });

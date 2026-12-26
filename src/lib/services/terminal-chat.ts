@@ -74,6 +74,8 @@ export interface TerminalChatItem {
   time?: string | null;
   /** Images attached to a user turn, as data: URLs. */
   images?: string[];
+  /** Those images as files in the chat's visuals folder; set once all are saved. */
+  savedImages?: string[];
   /** Raw input of tools the chat draws richly (edits, patches, to-dos, subagents). */
   toolData?: unknown;
   /** The Claude Code subagent this tool call started. */

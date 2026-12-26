@@ -123,18 +123,31 @@ export async function deleteVisualsFolder(key: string | null | undefined): Promi
   }
 }
 
-/** Copy a chat's saved visuals into a forked chat's own folder. */
+/** Copies still running, by target folder: a fork opened at once waits for its images. */
+const pendingCopies = new Map<string, Promise<void>>();
+
+export function visualsFolderReady(key: string): Promise<void> {
+  return pendingCopies.get(key) ?? Promise.resolve();
+}
+
+/** Copy a chat's saved visuals and images into a forked chat's own folder. */
 export async function copyVisualsFolder(fromKey: string | null | undefined, toKey: string | null | undefined): Promise<void> {
   if (!isSafeVisualsKey(fromKey) || !isSafeVisualsKey(toKey) || fromKey === toKey) return;
-  try {
-    await invoke('chat_visuals_copy', { fromKey, toKey });
-  } catch {
-    // Best-effort: the fork still opens even if old visuals could not be copied.
-  }
+  const copy = (async () => {
+    try {
+      await invoke('chat_visuals_copy', { fromKey, toKey });
+    } catch {
+      // Best-effort: the fork still opens even if old visuals could not be copied.
+    }
+  })();
+  pendingCopies.set(toKey, copy);
+  await copy;
+  pendingCopies.delete(toKey);
 }
 
 export function __resetStructuredVisualsForTests(): void {
   paneVisualsKeys.clear();
   pendingPreparations.clear();
+  pendingCopies.clear();
   clearSessionVisualsForTests();
 }

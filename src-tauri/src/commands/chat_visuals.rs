@@ -276,6 +276,86 @@ pub async fn chat_visuals_write(key: String, file: String, content: String) -> R
     tokio::fs::write(dir.join(&file), content).await.map_err(|e| e.to_string())
 }
 
+/// Image types a chat can keep, as (mime type, file extension).
+const IMAGE_TYPES: [(&str, &str); 7] = [
+    ("image/png", "png"),
+    ("image/jpeg", "jpg"),
+    ("image/gif", "gif"),
+    ("image/webp", "webp"),
+    ("image/bmp", "bmp"),
+    ("image/svg+xml", "svg"),
+    ("image/avif", "avif"),
+];
+
+/// Largest image kept with a chat, as in `chat_image_preview`.
+const MAX_IMAGE_BYTES: u64 = 15 * 1024 * 1024;
+
+/// The mime type of a name `chat_image_save` made (`img-<32 hex>.<ext>`), or None for any other name.
+fn saved_image_mime(name: &str) -> Option<&'static str> {
+    let (hash, ext) = name.strip_prefix("img-")?.split_once('.')?;
+    if hash.len() != 32 || !hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    IMAGE_TYPES.iter().find(|(_, known)| *known == ext).map(|(mime, _)| *mime)
+}
+
+/// Keep an image sent in a chat in that chat's folder, so it is still there after
+/// a restart. The name comes from the content: the same image is stored once.
+#[spacron_rpc_macro::spacron_command]
+pub async fn chat_image_save(key: String, data_url: String) -> Result<String, String> {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    if !is_safe_key(&key) {
+        return Err("Invalid chat key".into());
+    }
+    let (mime, data) = data_url
+        .strip_prefix("data:")
+        .and_then(|rest| rest.split_once(";base64,"))
+        .ok_or("Not an image")?;
+    let mime = mime.to_ascii_lowercase();
+    let (_, ext) = IMAGE_TYPES.iter().find(|(known, _)| *known == mime).ok_or("Not an image")?;
+    if data.len() as u64 > MAX_IMAGE_BYTES / 3 * 4 + 4 {
+        return Err("Image too large to keep".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|e| e.to_string())?;
+    let hash: String = Sha256::digest(&bytes).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    let file = format!("img-{hash}.{ext}");
+    let dir = visuals_root().join(&key);
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    let path = dir.join(&file);
+    if tokio::fs::symlink_metadata(&path).await.is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64) {
+        return Ok(file);
+    }
+    // Written aside first, so a crash never leaves half an image under the final name.
+    let part = dir.join(format!("{}.part", uuid::Uuid::new_v4().simple()));
+    let written = match tokio::fs::write(&part, &bytes).await {
+        Ok(()) => tokio::fs::rename(&part, &path).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = written {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err(e.to_string());
+    }
+    Ok(file)
+}
+
+/// An image `chat_image_save` kept, as a `data:` URL.
+#[spacron_rpc_macro::spacron_command]
+pub async fn chat_image_load(key: String, file: String) -> Result<String, String> {
+    use base64::Engine;
+    let mime = saved_image_mime(&file).filter(|_| is_safe_key(&key)).ok_or("Invalid image")?;
+    let dir = visuals_root().join(key);
+    let path = dir.join(file);
+    for entry in [&dir, &path] {
+        let meta = tokio::fs::symlink_metadata(entry).await.map_err(|e| e.to_string())?;
+        if meta.is_symlink() || (entry == &path && (!meta.is_file() || meta.len() > MAX_IMAGE_BYTES)) {
+            return Err("Invalid image".into());
+        }
+    }
+    let bytes = tokio::fs::read(path).await.map_err(|e| e.to_string())?;
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,6 +429,37 @@ mod tests {
         chat_visuals_delete(key).await.expect("idempotent delete");
         assert!(chat_visuals_delete("../escape".into()).await.is_err());
         assert!(chat_visuals_delete(String::new()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn keeps_a_chat_image_and_copies_it_to_a_fork() {
+        let key = format!("test-img-{}", uuid::Uuid::new_v4().simple());
+        let fork = format!("test-imgf-{}", uuid::Uuid::new_v4().simple());
+        let url = "data:image/png;base64,aGVsbG8=";
+        let file = chat_image_save(key.clone(), url.into()).await.expect("save");
+        assert_eq!(chat_image_save(key.clone(), url.into()).await.unwrap(), file, "same image, same file");
+        assert_eq!(std::fs::read_dir(visuals_root().join(&key)).unwrap().count(), 1);
+        assert_eq!(chat_image_load(key.clone(), file.clone()).await.unwrap(), url);
+
+        chat_visuals_copy(key.clone(), fork.clone()).await.expect("copy");
+        chat_visuals_delete(key.clone()).await.expect("delete");
+        assert!(chat_image_load(key, file.clone()).await.is_err());
+        assert_eq!(chat_image_load(fork.clone(), file).await.unwrap(), url);
+        chat_visuals_delete(fork).await.expect("delete fork");
+    }
+
+    #[tokio::test]
+    async fn refuses_unsafe_or_non_image_files() {
+        let png = "data:image/png;base64,aGVsbG8=";
+        assert!(chat_image_save("../x".into(), png.into()).await.is_err());
+        assert!(chat_image_save("test-refuse".into(), "data:text/html;base64,aGVsbG8=".into()).await.is_err());
+        assert!(chat_image_save("test-refuse".into(), "C:/secret.png".into()).await.is_err());
+        assert!(!visuals_root().join("test-refuse").exists());
+        let hash = "0123456789abcdef0123456789abcdef";
+        assert_eq!(saved_image_mime(&format!("img-{hash}.png")), Some("image/png"));
+        for name in [format!("img-{hash}.html"), format!("img-{hash}.png/../x"), format!("../img-{hash}.png"), "img-1.png".into(), "chart.html".into()] {
+            assert_eq!(saved_image_mime(&name), None, "{name}");
+        }
     }
 
     #[tokio::test]
@@ -426,8 +537,8 @@ pub async fn chat_visuals_delete(key: String) -> Result<(), String> {
     tokio::fs::remove_dir_all(&canon_dir).await.map_err(|e| e.to_string())
 }
 
-/// Copy a chat's saved `.html` visuals into a new folder (used when forking a
-/// chat so historical visuals stay intact and independent of the parent).
+/// Copy a chat's saved `.html` visuals and images into a new folder (used when forking a
+/// chat so historical ones stay intact and independent of the parent).
 #[spacron_rpc_macro::spacron_command]
 pub async fn chat_visuals_copy(from_key: String, to_key: String) -> Result<(), String> {
     if !is_safe_key(&from_key) || !is_safe_key(&to_key) {
@@ -452,12 +563,16 @@ pub async fn chat_visuals_copy(from_key: String, to_key: String) -> Result<(), S
     while let Some(entry) = entries.next_entry().await.map_err(|e| e.to_string())? {
         let name = entry.file_name();
         let Some(name_str) = name.to_str() else { continue };
-        if !is_safe_visual_file(name_str) {
+        let max_bytes = if is_safe_visual_file(name_str) {
+            MAX_VISUAL_BYTES
+        } else if saved_image_mime(name_str).is_some() {
+            MAX_IMAGE_BYTES
+        } else {
             continue;
-        }
+        };
         let path = entry.path();
         let Ok(file_meta) = tokio::fs::symlink_metadata(&path).await else { continue };
-        if file_meta.is_symlink() || !file_meta.is_file() || file_meta.len() > MAX_VISUAL_BYTES {
+        if file_meta.is_symlink() || !file_meta.is_file() || file_meta.len() > max_bytes {
             continue;
         }
         if !created {

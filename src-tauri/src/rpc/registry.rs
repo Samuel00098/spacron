@@ -394,6 +394,8 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::chat_visuals::chat_visuals_write,
         crate::commands::chat_visuals::chat_visuals_delete,
         crate::commands::chat_visuals::chat_visuals_copy,
+        crate::commands::chat_visuals::chat_image_save,
+        crate::commands::chat_visuals::chat_image_load,
         crate::commands::workspace::workspace_git_stage_paths,
         crate::commands::workspace::workspace_git_unstage_paths,
         crate::commands::workspace::workspace_git_apply_patch,

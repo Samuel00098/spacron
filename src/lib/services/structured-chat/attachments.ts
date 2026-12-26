@@ -26,6 +26,18 @@ export function parseImageDataUrl(url: string): InlineImage | null {
   return data ? { mimeType: match[1].toLowerCase(), data } : null;
 }
 
+const SAVED_IMAGE = /^chat-image:([A-Za-z0-9-]{1,64})\/([\w.-]+)$/;
+
+/** Points `imageDataUrlFor` at an image kept in a chat's own folder. */
+export function savedImageRef(visualsKey: string, file: string): string {
+  return `chat-image:${visualsKey}/${file}`;
+}
+
+/** The text of a journaled message without the "[1 image attachment]" line that stands in for its images. */
+export function withoutImageMarker(text: string): string {
+  return text.replace(/\n\[\d+ image attachments?\]$/, '');
+}
+
 /**
  * One attached image as a data URL. An already-inline image passes through; a
  * path is read by the backend, which refuses anything that is not a readable
@@ -33,7 +45,9 @@ export function parseImageDataUrl(url: string): InlineImage | null {
  */
 export async function imageDataUrlFor(path: string): Promise<string | null> {
   if (path.startsWith('data:')) return parseImageDataUrl(path) ? path : null;
+  const saved = SAVED_IMAGE.exec(path);
   try {
+    if (saved) return await invoke<string>('chat_image_load', { key: saved[1], file: saved[2] });
     return await invoke<string>('chat_image_preview', { path });
   } catch {
     return null;

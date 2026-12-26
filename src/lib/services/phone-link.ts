@@ -22,7 +22,7 @@ import { allAnswered, type AskAnswer, type AskQuestion } from './structured-chat
 import type { StructuredApproval } from './structured-chat/codex-session';
 import { extractTextQuestions, stripTextAskBlock, trailingAssistantTextAsk } from './structured-chat/text-questions';
 import { structuredVisualsSpot } from './structured-chat/visuals';
-import { imageDataUrlsFor } from './structured-chat/attachments';
+import { imageDataUrlsFor, savedImageRef, withoutImageMarker } from './structured-chat/attachments';
 import { mediaByItem, type ChatMediaRef } from './chat-media';
 /**
  * Renderer side of the phone link. The Electron main process owns the socket;
@@ -841,9 +841,11 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
       author = from.name;
     }
     if (item.kind === 'user' || item.kind === 'command') {
-      const text = cleanUserText(item.text);
-      if (text || item.images?.length) messages.push({ id: item.id, kind: 'user', author, ...sentAt(item),
-        images: includeLiveActivity ? item.images : undefined, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
+      const saved = includeLiveActivity && !item.images?.length && isSafeVisualsKey(record.visualsKey) ? item.savedImages ?? [] : [];
+      const images = saved.length ? saved.map((file) => savedImageRef(record.visualsKey!, file)) : item.images;
+      const text = cleanUserText(saved.length ? withoutImageMarker(item.text) : item.text);
+      if (text || images?.length) messages.push({ id: item.id, kind: 'user', author, ...sentAt(item),
+        images: includeLiveActivity ? images : undefined, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
     } else if (item.kind === 'assistant' || item.kind === 'progress' || item.kind === 'command-output') {
       const text = stripFollowUp(item.text).trim();
       if (text) {

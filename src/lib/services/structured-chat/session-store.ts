@@ -16,6 +16,7 @@
  * reopened by `restoreStructuredSessions`, resuming the native conversation and
  * showing the journaled history above it.
  */
+import { invoke } from '@tauri-apps/api/core';
 import type { AskAnswer } from './ask';
 import { clearChatDraft, forgetInflightSend, readChatDraft } from './drafts';
 import { shortTitle } from '$lib/utils/shortTitle';
@@ -72,7 +73,9 @@ import {
   hydrateStructuredVisuals,
   structuredVisualsKey,
   unbindStructuredVisualsPane,
+  visualsFolderReady,
 } from './visuals';
+import { imageDataUrlFor, imageDataUrlsFor, savedImageRef, withoutImageMarker } from './attachments';
 import { isSafeVisualsKey } from '$lib/services/visualControls';
 
 export type StructuredLifecycle = 'starting' | 'ready' | 'working' | 'failed' | 'detached' | 'closed';
@@ -459,6 +462,89 @@ function ensureRecordVisualsKey(record: StructuredSessionRecord, fallbackKey?: s
   return key;
 }
 
+/** Messages whose images are being saved now, as `recordId:itemId`. */
+const savingImages = new Set<string>();
+
+/**
+ * Keep the images of sent messages in the chat's own folder and note the files
+ * in its journal, which holds no image bytes. Without this a restart loses them.
+ */
+function saveMessageImages(recordId: string, items: readonly TerminalChatItem[]): void {
+  for (const item of items) {
+    const saving = `${recordId}:${item.id}`;
+    if (!item.images?.length || savingImages.has(saving)) continue;
+    savingImages.add(saving);
+    void saveImagesOf(recordId, item.id, item.images)
+      .catch(() => { /* The journal still says how many images there were. */ })
+      .finally(() => savingImages.delete(saving));
+  }
+}
+
+async function saveImagesOf(recordId: string, itemId: string, images: readonly string[]): Promise<void> {
+  const record = get(structuredSessions)[recordId];
+  if (!record) return;
+  const journaled = () => journals.get(recordId)?.snapshot().items.find((item) => item.id === itemId);
+  if (journaled()?.savedImages?.length === images.length) return;
+  const key = ensureRecordVisualsKey(record);
+  const urls = await imageDataUrlsFor(images);
+  if (urls.length !== images.length) return;
+  const savedImages: string[] = [];
+  for (const dataUrl of urls) {
+    const file = await invoke<string>('chat_image_save', { key, dataUrl });
+    if (typeof file !== 'string' || !file) return;
+    savedImages.push(file);
+  }
+  // Deleted or cleared meanwhile: its folder was removed, and saving made it again.
+  if (get(structuredSessions)[recordId]?.visualsKey !== key) {
+    deleteRecordVisualsIfUnused(key, new Set());
+    return;
+  }
+  const item = journaled();
+  const journal = journals.get(recordId);
+  if (!item || !journal) return;
+  journal.record([{ type: 'user.message', payload: { item: { ...item, savedImages } } }]);
+  dirtyJournals.add(recordId);
+  patchRecord(recordId, { lastSeq: journal.lastSeq });
+}
+
+const sameFiles = (a: TerminalChatItem, b: TerminalChatItem) =>
+  !!a.savedImages?.length && a.savedImages.join() === b.savedImages?.join();
+
+/** Show journaled messages in a pane at once, then put their saved images back. */
+function showJournaledHistory(paneId: number, record: StructuredSessionRecord, items: TerminalChatItem[]): void {
+  // Names come from the content, so the same names are the same images.
+  const loaded = (get(structuredChatHistory)[paneId] ?? []).filter((item) => item.images?.length && item.savedImages?.length);
+  const shown = items.map((item) => {
+    if (item.images?.length || !item.savedImages?.length) return item;
+    const images = loaded.find((entry) => sameFiles(entry, item))?.images;
+    return images ? { ...item, images, text: withoutImageMarker(item.text) } : item;
+  });
+  setStructuredChatHistory(paneId, shown);
+  const waiting = shown.filter((item) => item.savedImages?.length && !item.images?.length).reverse();
+  if (waiting.length && isSafeVisualsKey(record.visualsKey)) void loadSavedImages(paneId, record.visualsKey, waiting);
+}
+
+async function loadSavedImages(paneId: number, key: string, waiting: readonly TerminalChatItem[]): Promise<void> {
+  await visualsFolderReady(key);
+  const needs = (entry: TerminalChatItem, item: TerminalChatItem) =>
+    entry.id === item.id && !entry.images?.length && sameFiles(entry, item);
+  for (const item of waiting) {
+    // The pane may show another chat by now, or have these from a second load.
+    if (!get(structuredChatHistory)[paneId]?.some((entry) => needs(entry, item))) continue;
+    const images: string[] = [];
+    for (const file of item.savedImages ?? []) {
+      const url = await imageDataUrlFor(savedImageRef(key, file));
+      if (url) images.push(url);
+    }
+    // All or none: resending the message must not quietly drop one.
+    if (images.length !== item.savedImages?.length) continue;
+    const history = get(structuredChatHistory)[paneId];
+    if (!history?.some((entry) => needs(entry, item))) continue;
+    setStructuredChatHistory(paneId, history.map((entry) =>
+      needs(entry, item) ? { ...entry, images, text: withoutImageMarker(entry.text) } : entry));
+  }
+}
+
 function deleteRecordVisualsIfUnused(key: string | null | undefined, excludedIds: ReadonlySet<string>): void {
   if (!isSafeVisualsKey(key)) return;
   const all = get(structuredSessions);
@@ -611,6 +697,8 @@ function recordState(paneId: number): void {
   if (!changed) return;
   if (added.length) dirtyJournals.add(record.id);
   patchRecord(record.id, patch);
+  const recorded = new Set(added.map((event) => (event.payload.item as TerminalChatItem | undefined)?.id));
+  saveMessageImages(record.id, state.items.filter((item) => item.images?.length && recorded.has(item.id)));
   if (patch.title && !isVirtualStructuredPane(paneId)) updateSessionTitle(paneId, patch.title);
   for (const listener of eventListeners) {
     for (const event of added) listener(paneId, event);
@@ -757,6 +845,7 @@ function attach(paneId: number, agent: StructuredChatAgent): void {
     if (history.length) {
       journalFor(record).record(history.map((item) => ({ type: item.kind === 'user' ? 'user.message' : 'assistant.text', payload: { item: journalItem(item) } })));
       dirtyJournals.add(record.id);
+      saveMessageImages(record.id, history);
     }
     scheduleSave();
   } else {
@@ -881,7 +970,7 @@ export function hydrateStructuredHistory(paneId: number): boolean {
   const live = new Set((structuredChatProvider(record.provider)?.get(paneId)?.items ?? []).map((item) => item.id));
   const items = journalFor(record).snapshot().items.filter((item) => !live.has(item.id));
   if (!items.length) return false;
-  setStructuredChatHistory(paneId, items);
+  showJournaledHistory(paneId, record, items);
   return true;
 }
 
@@ -987,6 +1076,7 @@ function recordMissed(record: StructuredSessionRecord, missed: TerminalChatItem[
     payload: { item: journalItem(item) },
   })));
   dirtyJournals.add(record.id);
+  saveMessageImages(record.id, missed);
   scheduleSave();
 }
 
@@ -1081,6 +1171,7 @@ export function syncTerminalTranscriptIntoRecord(
   })));
   dirtyJournals.add(record.id);
   patchRecord(record.id, { updatedAt: Date.now() });
+  saveMessageImages(record.id, additions);
   scheduleSave();
   return additions;
 }
@@ -1098,11 +1189,11 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   const visualsKey = ensureRecordVisualsKey(record);
   bindStructuredVisualsKey(paneId, visualsKey);
   void hydrateStructuredVisuals(paneId, visualsKey);
-  setStructuredChatHistory(paneId, journalFor(record).snapshot().items);
+  showJournaledHistory(paneId, record, journalFor(record).snapshot().items);
   if (!await takeOverFromServer(paneId, record)) return;
   record = get(structuredSessions)[record.id] ?? record;
   const history = journalFor(record).snapshot().items;
-  setStructuredChatHistory(paneId, history);
+  showJournaledHistory(paneId, record, history);
   const standaloneBrowser = record.arenaMetrics
     ? { ownerId: record.id, arena: true, label: 'Arena' }
     : record.standalone
@@ -1791,7 +1882,7 @@ export function retargetStructuredPane(
     switchingPanes.delete(paneId);
   }
   // The old agent's messages left with it; show the saved ones straight away.
-  setStructuredChatHistory(paneId, journal.snapshot().items);
+  showJournaledHistory(paneId, get(structuredSessions)[record.id] ?? record, journal.snapshot().items);
   return closing ?? Promise.resolve();
 }
 
@@ -2006,7 +2097,7 @@ export async function rewindStructuredSession(
     // The provider's items just went; that is not a clear to record.
     attachment.last = provider.get(paneId);
     shorten();
-    setStructuredChatHistory(paneId, shown.slice(0, cut));
+    showJournaledHistory(paneId, current, shown.slice(0, cut));
     patchRecord(current.id, {
       nativeSessionId: provider.conversationId?.(paneId) ?? current.nativeSessionId,
       lastSeq: 0, turnId: null, updatedAt: Date.now(),
@@ -2043,7 +2134,7 @@ export async function rewindStructuredSession(
     });
     await reopen();
   }
-  setStructuredChatHistory(paneId, ok ? shown.slice(0, cut) : shown);
+  showJournaledHistory(paneId, current, ok ? shown.slice(0, cut) : shown);
   scheduleSave();
   return ok;
 }
@@ -2137,6 +2228,7 @@ export function __resetSessionStoreForTests(): void {
   paneRecords.clear();
   pendingLinks.clear();
   formerRecords.clear();
+  savingImages.clear();
   switchingPanes.clear();
   restoring.clear();
   journals.clear();
@@ -2395,6 +2487,7 @@ export function createProjectListChatRecord(opts: {
     dirtyJournals.add(record.id);
   }
   structuredSessions.update((all) => ({ ...all, [record.id]: record }));
+  saveMessageImages(record.id, opts.history?.items ?? []);
   scheduleSave();
   return record;
 }
@@ -2571,7 +2664,7 @@ export async function attachStandaloneRecordToPane(
     return true;
   }
 
-  setStructuredChatHistory(paneId, journalFor(record).snapshot().items);
+  showJournaledHistory(paneId, record, journalFor(record).snapshot().items);
 
   if (!opts.startProvider) return true;
 
