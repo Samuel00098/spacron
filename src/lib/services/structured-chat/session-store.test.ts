@@ -646,6 +646,22 @@ describe('structured session store', () => {
     expect((get(panes.structuredChatHistory)[8] as { id: string }[]).map((i) => i.id)).toEqual(['a']);
   });
 
+  it.each(['codex', 'claude'] as const)('forks a completed %s reply while a later reply streams', async (agent) => {
+    terminal.sessions = [{ id: 9, isRunning: true }];
+    fake.set(9, ready({ status: 'working', threadId: 'parent', items: [
+      { id: 'u', kind: 'user', text: 'first question' },
+      { id: 'a', kind: 'assistant', text: 'first reply' },
+      { id: 'next', kind: 'user', text: 'next question' },
+      { id: 'partial', kind: 'assistant', text: 'working on it' },
+    ] }));
+    panes.markStructuredChatPane(9, agent);
+    await tick();
+    const child = (await forkStructuredSession(9, { through: 'a' }))!;
+    expect(recordItemsSnapshot(child.id).map(item => item.id)).toEqual(['u', 'a']);
+    expect(fake.states.get(9).status).toBe('working');
+    expect(recordItemsSnapshot(recordForPane(9)!.id)).toHaveLength(4);
+  });
+
   it('forks through a selected reply without copying later turns or changing the source', async () => {
     terminal.sessions = [{ id: 9, isRunning: true }];
     fake.set(9, ready({ threadId: 'parent', items: [

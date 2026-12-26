@@ -2014,8 +2014,10 @@ export default function TerminalChatView({
     for (let i = blocks.length - 1; i >= 0; i -= 1) if (blocks[i].type === 'assistant') return i;
     return -1;
   }, [blocks]);
-  const threadFork = Boolean(source && !busy && !forking && !sending);
-  const canFork = Boolean(!arenaLabel && agent && boundSession && forkArgs(agent, boundSession));
+  // A saved message is a stable fork point even while a later turn is running.
+  // Never fall back to forking the entire CLI session during a message fork.
+  const threadFork = Boolean(source && !forking);
+  const canFork = Boolean(!source && !arenaLabel && agent && boundSession && forkArgs(agent, boundSession));
 
   const renderNested = useCallback((nested: TerminalChatItem[]) => (
     toBlocks(structuredMode ? nested.filter((item) => item.kind !== 'reasoning') : nested).map((block) => {
@@ -2671,7 +2673,7 @@ export default function TerminalChatView({
               replyId={`terminal:${sessionId}:${block.item.id}`}
               time={itemTime(block.item.time)}
               show={busy && !visiblePending.length && block === lastBlock ? 'never' : 'hover'}
-              onFork={threadFork ? () => void threadActionsRef.current.forkHere(index === blocks.length - 1 ? undefined : block.item.id) : canFork && index === lastAssistantIndex && !busy ? () => void threadActionsRef.current.forkConversation() : undefined}
+              onFork={threadFork ? () => void threadActionsRef.current.forkHere(block.item.id) : canFork && index === lastAssistantIndex && !busy ? () => void threadActionsRef.current.forkConversation() : undefined}
             />
           </div>
         );

@@ -18,6 +18,18 @@ it.each(['Answer', ''])('keeps a timestamp in the hover row for %j', (text) => {
   view.unmount();
 });
 
+it('shows a clickable fork icon beside Reply and the timestamp on a saved answer', () => {
+  const fork = vi.fn();
+  const view = render(<MessageActions text="Earlier answer" onReply={vi.fn()} onFork={fork} time={1700000000000} />);
+  const button = view.getByRole('button', { name: 'Fork conversation' });
+  expect(button.querySelector('svg')).toBeTruthy();
+  expect(button.previousElementSibling?.getAttribute('aria-label')).toBe('Reply');
+  expect(button.nextElementSibling?.classList.contains('tcr-time')).toBe(true);
+  fireEvent.click(button);
+  expect(fork).toHaveBeenCalledOnce();
+  view.unmount();
+});
+
 it('offers Reply only for a response with text and passes the response to the composer', () => {
   const reply = vi.fn();
   const view = render(<MessageActions text="Question" align="end" />);
