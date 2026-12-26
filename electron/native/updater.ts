@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import type { UpdateInfo } from 'electron-updater';
 
 export interface UpdateCheckResult {
   available: boolean;
@@ -23,6 +24,28 @@ function ensureConfigured(): void {
   autoUpdater.autoInstallOnAppQuit = true;
 }
 
+async function updateNotes({ version, releaseNotes }: UpdateInfo): Promise<string> {
+  const notes = Array.isArray(releaseNotes)
+    ? releaseNotes.find(entry => entry.version === version)?.note
+    : releaseNotes;
+  // The card extracts Markdown bullets or GitHub's HTML list items.
+  if (notes && /^(?:-|\*) +\S|<li[\s>]/im.test(notes)) return notes;
+  try {
+    const tag = 'v' + version.replace(/^v/, '');
+    const response = await fetch(
+      'https://api.github.com/repos/Samuel00098/spacron-releases/releases/tags/' + encodeURIComponent(tag),
+      { signal: AbortSignal.timeout(3000), headers: { Accept: 'application/vnd.github+json' } },
+    );
+    if (response.ok) {
+      const release = await response.json();
+      if (release.tag_name === tag && typeof release.body === 'string' && release.body.trim()) return release.body;
+    }
+  } catch {
+    // Offline, timed out, or invalid JSON. Notes must never prevent an update.
+  }
+  return notes ?? '';
+}
+
 export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
   if (!app.isPackaged) {
     return { available: false };
@@ -39,7 +62,7 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
   return {
     available: true,
     version: nextVersion,
-    body: typeof res.updateInfo.releaseNotes === 'string' ? res.updateInfo.releaseNotes : '',
+    body: await updateNotes(res.updateInfo),
     date: res.updateInfo.releaseDate,
   };
 }

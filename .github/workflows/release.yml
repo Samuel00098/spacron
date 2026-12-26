@@ -206,6 +206,13 @@ jobs:
             cp "src-tauri/target/$TRIPLE/release/$bin$ext" src-tauri/target/release/
           done
 
+      # electron-builder reads release-notes.md from directories.buildResources
+      # and includes it in each platform's update metadata.
+      - name: Prepare desktop update notes
+        run: |
+          node scripts/release-notes.js "$RELEASE_TAG" > src-tauri/icons/release-notes.md
+          grep -Eq '^[-*] .+' src-tauri/icons/release-notes.md || { echo "Missing changelog bullets for $RELEASE_TAG" >&2; exit 1; }
+
       - name: Package Windows installer
         if: startsWith(matrix.os, 'windows')
         run: |
@@ -248,6 +255,20 @@ jobs:
             npm exec --yes --package=@tauri-apps/cli@2.11.2 -- tauri signer sign "$file" > /dev/null
             [[ -s "$file.sig" ]] || { echo "No signature for $file" >&2; exit 1; }
           done
+
+      - name: Verify desktop update notes
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, readdirSync } from 'node:fs';
+          import { load } from 'js-yaml';
+          const notes = readFileSync('src-tauri/icons/release-notes.md', 'utf8').trim();
+          const manifests = readdirSync('release').filter(name => /^latest.*\.yml$/.test(name));
+          if (!manifests.length) throw new Error('Missing desktop update manifest');
+          for (const name of manifests) {
+            const info = load(readFileSync('release/' + name, 'utf8'));
+            if (info.releaseNotes?.trim() !== notes) throw new Error('Incorrect release notes in ' + name);
+          }
+          NODE
 
       - name: Upload to the draft release
         env:
