@@ -99,6 +99,7 @@ import {
   noProjectTerminalFolder,
   removeStandaloneStructuredChat,
   ensureStandaloneRecordStarted,
+  selectDraftCheckout,
   promoteStandaloneStructuredChatToProject,
   sendStandaloneStructuredMessage,
   switchStandaloneStructuredAgent,
@@ -131,6 +132,21 @@ describe('standalone-structured', () => {
     expect(cwd).toBe(`C:/Scratch/${rec.id}`);
     expect(get(structuredSessions)[rec.id]).toMatchObject({ cwd, standaloneWorkspaceId: rec.id });
     expect(h.claude.start).not.toHaveBeenCalled();
+  });
+
+  it.each(['ready', 'starting'])('moves a %s project agent before delivering the first prompt', async (state) => {
+    const rec = createProjectListChatRecord({ projectId: 'repo', cwd: 'C:/repo', provider: 'codex' });
+    const warm = ensureStandaloneRecordStarted(rec.id);
+    if (state === 'ready') await warm;
+    const cwd = 'C:/repo/.spacron/worktrees/report';
+    await selectDraftCheckout(rec.id, cwd);
+    await sendStandaloneStructuredMessage(rec.id, 'Check the report');
+    const pane = await warm;
+    expect(h.codex.close).toHaveBeenCalledWith(pane);
+    expect(h.codex.start).toHaveBeenLastCalledWith(pane, cwd, expect.anything());
+    expect(h.codex.send).toHaveBeenCalledTimes(1);
+    expect(get(structuredSessions)[rec.id].cwd).toBe(cwd);
+    await expect(selectDraftCheckout(rec.id, 'C:/repo')).rejects.toThrow('Could not switch');
   });
 
   it('starts a no-project terminal in a folder of its own', async () => {

@@ -1963,14 +1963,16 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
     const baseText = safeText || (attachments.length ? 'Please review the attached files.' : '');
     const threadContext = mentionedThreadsContext();
     const text = threadContext ? `${threadContext}\n\n${baseText}` : baseText;
-    if (!project || !target || !text || pendingSendCount > 0) return;
+    if (!project || !target || !text || pendingSendCount > 0 || preparingWorktree) return;
     // New worktree mode (like T3 Code): the checkout is made on the first send,
     // so abandoning the draft leaves no stray worktree or branch behind.
-    if (newWorktreeMode && !standalone && !target.worktree) {
+    if (newWorktreeMode && !standalone && (!target.worktree || target.worktree.shared)) {
       setPreparingWorktree(true);
       try {
         const created = await createThreadWorktree({ projectId: project.id, threadId: target.id, title: target.title });
-        setChatThreadWorktree(target.id, created);
+        if (!setChatThreadWorktree(target.id, created)) {
+          throw new Error('Could not attach the new worktree to this chat. No message was sent.');
+        }
         setNewWorktreeMode(false);
       } catch (error) {
         showToast(error instanceof Error ? error.message : String(error), 'error');

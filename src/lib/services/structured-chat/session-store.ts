@@ -2691,14 +2691,15 @@ export async function moveEmptyStructuredRecord(recordId: string, cwd: string): 
   const paneId = findPaneForRecord(recordId);
   if (paneId !== null) {
     const provider = structuredChatProvider(record.provider);
-    if (provider?.get(paneId)?.status === 'working') return false;
+    const live = provider?.get(paneId);
+    if (live?.status === 'working' || live?.items.some((item) => item.kind === 'user')) return false;
     const attachment = attachments.get(paneId);
     if (attachment) {
       if (attachment.timer) clearTimeout(attachment.timer);
       attachment.unsubscribe();
       attachments.delete(paneId);
     }
-    await provider?.close(paneId).catch(() => {});
+    await provider?.close(paneId);
   }
   patchRecord(recordId, { cwd, nativeSessionId: null });
   return true;

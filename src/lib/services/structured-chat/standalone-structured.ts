@@ -29,6 +29,7 @@ import { sendStructuredChat, structuredChatProvider } from './registry';
 import {
   allocateVirtualStructuredPaneId,
   attachStandaloneRecordToPane,
+  moveEmptyStructuredRecord,
   autoNameStructuredRecord,
   createProjectListChatRecord,
   createStandaloneStructuredRecord,
@@ -155,6 +156,14 @@ export async function ensureStandaloneRecordStarted(recordId: string, firstMessa
     } catch (error) {
       if (!replaced()) throw error;
     }
+  }
+}
+
+/** A prewarmed agent must finish binding before we close it and change folders. */
+export async function selectDraftCheckout(recordId: string, cwd: string): Promise<void> {
+  while (recordStartups.has(recordId)) await recordStartups.get(recordId)?.catch(() => {});
+  if (!await moveEmptyStructuredRecord(recordId, cwd)) {
+    throw new Error('Could not switch this chat to ' + cwd + '. No message was sent.');
   }
 }
 

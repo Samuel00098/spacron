@@ -80,7 +80,7 @@ import StandaloneChatsSidebar from './StandaloneChatsSidebar';
 import BotsSidebar from '$lib/components/bots/BotsSidebar';
 import ProjectWorktreeList from './ProjectWorktreeList';
 import { mainWorktreeRow, openCreateWorktree, refreshProjectWorktrees, setActiveWorktree, worktreesByProject } from '$lib/stores/projectWorktrees';
-import { createProjectWorktree, worktreeForPath } from '$lib/services/project-worktrees';
+import { createProjectWorktree, isPathInside, worktreeForPath } from '$lib/services/project-worktrees';
 import AgentQuickAdd from '$lib/components/shared/AgentQuickAdd';
 import { showToast } from '$lib/stores/notification';
 import { listArchivedProjectListChatRecords, listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
@@ -1113,6 +1113,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         const owner = worktreeForPath(allWorktreeLists[id] ?? [], record.cwd);
         if (owner && !owner.is_main) {
           worktreeNames[record.id] = owner.branch && owner.branch !== owner.name ? `${owner.name} (${owner.branch})` : owner.name;
+        } else if (isPathInside(record.cwd, `${item.path}/.spacron/worktrees`)) {
+          // Per-chat checkouts live outside the list of shared project worktrees.
+          worktreeNames[record.id] = record.cwd.split(/[\\/]/).filter(Boolean).pop() ?? 'Worktree';
         }
       }
     }

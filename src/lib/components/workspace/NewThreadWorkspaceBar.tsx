@@ -69,11 +69,11 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
       <span className="new-thread-spacer" />
       {newWorktree ? (
         <span className="new-thread-branch-btn static" title="The new worktree is created from the checked-out branch when you send">
-          <span aria-hidden="true">⑂</span> {preparing ? 'Creating worktree…' : `from ${main?.branch || main?.name || 'main'}`}
+          <span aria-hidden="true">⑂</span> {preparing ? 'Creating worktree…' : `On send · from ${main?.branch || main?.name || 'main'}`}
         </span>
       ) : (
       <div className="new-thread-branch" ref={branchRef}>
-          <button type="button" className="new-thread-branch-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)} title="Choose the worktree to work in">
+          <button type="button" disabled={preparing} className="new-thread-branch-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)} title="Choose the worktree to work in">
             <span aria-hidden="true">⑂</span> {label}
           </button>
           {open && (

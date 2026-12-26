@@ -19,7 +19,6 @@ import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
 import {
   findPaneForRecord,
-  moveEmptyStructuredRecord,
   structuredSessions,
   updateStandaloneStructuredRecord,
   useStructuredSessionRecord,
@@ -28,6 +27,7 @@ import {
   busyChatsInFolder,
   ensureStandaloneRecordStarted,
   hydrateStandaloneVirtualPane,
+  selectDraftCheckout,
   sendStandaloneStructuredMessage,
   switchStandaloneStructuredAgent,
   virtualPaneForStandaloneRecord,
@@ -106,21 +106,29 @@ export default function ProjectListChatPanel() {
   const title = record.title?.trim() || 'New thread';
   const sharing = busyChatsInFolder(record.id, allSessions);
 
+  async function prepareCheckout() {
+    if (preparing) throw new Error('Wait for the workspace switch to finish.');
+    if (!newWorktree) return record!.cwd;
+    if (!project) throw new Error('Cannot create a worktree until the project loads.');
+    setPreparing(true);
+    try {
+      const created = await createThreadWorktree({ projectId: project.id, threadId: record!.id, title: record!.title });
+      await selectDraftCheckout(record!.id, created.path);
+      setNewWorktree(false);
+      showToast(`Worktree ready · ${created.branch}. Use Merge after review to bring changes into ${created.baseBranch}.`, 'success');
+      return created.path;
+    } finally {
+      setPreparing(false);
+    }
+  }
+
   async function openInTerminal(command?: string, model?: string | null, effort?: string | null) {
-    let cwd = record!.cwd;
-    if (newWorktree && project) {
-      setPreparing(true);
-      try {
-        const created = await createThreadWorktree({ projectId: project.id, threadId: record!.id, title: record!.title });
-        await moveEmptyStructuredRecord(record!.id, created.path);
-        cwd = created.path;
-        setNewWorktree(false);
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : String(error), 'error');
-        return;
-      } finally {
-        setPreparing(false);
-      }
+    let cwd: string;
+    try {
+      cwd = await prepareCheckout();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error');
+      return;
     }
     await switchThreadToTerminal(record!.id, { command, model, effort, cwd });
   }
@@ -187,7 +195,8 @@ export default function ProjectListChatPanel() {
         openTerminalDisabled={liveRecord?.lifecycle === 'working' || preparing}
         agentPicker
         hideContextLine
-        lazyStart={!isLive}
+        // A ready agent is still in the old folder until the first send creates the tree.
+        lazyStart={!isLive || newWorktree || preparing}
         pendingModel={record.model}
         pendingEffort={record.effort}
         pendingAccess={record.access ?? structuredAccessFor(preset)}
@@ -203,9 +212,11 @@ export default function ProjectListChatPanel() {
             onNewWorktreeChange={setNewWorktree}
             preparing={preparing}
             onSelectPath={(path) => {
-              void moveEmptyStructuredRecord(record.id, path ?? project.root_path)
-                .then((moved) => { if (moved) return ensureStandaloneRecordStarted(record.id); return undefined; })
-                .catch(() => {});
+              setPreparing(true);
+              void selectDraftCheckout(record.id, path ?? project.root_path)
+                .then(() => ensureStandaloneRecordStarted(record.id))
+                .catch((error) => showToast(error instanceof Error ? error.message : String(error), 'error'))
+                .finally(() => setPreparing(false));
             }}
           />
         ) : undefined}
@@ -218,18 +229,11 @@ export default function ProjectListChatPanel() {
           />
         ) : undefined}
         onLazySend={async (text, images) => {
-          if (newWorktree && project) {
-            setPreparing(true);
-            try {
-              const created = await createThreadWorktree({ projectId: project.id, threadId: record.id, title: record.title });
-              await moveEmptyStructuredRecord(record.id, created.path);
-              setNewWorktree(false);
-            } catch (error) {
-              showToast(error instanceof Error ? error.message : String(error), 'error');
-              throw error;
-            } finally {
-              setPreparing(false);
-            }
+          try {
+            await prepareCheckout();
+          } catch (error) {
+            showToast(error instanceof Error ? error.message : String(error), 'error');
+            throw error;
           }
           await sendStandaloneStructuredMessage(record.id, text, images);
         }}
