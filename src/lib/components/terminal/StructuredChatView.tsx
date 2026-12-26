@@ -1058,7 +1058,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   );
   const todos = useMemo(() => latestTodos(items), [items]);
   const showTodos = shouldShowTodoDock(todos);
-  const canFork = Boolean(capabilities?.fork) && !working && ready;
+  const canFork = !working && ready;
   const unread = atBottom ? 0 : Math.max(0, items.length - bottomCountRef.current);
 
   // How long this turn has been running. Only shown while Orca-style "working"

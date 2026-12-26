@@ -89,32 +89,32 @@ const features = [
   {
     tag: 'Agents',
     title: 'Multi-agent chats',
-    body: 'Run Claude Code, Codex, Cursor, Gemini, and 35+ CLIs in one place. Switch agents mid-chat without losing context.',
+    body: 'Run Claude Code, Codex, Cursor, Gemini, and 35+ CLIs in one place. Spin up side chats, track background commands, and switch accounts or agents mid-flow.',
   },
   {
     tag: 'Git',
-    title: 'Isolated worktrees',
-    body: 'Keep agent changes on separate branches, review diffs cleanly, and bring work in when it passes.',
+    title: 'Isolated worktrees & Changes',
+    body: 'Keep agent changes on separate branches, review diffs and source control in one unified Changes panel, and merge or discard safely.',
   },
   {
     tag: 'Workspace',
     title: 'Editor, terminal & browser',
-    body: 'Edit code, run commands, and preview your app in real Chromium without leaving the window.',
+    body: 'Edit code, run commands, and preview your app in real Chromium without leaving the window. Closing to the tray keeps everything running.',
   },
   {
     tag: 'Automation',
-    title: 'Scheduled bots',
-    body: 'Automate recurring tasks like PR digests, inbox triage, and error checks on a schedule.',
+    title: 'Dash & scheduled bots',
+    body: 'Let Dash (beta) operate your desktop by voice or chat with payment safeguards, and automate recurring PR digests, triage, and checks with bots.',
   },
   {
-    tag: 'Mobile',
-    title: 'Phone companion',
-    body: 'Pair your phone with a QR code to check chats, watch terminals, and reply on the go.',
+    tag: 'Remote',
+    title: 'Servers & phone companion',
+    body: 'Link your own machines over Tailscale or SSH, move chats across servers, and pair your phone with a QR code to monitor and reply on the go.',
   },
   {
     tag: 'Privacy',
     title: 'Local-first & open source',
-    body: 'Built on a fast local Rust daemon. Your code, accounts, and keys stay on your machine.',
+    body: 'Built on a fast local Rust daemon with live voice and dictation. Your code, accounts, and keys stay on your machine.',
   },
 ];
 

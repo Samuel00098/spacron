@@ -1,12 +1,16 @@
 /* Styles for FileNode.tsx — extracted verbatim from the original CSS. */
 
 .file-node {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
-  color: var(--text-primary);
-  font-size: 15px;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding-right: 8px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -14,34 +18,63 @@
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .file-node:hover {
-  background: var(--bg-hover);
-}
-
-.file-node.selected {
-  background: var(--selection-bg);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   color: var(--text-primary);
 }
 
+.file-node.selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
 .file-node .chevron {
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
-  transition: transform var(--dur-fast) var(--ease-out);
+  color: var(--text-muted);
+  transition: transform var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.file-node:hover .chevron,
+.file-node.selected .chevron {
+  color: var(--text-secondary);
 }
 
 .file-node .chevron.rotated {
   transform: rotate(90deg);
 }
 
+.file-node-children {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.file-node-children::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: var(--indent-guide-left, 15px);
+  width: 1px;
+  background: color-mix(in srgb, var(--border) 80%, transparent);
+  pointer-events: none;
+}
+
 .file-node .chevron-placeholder {
-  width: 16px;
+  width: 14px;
   flex-shrink: 0;
 }
 
 .file-node .node-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -51,12 +84,12 @@
   min-width: 0;
   background: var(--input-bg, rgba(255,255,255,0.06));
   border: 1px solid var(--accent, #06b6d4);
-  border-radius: 3px;
+  border-radius: 5px;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 12.5px;
   font-family: inherit;
-  padding: 0 4px;
-  height: 18px;
+  padding: 0 6px;
+  height: 22px;
   outline: none;
 }
 

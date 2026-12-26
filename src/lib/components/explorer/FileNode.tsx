@@ -199,7 +199,6 @@ function FileNodeUnmemoized({ node }: { node: FileNodeType }) {
           >
             <polyline points="9,18 15,12 9,6" />
           </svg>
-          <FileIcon name={node.entry.name} isDir={true} />
           {renaming === node.entry.path ? renameInput : <span className="node-name">{node.entry.name}</span>}
           {node.loading && <span className="loading-spinner"></span>}
         </div>
@@ -228,9 +227,11 @@ function FileNodeUnmemoized({ node }: { node: FileNodeType }) {
             />
           </div>
         )}
-        {node.expanded &&
-          node.children &&
-          node.children.map((child) => <FileNode key={child.entry.path} node={child} />)}
+        {node.expanded && node.children && (
+          <div className="file-node-children" style={{ ['--indent-guide-left' as string]: `${node.depth * 16 + 15}px` }}>
+            {node.children.map((child) => <FileNode key={child.entry.path} node={child} />)}
+          </div>
+        )}
       </>
     );
   }
@@ -252,7 +253,6 @@ function FileNodeUnmemoized({ node }: { node: FileNodeType }) {
       aria-selected={selected.has(node.entry.path)}
       tabIndex={0}
     >
-      <span className="chevron-placeholder"></span>
       <FileIcon name={node.entry.name} isDir={false} />
       {renaming === node.entry.path ? renameInput : <span className="node-name">{node.entry.name}</span>}
     </div>

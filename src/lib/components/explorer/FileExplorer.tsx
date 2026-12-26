@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { get } from '$lib/stores/storeCompat';
 import { isHtmlPath } from '$lib/stores/editor';
+import type { FileNode as FileNodeType } from '$lib/types/explorer';
 import EmptyWorkspace from './EmptyWorkspace.tsx';
 import FileIcon from './FileIcon.tsx';
 import FileNode from './FileNode.tsx';
@@ -97,6 +98,46 @@ function PreviewIcon() {
       <circle cx="12" cy="12" r="3" />
     </svg>
   );
+}
+
+function SearchIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="11" cy="11" r="8" />
+      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="18" y1="6" x2="6" y2="18" />
+      <line x1="6" y1="6" x2="18" y2="18" />
+    </svg>
+  );
+}
+
+function filterTreeNodes(nodes: FileNodeType[], query: string): FileNodeType[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return nodes;
+  const out: FileNodeType[] = [];
+  for (const node of nodes) {
+    const nameMatch = node.entry.name.toLowerCase().includes(q);
+    if (node.entry.is_dir && node.children?.length) {
+      const filteredChildren = filterTreeNodes(node.children, q);
+      if (nameMatch || filteredChildren.length > 0) {
+        out.push({
+          ...node,
+          expanded: filteredChildren.length > 0 ? true : node.expanded,
+          children: filteredChildren.length > 0 ? filteredChildren : node.children,
+        });
+      }
+    } else if (nameMatch) {
+      out.push(node);
+    }
+  }
+  return out;
 }
 
 export default function FileExplorer({ rootOverride = null, noProject = false }: {
@@ -288,24 +329,49 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
 
   const rootChildren = effectiveRoot ? rootNodesByPath.get(effectiveRoot) ?? [] : [];
   const rootLoading = effectiveRoot ? loadingRoots.has(effectiveRoot) : false;
+  const [filterQuery, setFilterQuery] = useState('');
+  const rootLabel = effectiveRoot ? effectiveRoot.split(/[\\/]/).filter(Boolean).pop() ?? 'Files' : 'Files';
+  const visibleChildren = useMemo(
+    () => filterTreeNodes(rootChildren, filterQuery),
+    [rootChildren, filterQuery],
+  );
 
   return (
     <div className="file-explorer">
-      <div className="explorer-header">
-        {effectiveRoot && (
-          <>
-            <button className="header-btn" onClick={startNewFile} title="New File">
+      {effectiveRoot && (
+        <div className="explorer-header">
+          <button className="header-btn" onClick={refreshExplorer} title="Refresh" aria-label="Refresh">
+            <RefreshIcon />
+          </button>
+          <input
+            type="text"
+            className="explorer-filter-input"
+            placeholder="Search files"
+            value={filterQuery}
+            onChange={(event) => setFilterQuery(event.target.value)}
+            aria-label="Search files"
+          />
+          {filterQuery && (
+            <button
+              type="button"
+              className="explorer-filter-clear"
+              onClick={() => setFilterQuery('')}
+              title="Clear search"
+              aria-label="Clear search"
+            >
+              <CloseIcon />
+            </button>
+          )}
+          <div className="explorer-header-actions">
+            <button className="header-btn" onClick={startNewFile} title="New File" aria-label="New File">
               <FilePlusIcon />
             </button>
-            <button className="header-btn" onClick={startNewDir} title="New Folder">
+            <button className="header-btn" onClick={startNewDir} title="New Folder" aria-label="New Folder">
               <FolderPlusIcon />
             </button>
-            <button className="header-btn" onClick={refreshExplorer} title="Refresh">
-              <RefreshIcon />
-            </button>
-          </>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
 
       {viewedWorktree && project && (
         <div className="explorer-worktree-bar" title={viewedWorktree.path}>
@@ -370,9 +436,16 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
                   <span className="loading-spinner"></span>
                   <span>Loading files...</span>
                 </div>
-              ) : rootChildren.length > 0 ? (
+              ) : visibleChildren.length > 0 ? (
                 <div className="root-children">
-                  {rootChildren.map((node) => <FileNode key={node.entry.path} node={node} />)}
+                  {visibleChildren.map((node) => <FileNode key={node.entry.path} node={node} />)}
+                </div>
+              ) : filterQuery ? (
+                <div className="tree-empty">
+                  <p>No files match &ldquo;{filterQuery}&rdquo;</p>
+                  <button type="button" className="tree-empty-clear" onClick={() => setFilterQuery('')}>
+                    Clear filter
+                  </button>
                 </div>
               ) : (
                 <div className="tree-empty">

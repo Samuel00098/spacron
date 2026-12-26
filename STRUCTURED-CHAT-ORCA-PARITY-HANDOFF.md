@@ -443,12 +443,12 @@ The implementation is complete when:
 
 Test at least these scenarios manually and in automated tests where possible:
 
-1. Terminal Codex -> structured chat Codex.
-2. Structured chat Codex -> terminal Codex.
-3. Terminal agent -> another terminal agent.
-4. Terminal agent -> another structured-chat agent.
-5. Structured-chat agent -> another structured-chat agent.
-6. Structured-chat agent -> terminal-only agent.
+1. Terminal Codex -&gt; structured chat Codex.
+2. Structured chat Codex -&gt; terminal Codex.
+3. Terminal agent -&gt; another terminal agent.
+4. Terminal agent -&gt; another structured-chat agent.
+5. Structured-chat agent -&gt; another structured-chat agent.
+6. Structured-chat agent -&gt; terminal-only agent.
 7. Handoff while the source is idle.
 8. Handoff while the source has an unfinished turn.
 9. Target authentication failure.

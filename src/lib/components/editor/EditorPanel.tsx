@@ -206,34 +206,34 @@ export default function EditorPanel() {
                   type="button"
                   role="tab"
                   aria-selected={markdownMode === 'artifact'}
+                  aria-label="Read as formatted Artifact"
                   className={`markdown-mode-btn${markdownMode === 'artifact' ? ' active' : ''}`}
                   onClick={() => selectMarkdownMode('artifact')}
                   title="Read as formatted Artifact"
                 >
                   <ArtifactIcon />
-                  <span>Artifact</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={markdownMode === 'edit'}
+                  aria-label="Edit as formatted text"
                   className={`markdown-mode-btn${markdownMode === 'edit' ? ' active' : ''}`}
                   onClick={() => selectMarkdownMode('edit')}
                   title="Edit as formatted text"
                 >
                   <PencilIcon />
-                  <span>Edit</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={markdownMode === 'source'}
+                  aria-label="Edit raw Markdown source"
                   className={`markdown-mode-btn${markdownMode === 'source' ? ' active' : ''}`}
                   onClick={() => selectMarkdownMode('source')}
                   title="Edit raw Markdown source"
                 >
                   <CodeIcon />
-                  <span>Source</span>
                 </button>
               </div>
             </>
