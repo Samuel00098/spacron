@@ -40,6 +40,8 @@ import {
   chatPullRequests,
   chatQueueFollowUps,
   chatRetentionDays,
+  SETTLED_PAGE_SIZES,
+  settledPageSize,
   chatScrollToLatestOnSend,
   chatShowTimestamps,
   chatShowWorkspace,
@@ -820,6 +822,7 @@ function SavedPromptsCard() {
 export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () => void }) {
   const appearance = useStore(chatAppearance);
   const scrollOnSend = useStore(chatScrollToLatestOnSend);
+  const pageSize = useStore(settledPageSize);
   const retentionDays = useStore(chatRetentionDays);
   const standaloneRetentionDays = useStore(standaloneChatRetentionDays);
   const openIn = useStore(subagentOpenIn);
@@ -940,6 +943,29 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
             menuClassName="user-only"
           />
         </Row>
+      </Card>
+
+      <SchedulingCard />
+
+      <AutoSettleCard />
+
+      <Card title="Chat history" subtitle="Settled chats stay searchable. Choosing a deletion period permanently removes eligible chats based on their last activity, including chats already past that limit.">
+        <Row title="Settled chats per page" detail="Choose how many chats appear at first and each time you select Show more.">
+          <Segmented<string>
+            label="Settled chats per page"
+            value={String(pageSize)}
+            options={SETTLED_PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
+            onChange={(value) => settledPageSize.set(Number(value))}
+          />
+        </Row>
+        <Row title="Delete old project chats" detail="Keep project chats indefinitely or delete inactive ones automatically.">
+          <Dropdown
+            value={String(retentionDays)}
+            options={CHAT_RETENTION_CHOICES.map((days) => ({ value: String(days), label: days ? `${days} days` : 'Never' }))}
+            onChange={(value) => chatRetentionDays.set(Number(value))}
+            ariaLabel="Delete project chats after"
+          />
+        </Row>
         <Row title="Delete old no-project chats" detail="Permanently remove inactive conversations while keeping pinned chats, open chats, and files the agent created.">
           <Dropdown
             value={String(standaloneRetentionDays)}
@@ -949,10 +975,6 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
           />
         </Row>
       </Card>
-
-      <SchedulingCard />
-
-      <AutoSettleCard />
 
       <Card title="Behavior">
         <Row
@@ -1021,14 +1043,6 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         </Row>
         <Row title="Scroll to latest when sending" detail="Jump to latest message when sending.">
           <Toggle label="Toggle scroll to latest when sending" checked={scrollOnSend} onChange={chatScrollToLatestOnSend.set} />
-        </Row>
-        <Row title="Delete old project chats" detail="Permanently delete inactive project chats. Open, running and waiting chats are kept.">
-          <Segmented<string>
-            label="Delete chats after"
-            value={String(retentionDays)}
-            options={[{ value: '10', label: '10 days' }, { value: '30', label: '30 days' }, { value: '60', label: '60 days' }, { value: '90', label: '90 days' }, { value: '0', label: 'Never' }]}
-            onChange={(value) => chatRetentionDays.set(Number(value))}
-          />
         </Row>
         <Row title="Mark new messages when returning to a chat" detail="Mark unread messages received while away.">
           <Toggle label="Toggle mark new messages" checked={markNew} onChange={chatMarkNewMessages.set} />

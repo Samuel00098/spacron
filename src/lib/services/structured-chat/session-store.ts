@@ -208,7 +208,6 @@ const JOURNAL_PREFIX = `${STORE_NAME}_structured_journal:`;
 // this map is the copy read back at startup so loading stays synchronous.
 const idbJournals = new Map<string, string>();
 let idbUsable = idbAvailable();
-const MAX_RECORDS = 50;
 /** Unused project threads are kept apart, so opening many never pushes out a real chat. */
 const MAX_BLANK_RECORDS = 20;
 const SAVE_DELAY_MS = 600;
@@ -332,9 +331,16 @@ function addEarlyEvents(id: string): void {
 /** Read every journal back from IndexedDB, and move any still in localStorage over. */
 async function hydrateJournals(): Promise<void> {
   if (!idbUsable) return;
-  const ids = Object.keys(get(structuredSessions));
+  // Read recent chats first, then older history in bounded batches for search.
+  // Opening a chat can still request its journal immediately via loadSavedJournal.
+  const ids = Object.values(get(structuredSessions))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((record) => record.id);
   for (const id of ids) unloadedJournals.add(id);
-  for (const id of ids) await loadSavedJournal(id);
+  const batchSize = 10;
+  for (let i = 0; i < ids.length; i += batchSize) {
+    await Promise.all(ids.slice(i, i + batchSize).map(loadSavedJournal));
+  }
 }
 
 let journalsReady = false;
@@ -355,11 +361,11 @@ function scheduleSave(): void {
   saveTimer = setTimeout(flushSessionStore, SAVE_DELAY_MS);
 }
 
-/** A project thread nothing was sent in or typed for it. When its journal cannot be read yet, it counts as used. */
+/** Only discard unused placeholders. Even one saved event protects a thread. */
 function isBlankListChat(record: StructuredSessionRecord): boolean {
-  if (!record.listChat || record.titleAuto !== true || record.title || record.pinned
+  if (!record.listChat || record.settledAt || record.titleAuto !== true || record.title || record.pinned
     || record.view === 'terminal' || record.lifecycle === 'working' || record.arenaMetrics) return false;
-  if (record.lastSeq > 0 && (unloadedJournals.has(record.id) || (!journals.has(record.id) && !loadJournal(record.id)))) return false;
+  if (record.lastSeq > 0) return false;
   return !recordHasConversation(record) && !readChatDraft(record.id);
 }
 
@@ -370,14 +376,12 @@ export function flushSessionStore(): void {
   const store = storage();
   if (!store) return;
   const all = get(structuredSessions);
-  // Pinned chats first: pinning is a request to keep one, however old it gets.
+  // Limit only empty placeholders. Sidebar pagination must never evict history.
   let kept = Object.values(all)
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt);
-  if (kept.length > MAX_RECORDS) {
-    let used = 0;
+  if (kept.length > MAX_BLANK_RECORDS) {
     let blank = 0;
-    kept = kept.filter((record) =>
-      isBlankListChat(record) ? blank++ < MAX_BLANK_RECORDS : used++ < MAX_RECORDS);
+    kept = kept.filter((record) => !isBlankListChat(record) || blank++ < MAX_BLANK_RECORDS);
   }
   const keptIds = new Set(kept.map((record) => record.id));
   try {

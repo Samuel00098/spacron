@@ -287,8 +287,23 @@ export const chatSnoozeTimes = persisted<ChatSnoozeTimes>('spacron_chat_snooze_t
 
 /** Days of no activity before a chat is deleted for good; 0 keeps chats forever. */
 export const CHAT_RETENTION_CHOICES = [10, 30, 60, 90, 0] as const;
-export const chatRetentionDays = persisted('spacron_chat_retention_days', 30, (raw) =>
-  typeof raw === 'number' && (CHAT_RETENTION_CHOICES as readonly number[]).includes(raw) ? raw : 30);
+// The previous store wrote 30 even when nobody chose it. Migrate that ambiguous
+// value to Never once. A subsequent explicit choice of 30 must survive restart.
+function initialProjectRetention(): number {
+  try {
+    const old = window.localStorage.getItem('spacron_chat_retention_days');
+    return old === '10' || old === '60' || old === '90' ? Number(old) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export const chatRetentionDays = persisted('spacron_chat_retention_days_v2', initialProjectRetention(), (raw) =>
+  typeof raw === 'number' && (CHAT_RETENTION_CHOICES as readonly number[]).includes(raw) ? raw : 0);
+
+export const SETTLED_PAGE_SIZES = [10, 25, 50] as const;
+export const settledPageSize = persisted<number>('spacron_settled_page_size', 10, (raw) =>
+  typeof raw === 'number' && SETTLED_PAGE_SIZES.some((size) => size === raw) ? raw : 10);
 
 export const standaloneChatRetentionDays = persisted('spacron_standalone_chat_retention_days', 0, (raw) =>
   typeof raw === 'number' && (CHAT_RETENTION_CHOICES as readonly number[]).includes(raw) ? raw : 0);

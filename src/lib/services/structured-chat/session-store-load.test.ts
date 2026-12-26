@@ -58,6 +58,28 @@ async function start() {
 describe('a chat used before its saved messages are read back', () => {
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
+  it('keeps a settled conversation and its messages across restart with over 50 newer chats', async () => {
+    const store = await start();
+    h.release();
+    await new Promise<void>((resolve) => store.whenJournalsLoaded(resolve));
+    store.structuredSessions.update((records) => {
+      const next = { ...records };
+      for (let i = 0; i < 75; i++) {
+        const id = 'new-' + i;
+        next[id] = { ...records.a, id, title: id, updatedAt: 100 + i, lastSeq: 0 };
+      }
+      return next;
+    });
+    store.flushSessionStore();
+    vi.resetModules();
+    running = await import('./session-store');
+    const restarted = running;
+    await new Promise<void>((resolve) => restarted.whenJournalsLoaded(resolve));
+    expect(restarted.listProjectListChatRecords('p')).toHaveLength(76);
+    expect(get(restarted.structuredSessions).a.settledAt).toBe(5);
+    expect(restarted.recordItemsSnapshot('a').map((item) => item.id)).toEqual(['u1', 'n1']);
+  });
+
   it('shows its messages once they arrive, though it was read too early', async () => {
     const store = await start();
     expect(store.recordItemsSnapshot('a')).toEqual([]);

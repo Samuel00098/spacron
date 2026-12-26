@@ -20,7 +20,7 @@ import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import MachineGlyph from './MachineGlyph';
 import { showToast } from '$lib/stores/notification';
-import { chatAutoSettleEnabled, chatAutoSettleMs } from '$lib/stores/chatViewSettings';
+import { chatAutoSettleEnabled, chatAutoSettleMs, settledPageSize } from '$lib/stores/chatViewSettings';
 import {
   closeProjectListChat,
   projectListChat,
@@ -60,7 +60,6 @@ import './StandaloneChats.css';
 import { chatFindRequest } from '$lib/stores/projectListChatOpen';
 import './ProjectListChats.css';
 
-const SETTLED_PAGE_SIZE = 10;
 
 export interface ChatRowsProps {
   searching: boolean;
@@ -206,7 +205,8 @@ export default function ProjectListChatRows({
   const [now, setNow] = useState(Date.now);
   const [snoozedOpen, setSnoozedOpen] = useState(false);
   const [settledOpen, setSettledOpen] = useState(false);
-  const [settledLimit, setSettledLimit] = useState(SETTLED_PAGE_SIZE);
+  const pageSize = useStore(settledPageSize);
+  const [settledPages, setSettledPages] = useState(1);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [snoozeMenu, setSnoozeMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [rowMenu, setRowMenu] = useState<{ id: string; at: { x: number; y: number }; row: HTMLElement } | null>(null);
@@ -1039,7 +1039,7 @@ export default function ProjectListChatRows({
     );
   }
 
-  const visibleSettled = settled.slice(0, settledLimit);
+  const visibleSettled = settled.slice(0, pageSize * settledPages);
   const remainingSettled = settled.length - visibleSettled.length;
 
   return (
@@ -1166,7 +1166,7 @@ export default function ProjectListChatRows({
                     <button
                       type="button"
                       className="chat-settled-more-btn"
-                      onClick={() => setSettledLimit((limit) => limit + 25)}
+                      onClick={() => setSettledPages((pages) => pages + 1)}
                     >
                       Show more ({remainingSettled})
                     </button>

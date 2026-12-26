@@ -5,7 +5,7 @@ import ProjectListChatRows from './ProjectListChatRows';
 import { archiveStructuredRecord, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { chatFindRequest } from '$lib/stores/projectListChatOpen';
 import { get } from '$lib/stores/storeCompat';
-import { chatAutoSettleEnabled, chatAutoSettleMs, DEFAULT_CHAT_AUTO_SETTLE_MS } from '$lib/stores/chatViewSettings';
+import { chatAutoSettleEnabled, chatAutoSettleMs, settledPageSize, DEFAULT_CHAT_AUTO_SETTLE_MS } from '$lib/stores/chatViewSettings';
 
 vi.mock('$lib/stores/chatNavigation', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
@@ -125,6 +125,26 @@ function makeSettledRecord(): StructuredSessionRecord {
     pinned: false,
   } as StructuredSessionRecord;
 }
+
+it('pages settled chats at the chosen size and searches beyond the visible pages', () => {
+  const records = Array.from({ length: 55 }, (_, i) => ({
+    ...makeSettledRecord(), id: 'chat-' + i, title: 'History ' + i, listChat: true,
+  }));
+  const rows = (searching: boolean) => <ProjectListChatRows searching={searching} records={records} labels={{}} projectIcons={{}}
+    onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />;
+  settledPageSize.set(25);
+  try {
+    const view = render(rows(false));
+    fireEvent.click(document.querySelector('.earlier-chats-toggle')!);
+    expect(document.querySelectorAll('.chat-slim-row')).toHaveLength(25);
+    fireEvent.click(view.getByText('Show more (30)'));
+    expect(document.querySelectorAll('.chat-slim-row')).toHaveLength(50);
+    view.rerender(rows(true));
+    expect(view.getByText('History 54')).toBeTruthy();
+  } finally {
+    settledPageSize.set(10);
+  }
+});
 
 it('drags a settled thread like any other, and leaves it settled', () => {
   const record = { ...makeSettledRecord(), listChat: true };
