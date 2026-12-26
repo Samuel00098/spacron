@@ -140,6 +140,9 @@ export default function ComputerAgentSettingsPane({ onOpenTab }: { onOpenTab: (t
   }
 
   return <>
+    <p className="settings-experimental-note" role="note">
+      <strong>Experimental:</strong> Computer agent is still in active development and not yet fully ready for everyday use.
+    </p>
     <Card title="The pill">
       <Row title="Show the pill" detail={`A small bar above every app. Drag it to any edge, corner or the middle of your screen. Type or speak a task and the agent does it.${shortcut ? ` ${formatShortcutLabel(shortcut)} starts listening.` : ''} The title bar button does the same.`}>
         <Toggle label="Toggle the pill" checked={pillOn} onChange={toggleAgentPill} />

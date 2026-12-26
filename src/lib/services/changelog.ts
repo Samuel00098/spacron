@@ -50,14 +50,12 @@ export async function getSiteUrl(): Promise<string> {
 }
 
 /**
- * Opens the web changelog. Pass the release version (e.g. "0.6.4" or "v0.6.4")
- * to land directly on that release's section on the page.
+ * Opens a page on the Spacron website (e.g. "/privacy", "/terms", "/download").
  */
-export async function openChangelogPage(version?: string) {
+export async function openSitePage(path: string, anchor = '') {
   const site = await getSiteUrl();
-  const changelogUrl = `${site}/changelog`;
-  const anchor = version ? `#v${version.replace(/^v/, '')}` : '';
-  const url = `${changelogUrl}${anchor}`;
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  const url = `${site}${normalized}${anchor}`;
 
   if (!isTauriRuntime()) {
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -66,4 +64,13 @@ export async function openChangelogPage(version?: string) {
 
   const { openUrlInPreviewPanel } = await import('$lib/stores/preview');
   await openUrlInPreviewPanel(url);
+}
+
+/**
+ * Opens the web changelog. Pass the release version (e.g. "0.6.4" or "v0.6.4")
+ * to land directly on that release's section on the page.
+ */
+export async function openChangelogPage(version?: string) {
+  const anchor = version ? `#v${version.replace(/^v/, '')}` : '';
+  await openSitePage('/changelog', anchor);
 }

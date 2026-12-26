@@ -141,7 +141,7 @@ import {
   supportsOAuthSignIn,
 } from '$lib/services/mcp-oauth';
 import { ADD_CURSOR_GESTURE, COLUMN_SELECT_GESTURE } from '$lib/services/editor/multi-cursor';
-import { openChangelogPage } from '$lib/services/changelog';
+import { openChangelogPage, openSitePage } from '$lib/services/changelog';
 import { activeProjectId, resetAllApplicationState, projects, activeProject, recentWorkspaces } from '$lib/stores/workspace';
 import type { Project } from '$lib/types/workspace';
 import { allProjectSettings, getProjectConfig, updateProjectConfig, projectConfigFor, updateProjectConfigFor, DEFAULT_SOURCE_CONTROL_SETTINGS, autoDetectProjectIcon, projectIconFor, type ProjectSourceControlSettings } from '$lib/stores/projectSettings';
@@ -273,7 +273,7 @@ const tabs: { id: Tab; label: string; kicker: string; description: string }[] = 
   { id: 'voice', label: 'Voice', kicker: 'Transcription, conversation', description: 'Dictation, transcription and voice conversation.' },
   { id: 'terminal', label: 'Terminal', kicker: 'Shell and rendering', description: 'Default shell and how terminals render.' },
   { id: 'agents', label: 'Agents', kicker: 'Coding CLI tools', description: 'The coding CLI tools Spacron can launch.' },
-  { id: 'computer-agent', label: 'Computer agent', kicker: 'The pill', description: 'The agent that works in your apps from the pill at the top of the screen.' },
+  { id: 'computer-agent', label: 'Computer agent', kicker: 'Experimental', description: 'Work-in-progress agent that works in your apps from the pill at the top of the screen.' },
   { id: 'chat', label: 'Chat', kicker: 'Agent chat view', description: 'How the chat view of an agent terminal opens, looks and behaves.' },
   { id: 'source-control', label: 'Source Control', kicker: 'GitHub and git', description: 'GitHub sign-in and source control provider choice.' },
   { id: 'orchestrator', label: 'Orchestrator', kicker: 'Skills and learning', description: 'Orchestrator skills and what it learns.' },
@@ -285,7 +285,7 @@ const tabs: { id: Tab; label: string; kicker: string; description: string }[] = 
   { id: 'bots', label: 'Bots', kicker: 'Agents outside projects', description: 'How bots run on this PC and on your box: schedules, permissions, tools and results.' },
   { id: 'environments', label: 'Environments & access', kicker: 'Machines and sharing', description: 'Switch between this computer and remote Tailscale servers, and manage phone access.' },
   { id: 'cleanup', label: 'Workspace Cleanup', kicker: 'Workspace Hygiene', description: 'Remove workspaces you’re done with and reclaim stale worktree resources.' },
-  { id: 'about', label: 'About', kicker: 'Version and reset', description: 'Version details and resetting Spacron.' },
+  { id: 'about', label: 'About', kicker: 'App and legal', description: 'Version, updates, companion app, legal notices, and resetting Spacron.' },
 ];
 
 /** Access, keys and tool servers: computer use may open these pages but not change them (docs/computer-use.md). */
@@ -295,11 +295,12 @@ const settingsNavGroups: { label?: string; tabs: Tab[] }[] = [
   { tabs: ['general', 'appearance', 'browser', 'chat', 'voice', 'terminal', 'shortcuts', 'stats'] },
   // 'orchestrator' is left out while there is no Chat mode to configure; its
   // pane and search entries are kept so it can be listed here again.
-  { label: 'Agents', tabs: ['agents', 'computer-agent', 'mcp', 'automations', 'bots'] },
+  { label: 'Agents', tabs: ['agents', 'mcp', 'automations', 'bots'] },
   { label: 'Connections', tabs: ['models', 'source-control', 'environments'] },
   { label: 'Projects', tabs: ['project'] },
   { label: 'Operations', tabs: ['operations'] },
   { label: 'Workspace', tabs: ['cleanup'] },
+  { label: 'Experimental', tabs: ['computer-agent'] },
   { label: 'Maintenance', tabs: ['about'] },
 ];
 
@@ -416,11 +417,11 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'orchestrator-skills', tab: 'orchestrator', section: 'Built-in skills', label: 'Built-in skills', keywords: 'orchestrator assistant security engineering debugging review git' },
   { id: 'orchestrator-custom-skills', tab: 'orchestrator', section: 'Your skills', label: 'Add a skill', keywords: 'orchestrator custom instructions playbook prompt' },
   { id: 'orchestrator-learned', tab: 'orchestrator', section: 'What it has learned', label: 'What it has learned', keywords: 'orchestrator memory profile preferences forget' },
-  { id: 'computer-agent-agent', tab: 'computer-agent', section: 'Who does the work', label: 'Agent', keywords: 'computer agent pill model claude codex skydive' },
-  { id: 'computer-agent-risky', tab: 'computer-agent', section: 'Who does the work', label: 'Ask before risky actions', keywords: 'computer agent allow confirm permission send buy delete' },
-  { id: 'computer-agent-name', tab: 'computer-agent', section: 'Who does the work', label: 'Name', keywords: 'computer agent name rename call dash' },
-  { id: 'computer-agent-pill', tab: 'computer-agent', section: 'The pill', label: 'Show the pill', keywords: 'computer agent top of screen shortcut speak type' },
-  { id: 'computer-agent-voice', tab: 'computer-agent', section: 'Voice agent', label: 'Voice provider', keywords: 'computer agent voice model gemini openai xai live talk screen' },
+  { id: 'computer-agent-agent', tab: 'computer-agent', section: 'Who does the work', label: 'Agent', keywords: 'experimental beta computer agent pill model claude codex skydive' },
+  { id: 'computer-agent-risky', tab: 'computer-agent', section: 'Who does the work', label: 'Ask before risky actions', keywords: 'experimental beta computer agent allow confirm permission send buy delete' },
+  { id: 'computer-agent-name', tab: 'computer-agent', section: 'Who does the work', label: 'Name', keywords: 'experimental beta computer agent name rename call dash' },
+  { id: 'computer-agent-pill', tab: 'computer-agent', section: 'The pill', label: 'Show the pill', keywords: 'experimental beta computer agent top of screen shortcut speak type' },
+  { id: 'computer-agent-voice', tab: 'computer-agent', section: 'Voice agent', label: 'Voice provider', keywords: 'experimental beta computer agent voice model gemini openai xai live talk screen' },
   { id: 'coding-cli-agents', tab: 'agents', section: 'Coding CLI agents', label: 'Coding CLI agents', keywords: 'custom agent command' },
   { id: 'chat-font', tab: 'chat', section: 'Appearance', label: 'Font family', keywords: 'chat typeface typography terminal' },
   { id: 'chat-text-size', tab: 'chat', section: 'Appearance', label: 'Text size', keywords: 'chat font size bigger smaller' },
@@ -464,8 +465,13 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'usage-stats', tab: 'stats', section: 'Usage', label: 'Usage', keywords: 'model tokens spending statistics cost', target: 'section' },
   { id: 'keyboard-shortcuts', tab: 'shortcuts', section: 'Keyboard shortcuts', label: 'Keyboard shortcuts', keywords: 'hotkeys keymap', target: 'section' },
   { id: 'custom-shortcuts', tab: 'shortcuts', section: 'Add custom navigation shortcut', label: 'Add custom navigation shortcut', keywords: 'hotkeys commands', target: 'section' },
-  { id: 'version', tab: 'about', section: 'Spacron', label: 'Version', keywords: 'release changelog', target: 'section' },
-  { id: 'factory-reset', tab: 'about', section: 'Maintenance', label: 'Factory reset', keywords: 'erase restore defaults', target: 'section' },
+  { id: 'version', tab: 'about', section: 'App', label: 'Version', keywords: 'release changelog update about', target: 'row' },
+  { id: 'about-changelog', tab: 'about', section: 'App', label: 'Changelog', keywords: 'release notes history changes about', target: 'row' },
+  { id: 'about-mobile', tab: 'about', section: 'App', label: 'Mobile app', keywords: 'phone android ios companion pair about', target: 'row' },
+  { id: 'about-privacy', tab: 'about', section: 'Legal', label: 'Privacy policy', keywords: 'legal data privacy about', target: 'row' },
+  { id: 'about-terms', tab: 'about', section: 'Legal', label: 'Terms of service', keywords: 'legal terms about', target: 'row' },
+  { id: 'about-license', tab: 'about', section: 'Legal', label: 'Open source license', keywords: 'legal mit license notices about', target: 'row' },
+  { id: 'factory-reset', tab: 'about', section: 'Maintenance', label: 'Factory reset', keywords: 'erase restore defaults', target: 'row' },
 ];
 
 function settingsSearchKey(value: string): string {
@@ -4294,6 +4300,12 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     <span className="settings-breadcrumb-divider">/</span>
                     <strong>{currentSelectedProj?.name || 'Project'}</strong>
                   </>
+                ) : activeTab === 'computer-agent' ? (
+                  <>
+                    <span>Experimental</span>
+                    <span className="settings-breadcrumb-divider">/</span>
+                    <strong>{tabs.find((tab) => tab.id === activeTab)?.label}</strong>
+                  </>
                 ) : (
                   <strong>{tabs.find((tab) => tab.id === activeTab)?.label}</strong>
                 )}
@@ -5934,45 +5946,142 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
             {activeTab === 'about' && (
               <>
-                <Section title="Spacron">
-                  <div className="settings-about-grid">
-                    <span>Version</span>
-                    <strong style={{ display: 'flex', alignItems: 'center' }}>
-                      {packageJson.version}
-                      <a 
-                        href="#" 
-                        onClick={(e) => { e.preventDefault(); void openChangelogPage(packageJson.version); }}
-                        style={{ marginLeft: '10px', color: 'var(--accent)', textDecoration: 'underline', cursor: 'pointer', fontSize: '12px', fontWeight: 'normal' }}
+                <Section title="App">
+                  <SettingRow
+                    searchKey="version"
+                    title={
+                      <span className="settings-about-title">
+                        Version
+                        <code className="settings-about-version">{packageJson.version}</code>
+                      </span>
+                    }
+                    detail={
+                      downloading
+                        ? `Downloading update (${progress}%)…`
+                        : update
+                          ? `Update available: v${update.version}.`
+                          : checking || checkingAgents
+                            ? 'Checking for updates…'
+                            : updateMessage || 'Check for Spacron and coding agent updates.'
+                    }
+                  >
+                    <div className="settings-about-actions">
+                      {update && (
+                        <button
+                          type="button"
+                          className="settings-primary settings-about-btn"
+                          onClick={() => void installUpdate()}
+                          disabled={downloading}
+                        >
+                          {downloading ? `Installing ${progress}%` : 'Download'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="settings-secondary settings-about-btn"
+                        onClick={() => void checkUpdates()}
+                        disabled={checking || checkingAgents}
                       >
-                        see changelogs
-                      </a>
-                    </strong>
-                    <span>Framework</span>
-                    <strong>React</strong>
-                    <span>Build</span>
-                    <strong>Vite + Tauri</strong>
-                  </div>
-                  <div className="settings-action-row">
-                    <button className="settings-primary" onClick={() => void checkUpdates()} disabled={checking || checkingAgents}>
-                      {checking || checkingAgents ? 'Checking...' : 'Check for updates'}
-                    </button>
-                    {update && (
-                      <button className="settings-secondary" onClick={() => void installUpdate()} disabled={downloading}>
-                        {downloading ? `Installing ${progress}%` : `Install v${update.version}`}
+                        {checking || checkingAgents ? 'Checking…' : 'Check for updates'}
                       </button>
-                    )}
-                  </div>
-                  {updateMessage && <p className="settings-message">{updateMessage}</p>}
+                    </div>
+                  </SettingRow>
+
+                  <SettingRow
+                    title="Changelog"
+                    detail={`See what changed in v${packageJson.version} and earlier releases.`}
+                  >
+                    <button
+                      type="button"
+                      className="settings-secondary settings-about-btn"
+                      onClick={() => void openChangelogPage(packageJson.version)}
+                    >
+                      View changelog
+                    </button>
+                  </SettingRow>
+
+                  <SettingRow
+                    title="Mobile app"
+                    detail="Connect to Spacron from your phone or tablet."
+                  >
+                    <div className="settings-about-actions">
+                      <button
+                        type="button"
+                        className="settings-secondary settings-about-btn"
+                        onClick={() => setActiveTab('environments')}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <rect x="7" y="2" width="10" height="20" rx="2.5" />
+                          <path d="M11 18h2" />
+                        </svg>
+                        Pair phone
+                      </button>
+                      <button
+                        type="button"
+                        className="settings-secondary settings-about-btn"
+                        onClick={() => void openSitePage('/download')}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M5 16v-2a7 7 0 0 1 14 0v2" />
+                          <path d="m8 6-1.5-2.5M16 6l1.5-2.5" />
+                          <circle cx="9.5" cy="12" r="0.8" fill="currentColor" stroke="none" />
+                          <circle cx="14.5" cy="12" r="0.8" fill="currentColor" stroke="none" />
+                          <path d="M4 16h16" />
+                        </svg>
+                        Android
+                      </button>
+                    </div>
+                  </SettingRow>
+                </Section>
+
+                <Section title="Legal">
+                  <SettingRow
+                    title="Privacy policy"
+                    detail="How Spacron handles your data. No account, no ads, and no analytics."
+                  >
+                    <button
+                      type="button"
+                      className="settings-secondary settings-about-btn"
+                      onClick={() => void openSitePage('/privacy')}
+                    >
+                      View policy
+                    </button>
+                  </SettingRow>
+
+                  <SettingRow
+                    title="Terms of service"
+                    detail="Terms for using Spacron."
+                  >
+                    <button
+                      type="button"
+                      className="settings-secondary settings-about-btn"
+                      onClick={() => void openSitePage('/terms')}
+                    >
+                      View terms
+                    </button>
+                  </SettingRow>
+
+                  <SettingRow
+                    title="Open source license"
+                    detail="Spacron is open source under the MIT License."
+                  >
+                    <button
+                      type="button"
+                      className="settings-secondary settings-about-btn"
+                      onClick={() => openExternalUrl('https://github.com/Samuel00098/spacron/blob/main/LICENSE')}
+                    >
+                      View license
+                    </button>
+                  </SettingRow>
                 </Section>
 
                 <Section title="Maintenance">
-                  <div className="settings-danger-row">
-                    <div>
-                      <span>Factory reset</span>
-                      <small>Clear local Spacron data and restart setup. Your agent accounts and project folders are kept.</small>
-                    </div>
-                    <button className="settings-danger" onClick={resetAllSettings}>Factory Reset</button>
-                  </div>
+                  <SettingRow
+                    title="Factory reset"
+                    detail="Clear local Spacron data and restart setup. Your agent accounts and project folders are kept."
+                  >
+                    <button type="button" className="settings-danger" onClick={resetAllSettings}>Factory Reset</button>
+                  </SettingRow>
                 </Section>
               </>
             )}

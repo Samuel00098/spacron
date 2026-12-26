@@ -43,6 +43,7 @@ it('picks the agent, turns the switches, and leads to the related settings', asy
   const openTab = vi.fn();
   render(<ComputerAgentSettingsPane onOpenTab={openTab} />);
 
+  expect(screen.getByRole('note').textContent).toMatch(/Experimental:/);
   fireEvent.click(screen.getByLabelText('Agent'));
   fireEvent.click(await screen.findByText('Codex'));
   // The old agent's model means nothing to the new one.
