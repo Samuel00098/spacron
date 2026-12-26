@@ -10,13 +10,14 @@ Spacron 6.0.9 stops old chats from disappearing. Project chats are now kept unti
 
 - **Project chats are kept by default.** Delete old project chats is now set to Never. The old default was 30 days, and Spacron could not tell whether you had picked it, so a 30-day setting changes to Never once. If you want 30 days, choose it again. Settings of 10, 60 or 90 days stay as they are.
 - **Choose how many settled chats to show.** Show 10, 25 or 50 at first and each time you select **Show more**.
-- **Review a chat turn after you commit.** Review has a Turn tab with the edits saved from that turn, including ones already committed.
+- **Fork a message while the chat is working.** You can fork from a saved message while a later turn is still running. The new chat starts from that message.
 - **Chat history has its own settings.** The page size and the deletion periods for project and no-project chats are together in Settings > Chat > Chat history.
 
 ### Fixed
 
 - **More than 50 chats.** Spacron kept only 50 used chats and dropped the oldest ones past that. The limit is gone. Only empty chats that were never used are still cleaned up.
 - **Recent chats load first.** Saved messages now load newest chat first, ten chats at a time, so a long history does not hold up the chats you use most.
+- **Old Windows notifications.** Spacron notifications left over from earlier runs are cleared when you open Spacron or return to it.
 - **Update notes.** The update card could appear without release notes. The notes now ship with each desktop update, and Spacron looks them up on the matching GitHub release when they are missing.
 
 ### Android
