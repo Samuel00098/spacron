@@ -2103,9 +2103,9 @@
   padding: 4px 8px 12px;
   font-size: 12px;
 }
-.preview-panel .browser-profiles label { display: grid; gap: 4px; min-width: 0; }
-.preview-panel .browser-profiles :is(div, form) { display: flex; gap: 5px; flex-wrap: wrap; }
-.preview-panel .browser-profiles :is(select, input, button) {
+.preview-panel .browser-profiles .profile-field { display: grid; gap: 4px; min-width: 0; }
+.preview-panel .browser-profiles :is(.profile-actions, form) { display: flex; gap: 5px; flex-wrap: wrap; }
+.preview-panel .browser-profiles :is(input, button:not(.dd-trigger)) {
   min-width: 0;
   color: inherit;
   background: var(--bg-secondary);
@@ -2115,9 +2115,9 @@
   padding: 6px;
 }
 .preview-panel .browser-profiles input { flex: 1 1 100px; }
-.preview-panel .browser-profiles button { flex: auto; cursor: pointer; }
-.preview-panel .browser-profiles button:disabled { opacity: .55; cursor: default; }
-.preview-panel .browser-profiles button:hover:enabled { background: var(--bg-hover); }
+.preview-panel .browser-profiles button:not(.dd-trigger) { flex: auto; cursor: pointer; }
+.preview-panel .browser-profiles button:not(.dd-trigger):disabled { opacity: .55; cursor: default; }
+.preview-panel .browser-profiles button:not(.dd-trigger):hover:enabled { background: var(--bg-hover); }
 .preview-panel .browser-tools-menu {
   width: 300px;
   max-width: calc(100cqw - 16px);

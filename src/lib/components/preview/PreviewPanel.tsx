@@ -1961,7 +1961,7 @@ export default function PreviewPanel() {
   useEffect(() => {
     const close = (event: MouseEvent) => {
       if (!showBrowserToolsMenu) return;
-      if (!(event.target instanceof Element) || !event.target.closest('.browser-tools-wrap')) setShowBrowserToolsMenu(false);
+      if (!(event.target instanceof Element) || !event.target.closest('.browser-tools-wrap, .browser-profile-dropdown')) setShowBrowserToolsMenu(false);
     };
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Dropdown from '$lib/components/shared/Dropdown';
 import { useStore } from '$lib/react/useStore';
 import { browserProfiles, createBrowserProfile, setProjectProfile, sharedPartition } from '$lib/stores/browserProfiles';
 import { BLANK_PREVIEW_URL, createPreviewBrowserTab } from '$lib/stores/preview';
@@ -11,34 +12,34 @@ export function BrowserProfiles({ root, active, url, close }: {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const profiles = [{ name: 'Default', partition: sharedPartition }, ...items];
+  const options = profiles.map(p => ({ value: p.partition, label: p.name }));
   const open = (address: string) => {
     createPreviewBrowserTab(address, selected);
     close();
   };
   return (
     <section className="browser-profiles" aria-label="Browser profiles">
-      <label>Browser profile
-        <select value={selected} onChange={e => select(e.target.value)}>
-          {profiles.map(p => <option key={p.partition} value={p.partition}>
-            {p.name}{p.partition === active ? ' (this tab)' : ''}
-          </option>)}
-        </select>
-      </label>
-      <div>
+      <div className="profile-field">
+        <span>Browser profile</span>
+        <Dropdown ariaLabel="Browser profile" menuClassName="browser-profile-dropdown"
+          value={selected} onChange={select}
+          options={options.map(p => p.value === active ? { ...p, label: p.label + ' (this tab)' } : p)} />
+      </div>
+      <div className="profile-actions">
         <button type="button" onClick={() => open(BLANK_PREVIEW_URL)}>New tab</button>
         <button type="button" disabled={!url || url.startsWith('about:')}
           onClick={() => open(url)}>Open page in new tab</button>
       </div>
-      {root && <label>Default for new tabs in this project
-        <select value={defaults[root] ?? sharedPartition} onChange={e => {
-          try {
-            setProjectProfile(root, e.target.value);
-            setError('');
-          } catch { setError('Could not save the project default.'); }
-        }}>
-          {profiles.map(p => <option key={p.partition} value={p.partition}>{p.name}</option>)}
-        </select>
-      </label>}
+      {root && <div className="profile-field">
+        <span>Default for new tabs in this project</span>
+        <Dropdown ariaLabel="Default for new tabs in this project" menuClassName="browser-profile-dropdown"
+          value={defaults[root] ?? sharedPartition} options={options} onChange={value => {
+            try {
+              setProjectProfile(root, value);
+              setError('');
+            } catch { setError('Could not save the project default.'); }
+          }} />
+      </div>}
       <form onSubmit={event => {
         event.preventDefault();
         try {

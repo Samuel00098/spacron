@@ -34,11 +34,14 @@ it('creates a named session, opens a copy and applies the project default only t
   expect(work.name).toBe('Work');
   expect(isProfilePartition(work.partition)).toBe(true);
   expect(() => createBrowserProfile('work')).toThrow(/already/);
+  fireEvent.click(ui.getByRole('button', { name: 'Browser profile' }));
+  fireEvent.click(ui.getByRole('option', { name: 'Work' }));
   fireEvent.click(ui.getByText('Open page in new tab'));
   expect(close).toHaveBeenCalled();
   expect(get(previewTabs).at(-1)).toMatchObject({ url, partition: work.partition });
   expect(get(previewTabs).find(t => t.id === original)?.partition).toBeUndefined();
-  fireEvent.change(ui.getByLabelText(/Default for new tabs/), { target: { value: work.partition } });
+  fireEvent.click(ui.getByRole('button', { name: /Default for new tabs/ }));
+  fireEvent.click(ui.getByRole('option', { name: 'Work' }));
   createPreviewBrowserTab(url);
   expect(get(previewTabs).at(-1)?.partition).toBe(work.partition);
   createPreviewBrowserTab(url, sharedPartition);
