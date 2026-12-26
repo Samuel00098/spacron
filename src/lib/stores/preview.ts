@@ -1,8 +1,9 @@
 import { writable, get } from '$lib/stores/storeCompat';
+import { newTabPartition, isProfilePartition } from './browserProfiles';
 import { arenaOpen } from './arenaOpen';
 import { showToast } from './notification';
 import { browserDefaultPort, browserOpenLinksIn, browserOpenLinksInBackground, browserPreferredHost } from './settings';
-import { isElectronRuntime } from '$lib/platform/bridge';
+import { getElectronBridge, isElectronRuntime } from '$lib/platform/bridge';
 
 export const targetPort = writable<number>(get(browserDefaultPort));
 export const proxyPort = writable<number | null>(null);
@@ -122,7 +123,7 @@ function derivePreviewTabTitle(url: string) {
   }
 }
 
-function createPreviewTab(url = '/', partition?: string): PreviewTab {
+function createPreviewTab(url = '/', partition = isElectronRuntime() ? newTabPartition() : undefined): PreviewTab {
   return {
     id: createTabId(),
     title: derivePreviewTabTitle(url),
@@ -530,10 +531,16 @@ export async function setPreferredLocalHost(host: string | null) {
   }
 }
 
-export async function clearPreviewData(): Promise<boolean> {
+export async function clearPreviewData(partition?: string): Promise<boolean> {
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('preview_clear_browsing_data');
+    if (isProfilePartition(partition)) {
+      const bridge = getElectronBridge();
+      if (!bridge) throw new Error('Browser unavailable');
+      await bridge.browser.clearBrowsingData(partition);
+    } else {
+      await invoke('preview_clear_browsing_data');
+    }
     showToast('Preview cookies & cache cleared', 'success');
     return true;
   } catch (err: any) {

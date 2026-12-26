@@ -35,6 +35,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('assigns storage profiles before navigation and keeps bot routing separate', () => {
+  const profile = 'persist:spacron-profile-' + crypto.randomUUID();
+  const { container, unmount } = render(
+    <ElectronBrowserHost
+      tabs={[{ id: 'work', partition: profile, url: 'https://example.com/' },
+        { id: 'chat', partition: 'spacron-chat-1', url: 'https://example.com/', agentAskedAt: Date.now() }]}
+      activeTabId="work" deviceMode={false} inspectMode={false} pageTheme="light"
+      viewportSize={{ width: 900, height: 600 }}
+    />,
+  );
+  expect(container.querySelector('[data-tab-id="work"]')?.getAttribute('partition')).toBe(profile);
+  expect(container.querySelector('[data-tab-id="chat"]')?.getAttribute('partition')).toBe('persist:spacron-browser');
+  unmount();
+});
+
 it('parks the same guest through a partial project restore and releases it on close', () => {
   const navigate = vi.fn();
   const host = (projectId: string, tab = projectId, switching = false, open = ['a', 'b']) => (

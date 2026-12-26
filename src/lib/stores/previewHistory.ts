@@ -19,6 +19,7 @@ export type HistoryEntry = {
   url: string;
   title: string;
   ts: number;
+  profile?: string;
 };
 
 export type ScrollPos = { x: number; y: number };
@@ -52,24 +53,31 @@ browsingHistory.subscribe((entries) => {
  * (just refreshing its timestamp/title) so reloads and back/forward churn don't
  * flood the list, and caps the log at HISTORY_LIMIT.
  */
-export function recordHistoryVisit(url: string, title: string) {
+export function recordHistoryVisit(url: string, title: string, profile?: string) {
   if (!isRecordableUrl(url)) return;
   browsingHistory.update((entries) => {
     const cleanTitle = (title || '').trim() || url;
-    if (entries.length && entries[0].url === url) {
-      const [, ...rest] = entries;
-      return [{ url, title: cleanTitle, ts: Date.now() }, ...rest];
-    }
-    return [{ url, title: cleanTitle, ts: Date.now() }, ...entries].slice(0, HISTORY_LIMIT);
+    const first = entries.find(entry => entry.profile === profile);
+    let count = 1;
+    const rest = entries.filter(entry => {
+      if (entry.profile !== profile) return true;
+      if (entry === first && entry.url === url) return false;
+      return ++count <= HISTORY_LIMIT;
+    });
+    return [{ url, title: cleanTitle, ts: Date.now(), profile }, ...rest];
   });
 }
 
-export function removeHistoryEntry(url: string) {
-  browsingHistory.update((entries) => entries.filter((entry) => entry.url !== url));
+export function removeHistoryEntry(url: string, profile?: string) {
+  browsingHistory.update((entries) => entries.filter((entry) => entry.profile !== profile || entry.url !== url));
+}
+
+export function clearProfileHistory(profile?: string) {
+  browsingHistory.update(entries => entries.filter(entry => entry.profile !== profile));
 }
 
 export function clearBrowsingHistory() {
-  browsingHistory.set([]);
+  clearProfileHistory();
 }
 
 // ── Per-URL scroll position ───────────────────────────────────────────────

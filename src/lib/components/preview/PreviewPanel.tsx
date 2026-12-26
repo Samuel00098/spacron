@@ -60,7 +60,7 @@ import {
   browsingHistory,
   recordHistoryVisit,
   removeHistoryEntry,
-  clearBrowsingHistory,
+  clearProfileHistory,
   saveScrollPosition,
   getScrollPosition,
 } from '$lib/stores/previewHistory';
@@ -68,6 +68,8 @@ import { promptBarImage, focusPromptBar } from '$lib/stores/terminal';
 import type { SelectedElementInfo } from '$lib/services/element-prompt';
 import DesignModePanel from './DesignModePanel';
 import BugRecorderPanel from './BugRecorderPanel';
+import { BrowserProfiles } from './BrowserProfiles';
+import { browserProfiles, isProfilePartition, sharedPartition } from '$lib/stores/browserProfiles';
 import ElectronBrowserHost from './ElectronBrowserHost';
 import { startBugRecording } from '$lib/stores/bugRecorder';
 import { isLocalAppUrl } from '$lib/services/bugRecorderTypes';
@@ -384,7 +386,8 @@ export default function PreviewPanel() {
   const browserViewportDefault = useStore(browserDefaultViewport);
   const localDevProxyPortsValue = useStore(localDevProxyPorts);
   const isConnectingValue = useStore(isConnecting);
-  const browsingHistoryValue = useStore(browsingHistory);
+  const historyEntries = useStore(browsingHistory);
+  const profiles = useStore(browserProfiles);
   const project = useStore(activeProject);
   const switchingProject = useStore(isProjectSwitching);
   const openProjects = useStore(openProjectIds);
@@ -481,6 +484,9 @@ export default function PreviewPanel() {
 
   const activeTab = useMemo(() => (tabs || []).find((tab) => tab.id === activeTabId) ?? null, [tabs, activeTabId]);
   const electronMode = isElectronRuntime();
+  const profile = electronMode && isProfilePartition(activeTab?.partition) ? activeTab.partition : undefined;
+  const profileName = profile ? profiles.items.find(p => p.partition === profile)?.name ?? 'Custom' : 'Default';
+  const browsingHistoryValue = historyEntries.filter(entry => entry.profile === profile);
   const activeElectronNav = activeTab ? electronNavState[activeTab.id] : undefined;
   const canGoBack = electronMode
     ? Boolean(activeElectronNav?.canGoBack)
@@ -994,14 +1000,14 @@ export default function PreviewPanel() {
     if (clearingData) return;
     setClearingData(true);
     try {
-      const ok = await clearPreviewData();
+      const ok = await clearPreviewData(profile);
       // Reload so the cleared cookies/cache take effect immediately and the page
       // re-authenticates with a fresh session.
       if (ok) refresh();
     } finally {
       setClearingData(false);
     }
-  }, [clearingData, refresh]);
+  }, [clearingData, refresh, profile]);
 
   const postInspectorState = useCallback(() => {
     const activeIframe = getActiveIframeElement();
@@ -1999,9 +2005,9 @@ export default function PreviewPanel() {
   // collapses immediately repeated URLs.
   useEffect(() => {
     const title = activeTab?.title ?? '';
-    recordHistoryVisit(currentUrlValue, title);
+    if (!switchingProject && activeTab?.url === currentUrlValue) recordHistoryVisit(currentUrlValue, title, profile);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUrlValue]);
+  }, [currentUrlValue, activeTab?.url, profile, switchingProject]);
 
   return (
     <div
@@ -2114,6 +2120,7 @@ export default function PreviewPanel() {
 
       <div className="preview-address-row">
         <form className="address-bar" onSubmit={handleNavigate}>
+          {profile && <span className="browser-profile-name" title={profileName}>{profileName}</span>}
           {showHttpBadge && <span className="protocol-badge http">HTTP</span>}
           <input
             type="text"
@@ -2155,7 +2162,7 @@ export default function PreviewPanel() {
                 <div className="history-header">
                   <span>History</span>
                   {browsingHistoryValue.length > 0 && (
-                    <button className="history-clear" onClick={clearBrowsingHistory}>
+                    <button className="history-clear" onClick={() => clearProfileHistory(profile)}>
                       Clear all
                     </button>
                   )}
@@ -2173,7 +2180,7 @@ export default function PreviewPanel() {
                         <span className="history-time">{relativeTime(entry.ts)}</span>
                         <button
                           className="history-remove"
-                          onClick={() => removeHistoryEntry(entry.url)}
+                          onClick={() => removeHistoryEntry(entry.url, profile)}
                           aria-label="Remove from history"
                         >
                           ×
@@ -2217,7 +2224,11 @@ export default function PreviewPanel() {
           </button>
           {showBrowserToolsMenu && (
             <div className="browser-tools-menu" role="menu" aria-label="Browser tools">
-<div className="browser-tools-subhead">Browser</div>
+              <div className="browser-tools-subhead">Browser</div>
+              {electronMode && !switchingProject && (
+                <BrowserProfiles key={activeTabId} root={project?.root_path} active={profile ?? sharedPartition}
+                  url={currentUrlValue} close={() => setShowBrowserToolsMenu(false)} />
+              )}
               <button className="browser-tools-item" role="menuitem" onClick={() => { hardReload(); setShowBrowserToolsMenu(false); }}>
                 <span aria-hidden="true" /><span>Hard reload<small>Reload the page and bypass its cache</small></span>
               </button>
@@ -2457,7 +2468,7 @@ export default function PreviewPanel() {
               ))}
               <div className="browser-tools-divider" />
               <button className="browser-tools-item" role="menuitem" disabled={screenshotting || !activeIframeSrc} onClick={() => { void takeScreenshot(); setShowBrowserToolsMenu(false); }}><span>▣</span><span>Capture screenshot<small>Save the current browser view</small></span></button>
-              <button className="browser-tools-item" role="menuitem" disabled={clearingData} onClick={() => { void clearBrowsingData(); setShowBrowserToolsMenu(false); }}><span>◌</span><span>Clear cookies & cache<small>Clear preview data and reload the page</small></span></button>
+              <button className="browser-tools-item" role="menuitem" disabled={clearingData} onClick={() => { void clearBrowsingData(); setShowBrowserToolsMenu(false); }}><span>◌</span><span>Clear cookies & cache<small>Clear {profileName} profile data and reload</small></span></button>
               <button className="browser-tools-item" role="menuitem" onClick={() => { openSettings('browser'); setShowBrowserToolsMenu(false); }}><span>⚙</span><span>Browser settings<small>Connection, appearance, and behavior</small></span></button>
             </div>
           )}

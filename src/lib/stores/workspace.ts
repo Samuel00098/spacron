@@ -6,6 +6,7 @@ import { sessions, activeSessionId, gridLayout, paneAssignments, activePaneIndex
 import { getSessionVisuals, setSessionVisuals, type ChatVisualsSpot } from './sessionVisuals';
 import { isSafeVisualsKey, visualsKeyFromSpot } from '$lib/services/visualControls';
 import { browserDefaultPort, browserPreferredHost } from './settings';
+import { isProfilePartition } from './browserProfiles';
 import { targetPort, proxyPort, proxyStarted, currentUrl, preferredLocalHost, parseLocalPreviewUrl, previewTabs, activePreviewTabId, restorePreviewTabsState, resetPreviewTabsState, setPreferredLocalHost, setTargetPort, type PreviewTab } from './preview';
 import { expandedPaths, selectedPath, selectedPaths, cancelCreate, cancelRename, hideContextMenu } from './explorer';
 import { resetSettingsToDefault } from './settings';
@@ -816,6 +817,7 @@ function sanitisePersistedProjectState(raw: unknown): PersistedProjectState | nu
         id: typeof tab.id === 'string' ? tab.id : '',
         title: typeof tab.title === 'string' ? tab.title : '',
         url: typeof tab.url === 'string' ? tab.url : '',
+        ...(isProfilePartition(tab.partition) ? { partition: tab.partition } : {}),
         loadUrl: typeof tab.loadUrl === 'string' ? tab.loadUrl : undefined,
         history: Array.isArray(tab.history) ? tab.history.filter((h): h is string => typeof h === 'string') : [],
         historyIndex: typeof tab.historyIndex === 'number' ? tab.historyIndex : 0,

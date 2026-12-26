@@ -1,6 +1,7 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { getElectronBridge, type SpacronBrowserTabInfo } from '$lib/platform/bridge';
 import type { SelectedElementInfo } from '$lib/services/element-prompt';
+import { sharedPartition as DEFAULT_PARTITION, storagePartition } from '$lib/stores/browserProfiles';
 import { isBotPartition } from '$lib/stores/botBrowser';
 import { pushConsoleLog } from '$lib/stores/previewConsole';
 import { useStore } from '$lib/react/useStore';
@@ -81,8 +82,6 @@ interface SleptPage {
   navNonce: number;
   at: string;
 }
-
-const DEFAULT_PARTITION = 'persist:spacron-browser';
 
 interface WebviewTabProps {
   tab: ElectronBrowserTabInput;
@@ -289,7 +288,7 @@ function ElectronWebviewTab({
       webviewRef.current = node;
     },
     // Keep the routing partition in tab metadata while using the saved browser profile.
-    partition: DEFAULT_PARTITION,
+    partition: storagePartition(partition),
     allowpopups: '',
     src,
     'data-tab-id': tab.id,

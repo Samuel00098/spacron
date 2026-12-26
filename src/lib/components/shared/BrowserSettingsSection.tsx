@@ -366,7 +366,7 @@ export default function BrowserSettingsSection() {
       <Section title="Data, Cache & History">
         <SettingRow
           title="Browser cookies & cache"
-          detail="Clear site data and sign-ins shared by Preview, Bot Browser, and Chat Browser."
+          detail="Clear Default profile site data and sign-ins. For other profiles, use Browser tools in the tab."
         >
           <button
             type="button"
@@ -380,7 +380,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Browsing history"
-          detail="Clear the list of previously visited web addresses in the preview address bar."
+          detail="Clear browsing history for the Default profile."
         >
           <button
             type="button"
