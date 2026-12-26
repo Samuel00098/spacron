@@ -142,40 +142,54 @@ it('keeps the explanation when the worktree is not one Spacron made', async () =
   expect(host.querySelector('.branch-error')!.textContent).toContain('already checked out in another worktree');
 });
 
-it('merges inline/split/hunks diffs with a small bottom commit prompt box and Changes/Commits tabs', async () => {
+it('uses icon diff controls (expand all, inline/split/hunks, word wrap) and pops out the commit prompt when Commit is clicked', async () => {
   await act(async () => {
     useGitStatusCache.getState().setStatus('p', {
-      modified: ['src/app/index.ts'],
+      modified: ['src/app/index.ts', 'src/app/utils.ts'],
       added: [],
       deleted: [],
       untracked: [],
       conflicted: [],
-      file_stats: { 'src/app/index.ts': [12, 3] },
-      total_additions: 12,
-      total_deletions: 3,
+      file_stats: { 'src/app/index.ts': [12, 3], 'src/app/utils.ts': [4, 1] },
+      total_additions: 16,
+      total_deletions: 4,
     });
     useGitStatusCache.getState().setHistory('p', [
       { graph: '* ', hash: 'abc1234', author: 'Dev', date: '2m ago', refs: 'HEAD -> main', subject: 'Initial commit' },
     ]);
   });
 
-  // Compact bottom commit prompt box is always right there, with Commit and Commit & push.
-  expect(host.querySelector('.sc-commit-prompt')).not.toBeNull();
-  expect(host.querySelector('.sc-commit-prompt')!.textContent).toContain('Commit & push');
-  expect(host.querySelector('.sc-diff-pill')!.textContent).toContain('+12');
-  expect(host.querySelector('.sc-diff-pill')!.textContent).toContain('-3');
-  expect(host.querySelector('.sc-file-name')!.textContent).toBe('index.ts');
-  expect(host.querySelector('.sc-file-dir')!.textContent).toBe('src/app');
+  // Commit prompt starts closed until the toolbar Commit button is clicked.
+  expect(host.querySelector('.sc-commit-popover')).toBeNull();
+  expect(host.querySelector('.sc-diff-pill')!.textContent).toContain('+16');
+  expect(host.querySelector('.sc-diff-pill')!.textContent).toContain('-4');
 
-  // Expanding a file shows Inline diff by default, then switches cleanly to Split and Hunks.
-  await click((button) => button.classList.contains('sc-file-open'));
+  // Expand all icon expands every changed file at once, then collapses all.
+  await click((button) => button.getAttribute('aria-label') === 'Expand all diffs');
+  expect(host.querySelectorAll('[data-testid="inline-code-diff"]')).toHaveLength(2);
   expect(host.querySelector('[data-testid="inline-code-diff"]')!.getAttribute('data-mode')).toBe('inline');
 
-  await click((button) => button.classList.contains('sc-mode-btn') && button.textContent === 'Split');
+  // Icon-only diff mode buttons switch between Inline, Split, and Hunks.
+  await click((button) => button.getAttribute('aria-label') === 'Split diff');
   expect(host.querySelector('[data-testid="inline-code-diff"]')!.getAttribute('data-mode')).toBe('split');
 
-  await click((button) => button.classList.contains('sc-mode-btn') && button.textContent === 'Hunks');
-  expect(host.querySelector('[data-testid="hunk-diff"]')).not.toBeNull();
+  await click((button) => button.getAttribute('aria-label') === 'Stage hunks');
+  expect(host.querySelectorAll('[data-testid="hunk-diff"]')).toHaveLength(2);
+
+  // Word wrap icon toggles aria-pressed cleanly.
+  const wrapBtn = host.querySelector('button[aria-label="Word wrap"]') as HTMLButtonElement;
+  expect(wrapBtn.getAttribute('aria-pressed')).toBe('true');
+  await click((button) => button.getAttribute('aria-label') === 'Word wrap');
+  expect(wrapBtn.getAttribute('aria-pressed')).toBe('false');
+
+  // Collapse all collapses all expanded files.
+  await click((button) => button.getAttribute('aria-label') === 'Collapse all diffs');
+  expect(host.querySelectorAll('[data-testid="hunk-diff"]')).toHaveLength(0);
+
+  // Clicking the top Commit button pops out the commit prompt box.
+  await click((button) => button.classList.contains('sc-pill-btn') && button.textContent!.includes('Commit'));
+  expect(host.querySelector('.sc-commit-popover')).not.toBeNull();
+  expect(host.querySelector('.sc-commit-popover')!.textContent).toContain('Commit & push');
 
   // Switch to Commits tab via the segmented switcher.
   await click((button) => button.classList.contains('sc-tab-btn') && button.textContent!.includes('Commits'));
