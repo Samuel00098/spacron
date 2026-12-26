@@ -30,7 +30,7 @@ vi.mock('$lib/services/structured-chat/session-store', async (original) => ({
 }));
 
 import TerminalChatView from './TerminalChatView';
-import { writeChatDraft } from '$lib/services/structured-chat/drafts';
+import { readChatDraft, writeChatDraft } from '$lib/services/structured-chat/drafts';
 import { setStructuredChatHistory } from '$lib/services/structured-chat/panes';
 
 let root: Root;
@@ -58,11 +58,11 @@ function BeforePaint({ id, then, children }: { id: string; then: () => void; chi
   useLayoutEffect(() => { queueMicrotask(then); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   return children;
 }
-const show = (pane: number, id: string, check: () => void) => new Promise<void>((resolve, reject) => {
+const show = (pane: number, id: string, check: () => void, props: { onLazySend?: (text: string) => Promise<void> } = {}) => new Promise<void>((resolve, reject) => {
   const then = () => { try { check(); resolve(); } catch (error) { reject(error); } };
   root.render(
     <BeforePaint id={id} then={then}>
-      <TerminalChatView key={id} sessionId={pane} savedThreadId={id} agentPreset="codex" structuredAgent="codex" isRunning={false} standalone lazyStart />
+      <TerminalChatView threadKey={id} sessionId={pane} savedThreadId={id} agentPreset="codex" structuredAgent="codex" isRunning={false} standalone lazyStart {...props} />
     </BeforePaint>,
   );
 });
@@ -103,4 +103,51 @@ it('does not lay a chat out as a new one while its messages are read from disk',
   reading.arrive();
   await vi.waitFor(() => expect(host.textContent).toContain('Ask disk'));
   expect(host.querySelector('.terminal-chat-loading')).toBeNull();
+});
+
+const type = (text: string) => {
+  const box = host.querySelector('textarea')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text);
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+it('keeps the view in place and gives each chat only its own draft', async () => {
+  setStructuredChatHistory(-1, history('one') as never);
+  setStructuredChatHistory(-2, history('two') as never);
+  const box = () => host.querySelector('textarea')!.value;
+  let frame: Element[] = [];
+  const parts = () => ['.terminal-chat-view', '.terminal-chat-dock', '.terminal-chat-composer', '.terminal-chat-send']
+    .map((name) => host.querySelector(name)!);
+  await show(-1, 'ss_one', () => { frame = parts(); });
+  type('typed in one');
+  await vi.waitFor(() => expect(box()).toBe('typed in one'));
+  // Straight away: the save is still waiting for its debounce.
+  await show(-2, 'ss_two', () => {
+    expect(parts()).toEqual(frame);
+    parts().forEach((part, i) => expect(part).toBe(frame[i]));
+    expect(box()).toBe('');
+  });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(readChatDraft('ss_two')?.text ?? '').toBe('');
+  expect(readChatDraft('ss_one')?.text).toBe('typed in one');
+  await show(-1, 'ss_one', () => expect(box()).toBe('typed in one'));
+});
+
+it('keeps a send that ends late in the chat it was sent from', async () => {
+  let finish = () => {};
+  const onLazySend = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  setStructuredChatHistory(-1, history('one') as never);
+  setStructuredChatHistory(-2, history('two') as never);
+  await show(-1, 'ss_one', () => {}, { onLazySend });
+  type('send from one');
+  await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>('.terminal-chat-send')!.disabled).toBe(false));
+  host.querySelector<HTMLButtonElement>('.terminal-chat-send')!.click();
+  await vi.waitFor(() => expect(onLazySend).toHaveBeenCalled());
+  await show(-2, 'ss_two', () => expect(host.textContent).not.toContain('send from one'));
+  type('typed in two');
+  finish();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(host.textContent).not.toContain('send from one');
+  expect(host.querySelector('textarea')!.value).toBe('typed in two');
+  expect(readChatDraft('ss_two')?.text).toBe('typed in two');
 });

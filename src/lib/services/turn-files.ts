@@ -4,7 +4,8 @@
  * are taken in Rust (`turn_files.rs`); `turn-file-owners.ts` decides whose each
  * change is. Results are kept, because the transcript they belong to is.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
+import { useThreadRef, useThreadState, type ThreadScope } from '$lib/react/useThreadScope';
 import { useStore } from '$lib/react/useStore';
 import { get, writable } from '$lib/stores/storeCompat';
 import { agentTurnStates, type AgentTurnState } from '$lib/stores/agentTurnState';
@@ -322,9 +323,9 @@ export async function pastTurnFiles(turns: { prompt: TerminalChatItem; items: Te
 }
 
 /** Records for the turns of this chat that were never compared, such as those from before this existed. */
-export function usePastTurnFiles(items: TerminalChatItem[], cwd: string | null, { compared, ready }: { compared: TurnFilesRecord[]; ready: boolean }, enabled: boolean): TurnFilesRecord[] {
-  const [past, setPast] = useState<TurnFilesRecord[]>(NONE);
-  const asked = useRef(new Set<string>());
+export function usePastTurnFiles(thread: ThreadScope, items: TerminalChatItem[], cwd: string | null, { compared, ready }: { compared: TurnFilesRecord[]; ready: boolean }, enabled: boolean): TurnFilesRecord[] {
+  const [past, setPast] = useThreadState<TurnFilesRecord[]>(thread, NONE);
+  const asked = useThreadRef(thread, new Set<string>());
   useEffect(() => {
     if (!enabled || !ready || !cwd) return;
     const timer = setTimeout(() => {
@@ -343,7 +344,7 @@ export function usePastTurnFiles(items: TerminalChatItem[], cwd: string | null, 
         .catch(() => { /* The folder is gone, or the server is older: those turns show what the agent reported. */ });
     }, 600);
     return () => clearTimeout(timer);
-  }, [items, cwd, compared, ready, enabled]);
+  }, [thread, items, cwd, compared, ready, enabled]);
   return past;
 }
 

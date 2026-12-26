@@ -1,7 +1,8 @@
 ﻿import { useLayoutEffect, useRef } from 'react';
+import type { ThreadScope } from '$lib/react/useThreadScope';
 
 /** Extend only the viewport, keeping the jump button and rail above the dock. */
-export function useFloatingComposer() {
+export function useFloatingComposer(thread?: ThreadScope) {
   const dock = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = dock.current;
@@ -22,6 +23,6 @@ export function useFloatingComposer() {
       observer.disconnect();
       viewport.style.removeProperty('--tc-overlap');
     };
-  }, []);
+  }, [thread]);
   return dock;
 }

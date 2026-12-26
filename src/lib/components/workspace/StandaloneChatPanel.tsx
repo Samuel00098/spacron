@@ -165,7 +165,7 @@ export default function StandaloneChatPanel() {
         recordId={record.id}
       />
       <TerminalChatView
-        key={record.id}
+        threadKey={record.id}
         sessionId={virtualPaneId}
         agentPreset={preset}
         cwd={record.cwd !== '.' ? record.cwd : null}

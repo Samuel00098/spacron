@@ -194,7 +194,7 @@ export default function ProjectListChatPanel() {
         recordId={record.id}
       />
       <TerminalChatView
-        key={record.id}
+        threadKey={record.id}
         sessionId={virtualPaneId}
         agentPreset={preset}
         cwd={record.cwd}

@@ -1,6 +1,7 @@
 import { PastedKeyList, pasteKeysPrivately, secureBeforeSend } from './PastedKeys';
 import { findPastedKeys } from '$lib/services/pasted-keys';
 import { useFloatingComposer } from './useFloatingComposer';
+import { useThreadRef, useThreadScope, useThreadState, type ThreadScope } from '$lib/react/useThreadScope';
 import { usePopoverLayout } from './usePopoverLayout';
 import { stripSideChatContext, typedPrompt, type SideParentSummary } from '$lib/services/side-chat-context';
 import { forkToNewChat } from '$lib/services/structured-chat/fork-chat';
@@ -17,7 +18,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { isBridgeHandledDrop } from '$lib/platform/shims/window';
 import { dropPositionToCss, isTauriRuntime } from '$lib/utils/tauri';
 import { revealAgentChat } from '$lib/services/reveal-agent-chat';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
 import StandaloneChatFiles from '$lib/components/workspace/StandaloneChatFiles';
@@ -400,6 +401,7 @@ function structuredModels(agent: StructuredChatAgent | null | undefined, state: 
 }
 
 export default function TerminalChatView({
+  threadKey,
   sessionId,
   agentPreset,
   arenaLabel,
@@ -440,6 +442,8 @@ export default function TerminalChatView({
   onPreviewFile,
   showParentBackBar = false,
 }: {
+  /** Set by a host that shows many threads in one view: a change starts the next thread clean without rebuilding the view. */
+  threadKey?: string;
   sessionId: number;
   agentPreset: string;
   /** Arena owns identity and model controls. Keep the provider intact for chat actions. */
@@ -503,6 +507,9 @@ export default function TerminalChatView({
   /** Render the back-to-parent bar inside the chat header when no pane titlebar wraps it. */
   showParentBackBar?: boolean;
 }) {
+  const thread = useThreadScope(threadKey);
+  // Names a part that starts over with each thread while the view around it stays.
+  const threadPart = (name: string) => `${name}:${threadKey ?? ''}`;
   const structuredMode = Boolean(structuredAgent);
   const rightSidebarOpen = useStore(rightSidebarVisible);
   const chatReview = useStore(chatDiffReview);
@@ -513,7 +520,7 @@ export default function TerminalChatView({
   const structuredRecord = useStructuredSessionRecord(sessionId);
   // Whose unsent text this is: the chat's own id, which outlives the pane number.
   // Kept while the pane lets go of its record (a chat closing or resting).
-  const lastRecordRef = useRef<{ sessionId: number; id: string } | null>(null);
+  const lastRecordRef = useThreadRef<{ sessionId: number; id: string } | null>(thread, null);
   const recordId = savedThreadId ?? structuredRecord?.id;
   if (recordId) lastRecordRef.current = { sessionId, id: recordId };
   const draftOwner: DraftOwner = recordId
@@ -524,7 +531,7 @@ export default function TerminalChatView({
   // not show an empty frame first.
   useLayoutEffect(() => {
     if (structuredAgent) hydrateStructuredHistory(sessionId);
-  }, [structuredAgent, sessionId]);
+  }, [thread, structuredAgent, sessionId]);
   // Messages still being read from disk: not loaded, and not an empty chat.
   const journalPending = structuredMode && recordId ? savedJournalPending(recordId) : false;
   const [, journalArrived] = useReducer((count: number) => count + 1, 0);
@@ -533,11 +540,11 @@ export default function TerminalChatView({
     let cancelled = false;
     void loadSavedJournal(recordId).then(() => { if (!cancelled) journalArrived(); });
     return () => { cancelled = true; };
-  }, [journalPending, recordId]);
+  }, [thread, journalPending, recordId]);
   // A send that was in flight when the app closed may never have arrived. Once
   // the journal is read back, a message the transcript does not show is offered
   // again instead of vanishing.
-  const restoredInflightRef = useRef<DraftOwner | null>(null);
+  const restoredInflightRef = useThreadRef<DraftOwner | null>(thread, null);
   useEffect(() => {
     if (!structuredMode || restoredInflightRef.current === draftOwner) return undefined;
     restoredInflightRef.current = draftOwner;
@@ -550,21 +557,21 @@ export default function TerminalChatView({
       if (!shown) setUncertainSend(text);
     }, 800);
     return () => clearTimeout(timer);
-  }, [structuredMode, draftOwner]);
+  }, [thread, structuredMode, draftOwner]);
   const agent = transcriptAgentFor(agentPreset) ?? (structuredAgent as NonNullable<ReturnType<typeof transcriptAgentFor>> | null);
   const agentLabel = arenaLabel ?? getAgentDisplayName(agentPreset) ?? agentPreset;
   const isRunning = structuredMode
     ? lazyStart || structuredState?.status === 'ready' || structuredState?.status === 'working'
     : terminalRunning;
-  const textareaRefEarly = useRef<HTMLTextAreaElement | null>(null);
-  const [rawItems, setItems] = useState<TerminalChatItem[]>(() => (
+  const textareaRefEarly = useThreadRef<HTMLTextAreaElement | null>(thread, null);
+  const [rawItems, setItems] = useThreadState<TerminalChatItem[]>(thread, () => (
     structuredMode ? [...structuredHistory, ...(structuredState?.items ?? [])] : []
   ));
   // Keep reasoning in the underlying transcript and show tool summaries and
   // replies in structured Chat. The composer reads follow-ups from rawItems.
   // Keep the visible array reference stable when only hidden reasoning chunks
   // changed, so streaming thoughts never re-render the message list.
-  const prevVisibleItemsRef = useRef<TerminalChatItem[]>([]);
+  const prevVisibleItemsRef = useThreadRef<TerminalChatItem[]>(thread, []);
   const items = useMemo(() => {
     const next = visibleSwitches(stripFollowUpItems(rawItems))
       .filter((item) => !structuredMode || item.kind !== 'reasoning')
@@ -593,12 +600,12 @@ export default function TerminalChatView({
     }
     prevVisibleItemsRef.current = next;
     return next;
-  }, [rawItems, structuredMode]);
-  const [readOnce, setLoaded] = useState(() => structuredMode && (Boolean(lazyStart) || structuredState?.status !== 'starting'));
+  }, [thread, rawItems, structuredMode]);
+  const [readOnce, setLoaded] = useThreadState(thread, () => structuredMode && (Boolean(lazyStart) || structuredState?.status !== 'starting'));
   const loaded = readOnce && !journalPending;
-  const [error, setError] = useState<string | null>(null);
-  const [resumingTurn, setResumingTurn] = useState(false);
-  const [dismissedStoppedAt, setDismissedStoppedAt] = useState<number | null>(null);
+  const [error, setError] = useThreadState<string | null>(thread, null);
+  const [resumingTurn, setResumingTurn] = useThreadState(thread, false);
+  const [dismissedStoppedAt, setDismissedStoppedAt] = useThreadState<number | null>(thread, null);
   const reconnectChat = () => {
     setError(null);
     void reconnectStructuredSession(sessionId).then((ok) => {
@@ -622,14 +629,14 @@ export default function TerminalChatView({
     }
   };
 
-  const [transcriptBusy, setTranscriptBusy] = useState<boolean | null>(null);
-  const [truncated, setTruncated] = useState(false);
-  const [pending, setPending] = useState<PendingSend[]>([]);
-  const [draft, setDraft] = useState('');
-  const [historyAt, setHistoryAt] = useState<number | null>(null);
+  const [transcriptBusy, setTranscriptBusy] = useThreadState<boolean | null>(thread, null);
+  const [truncated, setTruncated] = useThreadState(thread, false);
+  const [pending, setPending] = useThreadState<PendingSend[]>(thread, []);
+  const [draft, setDraft] = useThreadState(thread, '');
+  const [historyAt, setHistoryAt] = useThreadState<number | null>(thread, null);
   // The unsent message (and its attachments) stays with its chat across a
   // reload or a restart, as Orca keeps it across a reconnect.
-  const draftShownRef = useRef<{ sessionId: number; owner: DraftOwner } | null>(null);
+  const draftShownRef = useThreadRef<{ sessionId: number; owner: DraftOwner } | null>(thread, null);
   useLayoutEffect(() => {
     const shown = draftShownRef.current;
     if (shown?.owner === draftOwner) return;
@@ -663,63 +670,71 @@ export default function TerminalChatView({
         .then((preview) => setAttachments((list) => list.map((a) => (a.id === attachment.id ? { ...a, preview } : a))))
         .catch(() => undefined);
     }
-  }, [draftOwner, sessionId]);
+  }, [thread, draftOwner, sessionId]);
 
   const appearance = useStore(chatAppearance);
   const spellcheck = useStore(chatComposerSpellcheck);
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useThreadState(thread, false);
   // A structured send the app was still making when it closed, if it never arrived.
-  const [uncertainSend, setUncertainSend] = useState<string | null>(null);
-  const [showKeys, setShowKeys] = useState(false);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
+  const [uncertainSend, setUncertainSend] = useThreadState<string | null>(thread, null);
+  const [showKeys, setShowKeys] = useThreadState(thread, false);
+  const [attachments, setAttachments] = useThreadState<Attachment[]>(thread, []);
+  const [viewer, setViewer] = useThreadState<{ images: ViewerImage[]; index: number } | null>(thread, null);
   // A question or approval the CLI is waiting on, read from its screen.
-  const [screenPrompt, setScreenPrompt] = useState<ScreenPrompt | null>(null);
-  const [answering, setAnswering] = useState<number | null>(null);
-  const promptKeyRef = useRef<string | null>(null);
-  const attachmentIdRef = useRef(0);
+  const [screenPrompt, setScreenPrompt] = useThreadState<ScreenPrompt | null>(thread, null);
+  const [answering, setAnswering] = useThreadState<number | null>(thread, null);
+  const promptKeyRef = useThreadRef<string | null>(thread, null);
+  const attachmentIdRef = useThreadRef(thread, 0);
+  const unsavedDraftRef = useThreadRef<(() => void) | null>(thread, null);
   // Save the draft (and its attachment paths) with its chat, debounced.
   useEffect(() => {
-    const timer = setTimeout(() => writeChatDraft(draftOwner, {
-      text: draft,
-      attachments: attachments.map(({ path, name, reference }) => ({ path, name, reference })),
-    }), 300);
+    const save = () => {
+      unsavedDraftRef.current = null;
+      writeChatDraft(draftOwner, {
+        text: draft,
+        attachments: attachments.map(({ path, name, reference }) => ({ path, name, reference })),
+      });
+    };
+    unsavedDraftRef.current = save;
+    const timer = setTimeout(save, 300);
     return () => clearTimeout(timer);
-  }, [draft, attachments, draftOwner]);
+  }, [thread, draft, attachments, draftOwner]);
+  // Leaving the chat does not wait for the debounce: the last words go with it.
+  useEffect(() => () => unsavedDraftRef.current?.(), [thread, unsavedDraftRef]);
   const picks = useSessionPicks(sessionId);
-  const [relaunching, setRelaunching] = useState(false);
-  const relaunchingRef = useRef(false);
-  const pendingAgentPickRef = useRef<{
+  const [relaunching, setRelaunching] = useThreadState(thread, false);
+  const relaunchingRef = useThreadRef(thread, false);
+  const pendingAgentPickRef = useThreadRef<{
     agent: StructuredChatAgent;
     model: string | null;
     effort: string | null;
-  } | null>(null);
+  } | null>(thread, null);
   // Why a model/effort/permission change didn't apply, shown at the pill (Orca's
   // apply-error text) rather than as the conversation's error banner.
-  const [settingError, setSettingError] = useState<string | null>(null);
+  const [settingError, setSettingError] = useThreadState<string | null>(thread, null);
   useEffect(() => {
     if (!settingError) return undefined;
     const timer = setTimeout(() => setSettingError(null), 8000);
     return () => clearTimeout(timer);
-  }, [settingError]);
+  }, [thread, settingError]);
   // Dictation is app-wide; this composer shows it when the words are headed here.
   const dictation = useComposerDictation(textareaRefEarly);
   const dictating = dictation !== 'idle';
   const root = cwd ?? getSessionRoot(sessionId) ?? recordForPane(sessionId)?.cwd ?? null;
   // What the transcript says the session runs on, and what was picked here
   // since (shown until a later turn records it).
-  const [reported, setReported] = useState<{
+  const [reported, setReported] = useThreadState<{
     model: string | null; effort: string | null; used: number | null; window: number | null; permission: ChatPermissionMode | null;
-  }>({ model: null, effort: null, used: null, window: null, permission: null });
-  const [models, setModels] = useState<AgentProviderModel[]>(() => (
+  }>(thread, { model: null, effort: null, used: null, window: null, permission: null });
+  const [models, setModels] = useThreadState<AgentProviderModel[]>(thread, () => (
     structuredMode ? structuredModels(structuredAgent, structuredState) : peekLiveAgentProviderModels(agentPreset) ?? []
   ));
-  const modelsRef = useRef(models);
+  const modelsRef = useThreadRef(thread, models);
   modelsRef.current = models;
   // Settings > Chat
   const queueFollowUps = useStore(chatQueueFollowUps);
   const suggestionsEnabled = useStore(chatFollowUpSuggestions);
-  const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
+  const [dismissedSuggestion, setDismissedSuggestion] = useThreadState<string | null>(thread, null);
   const markNew = useStore(chatMarkNewMessages);
   const showTimestamps = useStore(chatShowTimestamps);
   const linkPreviews = useStore(chatLinkPreviews);
@@ -730,60 +745,60 @@ export default function TerminalChatView({
   const autoContinue = useStore(chatUsageAutoContinue);
   const suggestedPrompts = useStore(chatSuggestedPrompts);
   const queue = useQueue(sessionId);
-  const [findOpen, setFindOpen] = useState(false);
+  const [findOpen, setFindOpen] = useThreadState(thread, false);
   // The text a search result was opened with.
-  const [findSeed, setFindSeed] = useState({ query: '', id: 0 });
-  const [contextMenu, setContextMenu] = useState<(ChatMenuPoint & { copyText: string; copyLabel: string }) | null>(null);
-  const [unread, setUnread] = useState(0);
+  const [findSeed, setFindSeed] = useThreadState(thread, { query: '', id: 0 });
+  const [contextMenu, setContextMenu] = useThreadState<(ChatMenuPoint & { copyText: string; copyLabel: string }) | null>(thread, null);
+  const [unread, setUnread] = useThreadState(thread, 0);
   // The first block that arrived while the reader was away ("New" line).
-  const [newMarker, setNewMarker] = useState<string | null>(null);
-  const [boundSession, setBoundSession] = useState<string | null>(null);
-  const dockRef = useFloatingComposer();
-  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
-  const [threadEl, setThreadEl] = useState<HTMLDivElement | null>(null);
+  const [newMarker, setNewMarker] = useThreadState<string | null>(thread, null);
+  const [boundSession, setBoundSession] = useThreadState<string | null>(thread, null);
+  const dockRef = useFloatingComposer(thread);
+  const [scrollEl, setScrollEl] = useThreadState<HTMLDivElement | null>(thread, null);
+  const [threadEl, setThreadEl] = useThreadState<HTMLDivElement | null>(thread, null);
   // Composer `/` and `@` menus.
-  const [caret, setCaret] = useState(0);
-  const [menuIndex, setMenuIndex] = useState(0);
-  const [menuDismissed, setMenuDismissed] = useState<string | null>(null);
-  const [fileMatches, setFileMatches] = useState<string[]>([]);
+  const [caret, setCaret] = useThreadState(thread, 0);
+  const [menuIndex, setMenuIndex] = useThreadState(thread, 0);
+  const [menuDismissed, setMenuDismissed] = useThreadState<string | null>(thread, null);
+  const [fileMatches, setFileMatches] = useThreadState<string[]>(thread, []);
   // A command just run in the chat; if nothing lands in the conversation for a
   // few seconds, its answer is on the terminal's screen and the chat says so.
-  const [commandWatch, setCommandWatch] = useState<{ command: string; seen: number; at: number } | null>(null);
-  const [commandInTerminal, setCommandInTerminal] = useState<string | null>(null);
+  const [commandWatch, setCommandWatch] = useThreadState<{ command: string; seen: number; at: number } | null>(thread, null);
+  const [commandInTerminal, setCommandInTerminal] = useThreadState<string | null>(thread, null);
   // Commands sent from here, shown as rows until the transcript records them
   // (most TUIs never write a command to their transcript, so most stay).
   const { sent: sentCommands, live: liveScreen } = useChatState(sessionId);
   const setSentCommands = (fn: (list: SentCommand[]) => SentCommand[]) => updateSentCommands(sessionId, fn);
   // Codex's footer names the live model and effort; the transcript only does once a turn runs.
-  const [screenModel, setScreenModel] = useState<{ model: string; effort: string | null } | null>(null);
-  const itemsRef = useRef<TerminalChatItem[]>([]);
+  const [screenModel, setScreenModel] = useThreadState<{ model: string; effort: string | null } | null>(thread, null);
+  const itemsRef = useThreadRef<TerminalChatItem[]>(thread, []);
   // Settings > Chat > Link previews: the link the pointer rests on.
-  const [hoverLink, setHoverLink] = useState<{ url: string; rect: DOMRect } | null>(null);
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [hoverLink, setHoverLink] = useThreadState<{ url: string; rect: DOMRect } | null>(thread, null);
+  const hoverTimerRef = useThreadRef<ReturnType<typeof setTimeout> | null>(thread, null);
 
-  const boundRef = useRef<string | null>(null);
-  const revisionRef = useRef<string | null>(null);
-  const scrollerRef = useRef<ChatScrollerHandle | null>(null);
+  const boundRef = useThreadRef<string | null>(thread, null);
+  const revisionRef = useThreadRef<string | null>(thread, null);
+  const scrollerRef = useThreadRef<ChatScrollerHandle | null>(thread, null);
   // The reader has scrolled up: there is conversation below what is on screen.
-  const awayRef = useRef(false);
+  const awayRef = useThreadRef(thread, false);
   const onAway = useCallback((away: boolean) => {
     awayRef.current = away;
     if (!away) setUnread(0);
-  }, []);
+  }, [thread]);
   // Turns the reader opened or closed by hand, and when each turn seen live ended.
-  const [turnOpen, setTurnOpen] = useState<Record<string, boolean>>({});
-  const [turnEnds, setTurnEnds] = useState<Record<string, number>>({});
+  const [turnOpen, setTurnOpen] = useThreadState<Record<string, boolean>>(thread, {});
+  const [turnEnds, setTurnEnds] = useThreadState<Record<string, number>>(thread, {});
   // Landed message id -> the send it came from.
-  const landedSendsRef = useRef(new Map<string, number>());
+  const landedSendsRef = useThreadRef(thread, new Map<string, number>());
   // Sends that move to the top of the view. Emptied before steps open: the rows
   // they add push an old send down, which the scroller takes for a new one.
-  const anchoredSendsRef = useRef(new Set<number>());
+  const anchoredSendsRef = useThreadRef(thread, new Set<number>());
   // Find opens every turn's steps.
-  const openFind = useCallback(() => { anchoredSendsRef.current.clear(); setFindOpen(true); }, []);
+  const openFind = useCallback(() => { anchoredSendsRef.current.clear(); setFindOpen(true); }, [thread]);
   const textareaRef = textareaRefEarly;
-  const pendingIdRef = useRef(0);
+  const pendingIdRef = useThreadRef(thread, 0);
   // The started-at time is fixed for this agent run; read it once per mount.
-  const sinceMs = useMemo(() => getSessionAgentStartedAt(sessionId) ?? Date.now(), [sessionId, agentPreset]);
+  const sinceMs = useMemo(() => getSessionAgentStartedAt(sessionId) ?? Date.now(), [thread, sessionId, agentPreset]);
 
   // Structured providers already own the conversation state. Feed that state
   // into the same item/reporting slots used by the terminal-backed view so the
@@ -838,7 +853,7 @@ export default function TerminalChatView({
         ? prev
         : { model: nextModel, effort: nextEffort, used: nextUsed, window: nextWindow, permission }
     ));
-  }, [structuredMode, structuredHistory, structuredState, relaunching]);
+  }, [thread, structuredMode, structuredHistory, structuredState, relaunching]);
 
   // Poll the transcript. The backend answers "unchanged" cheaply from file size
   // and mtime, so a steady poll costs a stat, not a parse.
@@ -914,7 +929,7 @@ export default function TerminalChatView({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [agent, sessionId, sinceMs, structuredMode]);
+  }, [thread, agent, sessionId, sinceMs, structuredMode]);
 
   // The CLI's own model list (the spawn picker's catalogue), for the model menu.
   useEffect(() => {
@@ -934,7 +949,7 @@ export default function TerminalChatView({
       .then((list) => { if (!cancelled && list.length) setModels(list); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [agentPreset, structuredMode, structuredAgent, structuredState?.models, structuredState?.status]);
+  }, [thread, agentPreset, structuredMode, structuredAgent, structuredState?.models, structuredState?.status]);
 
   // What the session runs on now: Codex's footer when it shows one (it is
   // the live session, set by a launch `-m` or a /model pick), else the transcript.
@@ -950,9 +965,9 @@ export default function TerminalChatView({
     if (picks.effort && liveEffort === picks.effort) confirmed.push('effort');
     if (picks.permission && reported.permission === picks.permission) confirmed.push('permission');
     if (confirmed.length) clearSessionPicks(sessionId, confirmed);
-  }, [liveModel, liveEffort, reported.permission, picks.model, picks.effort, picks.permission, sessionId]);
+  }, [thread, liveModel, liveEffort, reported.permission, picks.model, picks.effort, picks.permission, sessionId]);
 
-  const lastPromptCheckProducedRef = useRef<number>(-1);
+  const lastPromptCheckProducedRef = useThreadRef<number>(thread, -1);
 
   // Watch the terminal for a question or approval prompt while the chat is open.
   useEffect(() => {
@@ -978,7 +993,7 @@ export default function TerminalChatView({
     check(true);
     const timer = setInterval(() => check(false), 450);
     return () => clearInterval(timer);
-  }, [sessionId, isRunning, structuredMode]);
+  }, [thread, sessionId, isRunning, structuredMode]);
 
   async function answerPrompt(index: number, text?: string) {
     if (answering !== null) return;
@@ -997,15 +1012,15 @@ export default function TerminalChatView({
   // The pane closed or the agent changed: release the transcript binding.
   useEffect(() => () => {
     if (!structuredMode) bindTranscript(sessionId, null);
-  }, [sessionId, structuredMode]);
+  }, [thread, sessionId, structuredMode]);
 
   // Entering chat moves focus off the (now hidden) terminal onto the composer,
   // so typing never lands in the TUI behind it.
   useEffect(() => {
     textareaRef.current?.focus();
-  }, []);
+  }, [thread]);
 
-  const userKeys = useMemo(() => items.filter((i) => i.kind === 'user').map((i) => sendMatchKey(i.text)), [items]);
+  const userKeys = useMemo(() => items.filter((i) => i.kind === 'user').map((i) => sendMatchKey(i.text)), [thread, items]);
 
   // A pending send disappears once its own row lands in the transcript. What is
   // drawn is worked out during render, so the two are never on screen together.
@@ -1014,11 +1029,11 @@ export default function TerminalChatView({
     items.filter((i) => i.kind === 'user').map((i, index) => ({ id: i.id, key: userKeys[index] })));
   useEffect(() => {
     if (pending.length && visiblePending.length !== pending.length) setPending(visiblePending);
-  }, [userKeys, pending.length]);
+  }, [thread, userKeys, pending.length]);
 
   const asking = structuredMode ? structuredState?.approvals.find((approval) => approval.questions?.length) : undefined;
-  const [dismissedTextAskKeys, setDismissedTextAskKeys] = useState<string[]>([]);
-  const [inlineAnswers, setInlineAnswers] = useState<Record<string, string>>({});
+  const [dismissedTextAskKeys, setDismissedTextAskKeys] = useThreadState<string[]>(thread, []);
+  const [inlineAnswers, setInlineAnswers] = useThreadState<Record<string, string>>(thread, {});
   const textAsk = useMemo(() => {
     if (!isRunning || sending || pending.length > 0) return null;
     if (structuredMode ? structuredState?.status !== 'ready' : transcriptBusy === true) return null;
@@ -1026,11 +1041,11 @@ export default function TerminalChatView({
     const detected = trailingAssistantTextAsk(items);
     if (!detected || dismissedTextAskKeys.includes(detected.key)) return null;
     return detected;
-  }, [isRunning, transcriptBusy, structuredMode, structuredState?.status, structuredState?.approvals.length, sending, pending.length, asking, items, dismissedTextAskKeys]);
+  }, [thread, isRunning, transcriptBusy, structuredMode, structuredState?.status, structuredState?.approvals.length, sending, pending.length, asking, items, dismissedTextAskKeys]);
 
   // Answered cards sit where they were answered.
   const receipts = useApprovalReceipts(sessionId);
-  const [forking, setForking] = useState(false);
+  const [forking, setForking] = useThreadState(thread, false);
   const records = useStore(structuredSessions);
   const source = structuredMode && !arenaLabel ? structuredRecord ?? (savedThreadId ? records[savedThreadId] : null) : null;
   // Opened from a search result: find the same text here.
@@ -1041,24 +1056,24 @@ export default function TerminalChatView({
     chatFindRequest.set(null);
     setFindSeed((seed) => ({ query: findRequest.query, id: seed.id + 1 }));
     openFind();
-  }, [findRequest, sourceId, openFind]);
+  }, [thread, findRequest, sourceId, openFind]);
   // Every chat a message here can refer to, and the ones from this place, which the menus list.
   const reachable = useMemo(() => source ? Object.values(records).filter(row => canReference(source, row))
-    .sort((a, b) => b.updatedAt - a.updatedAt) : [], [records, source]);
-  const threads = useMemo(() => source ? reachable.filter(row => samePlace(source, row)) : [], [reachable, source]);
+    .sort((a, b) => b.updatedAt - a.updatedAt) : [], [thread, records, source]);
+  const threads = useMemo(() => source ? reachable.filter(row => samePlace(source, row)) : [], [thread, reachable, source]);
   const allBots = useStore(bots);
-  const availableBots = useMemo(() => (arenaLabel ? [] : visibleBots(allBots)), [allBots, arenaLabel]);
+  const availableBots = useMemo(() => (arenaLabel ? [] : visibleBots(allBots)), [thread, allBots, arenaLabel]);
   const projectMap = useStore(projects);
   const chatProject = projectMap.get(structuredRecord?.projectId ?? '');
   const chatRepoPath = worktree?.path
     ?? (structuredRecord?.listChat && !samePath(root, chatProject?.root_path) ? root : null);
-  const spawnReceipts = useMemo(() => structuredMode && structuredRecord ? subagentSpawnReceipts(structuredRecord) : [], [structuredMode, structuredRecord]);
+  const spawnReceipts = useMemo(() => structuredMode && structuredRecord ? subagentSpawnReceipts(structuredRecord) : [], [thread, structuredMode, structuredRecord]);
   const anchorKey = structuredMode
     ? [...receipts.map((r) => r.afterItemId ?? ''), spawnReceipts[0]?.messageId ?? ''].join('\n')
     : '';
 
   const displayItems = useMemo(() => withoutPanelPrompt(items, textAsk, asking?.questions),
-    [items, textAsk, asking?.questions]);
+    [thread, items, textAsk, asking?.questions]);
 
   // Sent commands sit where they were sent, between the transcript's rows.
   const blocks = useMemo(() => {
@@ -1082,7 +1097,7 @@ export default function TerminalChatView({
       merged.splice(Math.min(c.at, merged.length), 0, ...rows);
     });
     return toBlocks(merged, anchors);
-  }, [displayItems, sentCommands, anchorKey]);
+  }, [thread, displayItems, sentCommands, anchorKey]);
   itemsRef.current = items;
 
   // A sent command's row gives way once the transcript records the same command.
@@ -1092,7 +1107,7 @@ export default function TerminalChatView({
       const next = list.filter((c) => items.filter((i) => i.kind === 'command' && i.text.trim() === c.text).length <= c.seen);
       return next.length === list.length ? list : next;
     });
-  }, [items, sentCommands.length]);
+  }, [thread, items, sentCommands.length]);
 
   useEffect(() => {
     if (!commandWatch) return undefined;
@@ -1106,7 +1121,7 @@ export default function TerminalChatView({
       setCommandWatch(null);
     }, Math.max(0, 5000 - (Date.now() - commandWatch.at)));
     return () => clearTimeout(timer);
-  }, [commandWatch, items.length]);
+  }, [thread, commandWatch, items.length]);
   // Busy comes from the conversation itself (a turn started and has not ended)
   // and from sends not yet in it, never from terminal output: TUIs repaint on
   // focus, resize and clicks, and the pane's output-based `isExecuting` blinked
@@ -1117,17 +1132,17 @@ export default function TerminalChatView({
   const followUp = suggestionsEnabled && structuredState?.status === 'ready' && !pending.length && !attachments.length
     && lastResponse?.kind === 'assistant' && dismissedSuggestion !== lastResponse.id ? turnFollowUp(rawItems) : '';
   // Up/Down in an empty draft walks back through the prompts this chat sent.
-  const prompts = useMemo(() => items.filter((item) => item.kind === 'user').map((item) => item.text).filter(Boolean), [items]);
+  const prompts = useMemo(() => items.filter((item) => item.kind === 'user').map((item) => item.text).filter(Boolean), [thread, items]);
   // A turn that finishes while the window is hidden leaves a dot on the chat
   // tab; focusing the composer clears it.
-  const wasBusyRef = useRef(false);
+  const wasBusyRef = useThreadRef(thread, false);
   useEffect(() => {
     const was = wasBusyRef.current;
     wasBusyRef.current = busy;
     if (structuredMode && was && !busy && typeof document !== 'undefined' && document.hidden) {
       markStructuredChatUnread(sessionId);
     }
-  }, [busy, structuredMode, sessionId]);
+  }, [thread, busy, structuredMode, sessionId]);
 
   function jumpToLatest() {
     scrollerRef.current?.toEnd();
@@ -1141,7 +1156,7 @@ export default function TerminalChatView({
 
   // Blocks that arrive while the reader is scrolled up or the window is hidden
   // count as unread, and the first of them gets the "New" line above it.
-  const seenBlocksRef = useRef<number | null>(null);
+  const seenBlocksRef = useThreadRef<number | null>(thread, null);
   useEffect(() => {
     const seen = seenBlocksRef.current;
     seenBlocksRef.current = blocks.length;
@@ -1152,7 +1167,7 @@ export default function TerminalChatView({
     if (!fresh.length) return;
     setUnread((n) => n + fresh.length);
     if (markNew) setNewMarker((current) => current ?? blockKey(fresh[0]));
-  }, [blocks, markNew]);
+  }, [thread, blocks, markNew]);
 
   /** Answer a structured approval, optionally with one of the agent's own options. */
   function answerStructuredCard(
@@ -1207,7 +1222,7 @@ export default function TerminalChatView({
     };
     el.addEventListener('keydown', onKey, true);
     return () => el.removeEventListener('keydown', onKey, true);
-  }, [structuredMode, structuredState?.approvals]);
+  }, [thread, structuredMode, structuredState?.approvals]);
 
   /** Put text and images into the CLI's prompt and press Enter. */
   async function deliver(text: string, files: (QueuedMessage['images'][number] & { revoke?: string })[], shownKeys = userKeys) {
@@ -1406,9 +1421,9 @@ export default function TerminalChatView({
   }
 
   // Latest functions for timers that outlive a render.
-  const deliverRef = useRef(deliver);
+  const deliverRef = useThreadRef(thread, deliver);
   deliverRef.current = deliver;
-  const dispatchRef = useRef(dispatchQueued);
+  const dispatchRef = useThreadRef(thread, dispatchQueued);
   dispatchRef.current = dispatchQueued;
 
   async function send(options: { now?: boolean } = {}) {
@@ -1478,7 +1493,7 @@ export default function TerminalChatView({
   // the next message straight into the same failure helps nobody. Resume lifts
   // the hold for that error; a different error pauses again.
   const turnError = structuredMode ? structuredState?.error ?? null : null;
-  const [resumedError, setResumedError] = useState<string | null>(null);
+  const [resumedError, setResumedError] = useThreadState<string | null>(thread, null);
   const queuePaused = Boolean(turnError) && turnError !== resumedError && queue.length > 0;
 
   // Send the next queued message once the turn ends and nothing waits on the user.
@@ -1489,7 +1504,7 @@ export default function TerminalChatView({
       if (next) void dispatchRef.current(next);
     }, 700);
     return () => clearTimeout(timer);
-  }, [queuePaused, busy, sending, isRunning, screenPrompt, liveScreen, relaunching, queue.length, sessionId]);
+  }, [thread, queuePaused, busy, sending, isRunning, screenPrompt, liveScreen, relaunching, queue.length, sessionId]);
 
   function sendQueuedNow(id: number) {
     const message = removeQueued(sessionId, id);
@@ -1497,7 +1512,7 @@ export default function TerminalChatView({
   }
 
   // Settings > Chat > Usage limits: continue once the limit has reset.
-  const usageLimit = useMemo(() => (isRunning && !busy ? trailingUsageLimit(items) : null), [items, busy, isRunning]);
+  const usageLimit = useMemo(() => (isRunning && !busy ? trailingUsageLimit(items) : null), [thread, items, busy, isRunning]);
   useEffect(() => {
     if (!usageLimit || !autoContinue || !usageLimit.resetsAt || continuedLimits.has(usageLimit.id)) return undefined;
     // List and standalone chats are continued by the usage-continue service, drawn or not.
@@ -1508,7 +1523,7 @@ export default function TerminalChatView({
       void deliverRef.current('Continue where you left off.', []);
     }, Math.min(wait, 2_000_000_000));
     return () => clearTimeout(timer);
-  }, [usageLimit?.id, usageLimit?.resetsAt, autoContinue, sessionId]);
+  }, [thread, usageLimit?.id, usageLimit?.resetsAt, autoContinue, sessionId]);
 
   function stop() {
     if (structuredMode && structuredAgent) void interruptStructuredChat(structuredAgent, sessionId);
@@ -1522,7 +1537,7 @@ export default function TerminalChatView({
 
   const otherAgents = useMemo(
     () => getAgentRoster().filter((candidate) => candidate.command !== agentPreset),
-    [agentPreset],
+    [thread, agentPreset],
   );
 
   function openChatContextMenu(event: React.MouseEvent<HTMLDivElement>) {
@@ -1628,7 +1643,7 @@ export default function TerminalChatView({
 
   // The CLI's skills and custom commands, re-read whenever the menu opens so a
   // skill added while the chat is open shows up.
-  const [skills, setSkills] = useState<ChatSkillEntry[]>(() => (agent && root ? peekSkills(agent, root) : []));
+  const [skills, setSkills] = useThreadState<ChatSkillEntry[]>(thread, () => (agent && root ? peekSkills(agent, root) : []));
   const pluginRows = usePluginMenuRows();
   const ownPrompts = useStore(savedPrompts);
   const skillMenuOpen = slash != null || dollar != null;
@@ -1636,20 +1651,20 @@ export default function TerminalChatView({
   // reports them from its session; otherwise the agent is asked.
   const publishedCommands = useStore(agentCommands);
   const ownCommands = structuredState?.availableCommands ?? (agent && root ? publishedCommands[agentCommandsKey(agent, root)] : undefined);
-  const [askingCommands, setAskingCommands] = useState(false);
+  const [askingCommands, setAskingCommands] = useThreadState(thread, false);
   useEffect(() => {
     if (!agent || !root || slash == null || structuredMode || !canProbeCommands(agent)) return undefined;
     let cancelled = false;
     setAskingCommands(true);
     void probeAgentCommands(agent, root).finally(() => { if (!cancelled) setAskingCommands(false); });
     return () => { cancelled = true; };
-  }, [agent, root, slash != null, structuredMode]);
+  }, [thread, agent, root, slash != null, structuredMode]);
   useEffect(() => {
     if (!agent || !root || (!skillMenuOpen && skills.length)) return undefined;
     let cancelled = false;
     void loadSkills(agent, root).then((list) => { if (!cancelled) setSkills(list); });
     return () => { cancelled = true; };
-  }, [agent, root, skillMenuOpen]);
+  }, [thread, agent, root, skillMenuOpen]);
 
   const commandMatches = useMemo((): ComposerSuggestion[] => {
     if (!agent) return [];
@@ -1695,7 +1710,7 @@ export default function TerminalChatView({
       ...(slash ? promptRows : []),
       ...skillSuggestions(custom),
     ];
-  }, [ownPrompts, slash, dollar?.query, agent, skills, pluginRows, structuredMode, ownCommands, askingCommands, structuredState?.availableCommands]);
+  }, [thread, ownPrompts, slash, dollar?.query, agent, skills, pluginRows, structuredMode, ownCommands, askingCommands, structuredState?.availableCommands]);
 
   useEffect(() => {
     if (!mention || !root) {
@@ -1712,7 +1727,7 @@ export default function TerminalChatView({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [mention?.query, mention?.start, root]);
+  }, [thread, mention?.query, mention?.start, root]);
 
   const suggestions: ComposerSuggestion[] = menuKey && menuKey !== menuDismissed
     ? slash != null || dollar
@@ -1723,7 +1738,7 @@ export default function TerminalChatView({
           .slice(0, 5).map(b => ({ kind: 'bot' as const, id: b.id, name: b.name, about: b.instructions.trim().slice(0, 60) })),
         ...fileMatches.map((path) => ({ kind: 'file' as const, path }))]
     : [];
-  useEffect(() => setMenuIndex(0), [menuKey]);
+  useEffect(() => setMenuIndex(0), [thread, menuKey]);
   const selectedSuggestion = suggestions[Math.min(menuIndex, suggestions.length - 1)];
   const selectedName = suggestionCommand(selectedSuggestion);
 
@@ -1864,7 +1879,7 @@ export default function TerminalChatView({
     };
     el.addEventListener('keydown', onKey, true);
     return () => el.removeEventListener('keydown', onKey, true);
-  }, []);
+  }, [thread]);
 
   // ── Message actions ──────────────────────────────────────────────────────
   const forkHere = async (through?: string, target?: { agent: StructuredSessionRecord['provider']; command: string }) => {
@@ -1920,22 +1935,22 @@ export default function TerminalChatView({
     }
   }
 
-  const [chatFile, setChatFile] = useState<{ path: string; label: string; line?: number; resolving?: boolean } | null>(null);
-  const [browsingChatFiles, setBrowsingChatFiles] = useState(false);
+  const [chatFile, setChatFile] = useThreadState<{ path: string; label: string; line?: number; resolving?: boolean } | null>(thread, null);
+  const [browsingChatFiles, setBrowsingChatFiles] = useThreadState(thread, false);
   const fileViewerResize = useChatFileViewerResize(STANDALONE_CHAT_FILE_VIEWER_WIDTH_KEY);
   const useEmbeddedStandaloneFiles = standalone && !useWorkspaceTools;
   const chatFilesRoot = useEmbeddedStandaloneFiles && root !== '.' ? root : null;
-  const chatFileRequest = useRef(0);
+  const chatFileRequest = useThreadRef(thread, 0);
   const filesPaneVisible = Boolean(useEmbeddedStandaloneFiles && (chatFile || (chatFilesRoot && browsingChatFiles)));
   useEffect(() => {
     if (filesPaneVisible) onFilesPaneOpen?.();
-  }, [filesPaneVisible, onFilesPaneOpen]);
+  }, [thread, filesPaneVisible, onFilesPaneOpen]);
   useEffect(() => {
     if (!closeFilesNonce) return;
     chatFileRequest.current++;
     setChatFile(null);
     setBrowsingChatFiles(false);
-  }, [closeFilesNonce]);
+  }, [thread, closeFilesNonce]);
   const openPath = useCallback((path: string, line?: number) => {
     const resolved = resolvePath(root, path);
     const request = useEmbeddedStandaloneFiles ? ++chatFileRequest.current : 0;
@@ -1954,7 +1969,7 @@ export default function TerminalChatView({
       if (onPreviewFile) return onPreviewFile(target);
       if (await openFile(target) && line && line > 0) jumpToLine.set({ path: target, line });
     })();
-  }, [root, standalone, useEmbeddedStandaloneFiles, onEnsureFileWorkspace, onPreviewFile]);
+  }, [thread, root, standalone, useEmbeddedStandaloneFiles, onEnsureFileWorkspace, onPreviewFile]);
 
   // Each agent turn's file changes, shown under the turn's last block.
   // Receipts by the block they follow; -1 for none of them.
@@ -1969,13 +1984,13 @@ export default function TerminalChatView({
       }
     }
     return map;
-  }, [structuredMode, receipts, blocks]);
+  }, [thread, structuredMode, receipts, blocks]);
   const firstSpawnMessageId = spawnReceipts[0]?.messageId;
   const spawnReceiptBlock = useMemo(() => (firstSpawnMessageId ? blocks.find((block) =>
     block.type === 'activity'
       ? block.items.some((item) => item.id === firstSpawnMessageId)
       : block.item.id === firstSpawnMessageId,
-  ) : undefined), [firstSpawnMessageId, blocks]);
+  ) : undefined), [thread, firstSpawnMessageId, blocks]);
 
   const turnRollups = useMemo(() => {
     const out = new Map<number, { items: TerminalChatItem[]; prompt: TerminalChatItem | null }>();
@@ -1988,10 +2003,10 @@ export default function TerminalChatView({
       if ((!next || next.type === 'user') && (turn.length || prompt)) out.set(index, { items: turn, prompt });
     });
     return out;
-  }, [blocks]);
+  }, [thread, blocks]);
   // Files the turn's commands changed, which the agent did not report.
   const turnFiles = useTurnFiles(savedThreadId, boundSession);
-  const pastTurns = usePastTurnFiles(items, root, turnFiles, turnDiffs);
+  const pastTurns = usePastTurnFiles(thread, items, root, turnFiles, turnDiffs);
   const turnCards = useMemo(() => {
     const out = new Map<number, ReturnType<typeof turnCardFiles>>();
     if (!turnDiffs) return out;
@@ -2003,7 +2018,7 @@ export default function TerminalChatView({
       ));
     }
     return out;
-  }, [turnDiffs, turnRollups, root, turnFiles.compared, pastTurns]);
+  }, [thread, turnDiffs, turnRollups, root, turnFiles.compared, pastTurns]);
 
   // A turn's steps fold behind "Worked for …" once its answer is in.
   const turns = useMemo(() => chatTurns(blocks.map((block) => {
@@ -2013,28 +2028,28 @@ export default function TerminalChatView({
     const row = { id: block.item.id, time: itemTime(block.item.time) };
     if (block.type === 'assistant') return { ...row, kind: 'assistant', keep: splitReply(block.item.text).some((segment) => segment.type === 'visual') };
     return { ...row, kind: block.type === 'user' ? 'user' : block.type === 'notice' ? 'notice' : 'other' };
-  })), [blocks]);
+  })), [thread, blocks]);
   // Pictures and videos a turn made, by the block that shows them.
-  const media = useMemo(() => turnMedia(blocks), [blocks]);
+  const media = useMemo(() => turnMedia(blocks), [thread, blocks]);
   const lastTurnId = turns[turns.length - 1]?.id ?? null;
   // An agent can read as idle for a moment mid-turn; the turn keeps its layout until that lasts.
-  const turnHeld = useLinger(busy, 1500);
-  const stepsShown = useFoldInPlace(turnHeld, awayRef, scrollEl);
-  const turnWasBusyRef = useRef(false);
+  const turnHeld = useLinger(thread, busy, 1500);
+  const stepsShown = useFoldInPlace(thread, turnHeld, awayRef, scrollEl);
+  const turnWasBusyRef = useThreadRef(thread, false);
   useEffect(() => {
     const ended = turnWasBusyRef.current && !busy;
     turnWasBusyRef.current = busy;
     if (!ended || !lastTurnId) return;
     setTurnEnds((ends) => ({ ...ends, [lastTurnId]: Date.now() }));
-  }, [busy, lastTurnId]);
+  }, [thread, busy, lastTurnId]);
 
-  const todos = useMemo(() => latestTodos(items), [items]);
+  const todos = useMemo(() => latestTodos(items), [thread, items]);
   const showTodos = shouldShowTodoDock(todos);
-  const userTurns = useMemo(() => items.filter((i) => i.kind === 'user').map((i) => ({ id: i.id, text: i.text })), [items]);
+  const userTurns = useMemo(() => items.filter((i) => i.kind === 'user').map((i) => ({ id: i.id, text: i.text })), [thread, items]);
   const lastAssistantIndex = useMemo(() => {
     for (let i = blocks.length - 1; i >= 0; i -= 1) if (blocks[i].type === 'assistant') return i;
     return -1;
-  }, [blocks]);
+  }, [thread, blocks]);
   // A saved message is a stable fork point even while a later turn is running.
   // Never fall back to forking the entire CLI session during a message fork.
   const threadFork = Boolean(source && !forking);
@@ -2049,20 +2064,20 @@ export default function TerminalChatView({
       if (block.type === 'output') return <CommandOutput key={block.item.id} text={block.item.text} />;
       return <Activity key={block.id} items={block.items} live={false} compact={structuredMode} visibility={toolCallsVisibility} />;
     })
-  ), [structuredMode, toolCallsVisibility]);
+  ), [thread, structuredMode, toolCallsVisibility]);
 
   const onLinkHover = useCallback((url: string, rect: DOMRect | null) => {
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
     if (!get(chatLinkPreviews)) return;
     hoverTimerRef.current = setTimeout(() => setHoverLink(rect ? { url, rect } : null), rect ? 380 : 220);
-  }, []);
+  }, [thread]);
   const keepHoverCard = useCallback(() => {
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-  }, []);
+  }, [thread]);
 
   const openViewer = useCallback((images: string[], index: number) => {
     setViewer({ images: images.map((src, i) => ({ src, name: `Image ${i + 1}` })), index });
-  }, []);
+  }, [thread]);
 
   const richContext = useMemo<RichContextValue>(() => ({
     onLinkHover,
@@ -2073,7 +2088,7 @@ export default function TerminalChatView({
     onOpenUrl,
     onOpenImage: openViewer,
     renderNested,
-  }), [onLinkHover, root, boundSession, turnDiffs, openPath, onOpenUrl, openViewer, renderNested]);
+  }), [thread, onLinkHover, root, boundSession, turnDiffs, openPath, onOpenUrl, openViewer, renderNested]);
 
   const modelApply: SessionOptionApply = structuredMode
     ? { kind: 'command', build: (value) => value }
@@ -2135,7 +2150,7 @@ export default function TerminalChatView({
     ?? (structuredAgent?.startsWith('acp:') ? ['ask' as const] : agent ? permissionModesFor(agent, structuredMode) : []);
   const estimatedContextUsed = useMemo(
     () => (structuredMode && structuredState?.contextUsed == null && rawItems.length > 0 ? estimateContext(rawItems) : 0),
-    [structuredMode, structuredState?.contextUsed, rawItems],
+    [thread, structuredMode, structuredState?.contextUsed, rawItems],
   );
   const context: ContextUsage | null = structuredMode
     ? structuredState?.contextUsed != null
@@ -2256,7 +2271,7 @@ export default function TerminalChatView({
     }
     void Promise.resolve(onSwitchAgent?.(nextAgent, nextModel, nextEffort))
       .catch((error) => setSettingError(String(error)));
-  }, [busy, isRunning, lazyStart, structuredAgent, onSwitchAgent, currentModelId, currentEffort, sessionId]);
+  }, [thread, busy, isRunning, lazyStart, structuredAgent, onSwitchAgent, currentModelId, currentEffort, sessionId]);
 
   /** Run a settings change inside the CLI; on failure, show why and undo the pick. */
   async function runSetting(apply: () => Promise<string | null>, undo: () => void) {
@@ -2346,7 +2361,7 @@ export default function TerminalChatView({
       }
     });
     return () => unsub();
-  }, [sessionId]);
+  }, [thread, sessionId]);
 
   // A pasted image is saved to disk (the CLI gets its path) and shown as a chip;
   // text pastes are left to the textarea.
@@ -2382,7 +2397,7 @@ export default function TerminalChatView({
   // drag) becomes an attachment chip or a quoted path in the draft; an image
   // file dropped from a plain-browser session is saved and attached like a
   // pasted one.
-  const [dropOver, setDropOver] = useState(false);
+  const [dropOver, setDropOver] = useThreadState(thread, false);
 
   function onComposerDragOver(event: React.DragEvent) {
     const types = Array.from(event.dataTransfer?.types ?? []);
@@ -2472,7 +2487,7 @@ export default function TerminalChatView({
       window.removeEventListener('spacron-explorer-drag-move', onExplorerMove);
       window.removeEventListener('spacron-explorer-drag-end', onExplorerEnd);
     };
-  }, [isRunning, sessionId, structuredMode]);
+  }, [thread, isRunning, sessionId, structuredMode]);
 
   async function onComposerDrop(event: React.DragEvent) {
     const files = Array.from(event.dataTransfer?.files ?? []);
@@ -2513,11 +2528,11 @@ export default function TerminalChatView({
   }
 
   // Previews are blob: URLs; release them when the view goes away.
-  const attachmentsRef = useRef(attachments);
+  const attachmentsRef = useThreadRef(thread, attachments);
   attachmentsRef.current = attachments;
   useEffect(() => () => {
     for (const a of attachmentsRef.current) if (a.revoke) URL.revokeObjectURL(a.revoke);
-  }, []);
+  }, [thread]);
 
   async function openChatSource(path: string) {
     if (!IMAGE_EXTENSIONS.test(path)) {
@@ -2533,7 +2548,7 @@ export default function TerminalChatView({
 
   const visualsSpot = useSessionVisuals(sessionId);
   // Pages shown by `html_render`, keyed by the block that carries them.
-  const rendered = useMemo(() => renderedVisuals(blocks), [blocks]);
+  const rendered = useMemo(() => renderedVisuals(blocks), [thread, blocks]);
 
   // A visual's "send to agent" button: the request lands in the composer for
   // the user to read and send. Never sent on its own: the page is the agent's
@@ -2564,7 +2579,7 @@ export default function TerminalChatView({
         && items.length === 0 && pending.length === 0 && !spawnReceipts.length)
     && (!source || recordItemsSnapshot(source.id).length === 0);
   // The mark fades in with the first prompt, not each time a chat is opened.
-  const startedHereRef = useRef(false);
+  const startedHereRef = useThreadRef(thread, false);
   if (newThread) startedHereRef.current = true;
   const canQueueNow = busy && queueFollowUps;
   const canSend = (Boolean(draft.trim()) || attachments.length > 0) && (!sending || canQueueNow) && isRunning && !relaunching;
@@ -2575,16 +2590,16 @@ export default function TerminalChatView({
   // The live tool line already says what is running.
   const stepRunning = Boolean(lastStep && !visiblePending.length && (lastStep.kind !== 'tool' || (lastStep.toolStatus ?? 'running') === 'running'));
   // Under a reply that is being written, "Thinking" is noise.
-  const replying = useGrowing(busy && !visiblePending.length && lastBlock?.type === 'assistant' ? `${lastBlock.item.id}:${lastBlock.item.text.length}` : null);
+  const replying = useGrowing(thread, busy && !visiblePending.length && lastBlock?.type === 'assistant' ? `${lastBlock.item.id}:${lastBlock.item.text.length}` : null);
   // The "New" line waits for the next row that is shown.
   const connecting = structuredMode && (structuredState?.status === 'starting' || (lazyStart && visiblePending.length > 0));
   const active = busy || connecting;
-  const turnAt = useMemo(() => new Map(turns.map((turn) => [turn.start, turn])), [turns]);
+  const turnAt = useMemo(() => new Map(turns.map((turn) => [turn.start, turn])), [thread, turns]);
   const liveTurn = busy && !visiblePending.length ? turns[turns.length - 1] : undefined;
   const unfoldedTurn = stepsShown && !visiblePending.length ? turns[turns.length - 1] : undefined;
   const foldedSteps = useMemo(
     () => new Set(turns.flatMap((turn) => (turn === unfoldedTurn || findOpen || turnOpen[turn.id] ? [] : turn.steps))),
-    [turns, unfoldedTurn, findOpen, turnOpen],
+    [thread, turns, unfoldedTurn, findOpen, turnOpen],
   );
   // A sent message keeps its row when the real one replaces the pending one.
   const userRowId = (id: string) => {
@@ -2593,7 +2608,7 @@ export default function TerminalChatView({
   };
   // Keep interactive row handlers in a ref so typing into the composer (`draft`
   // / `caret`) never invalidates the memoized message list.
-  const threadActionsRef = useRef({
+  const threadActionsRef = useThreadRef(thread, {
     openPath,
     openViewer,
     reviseMessage,
@@ -2779,6 +2794,7 @@ export default function TerminalChatView({
       )];
     }));
   }, [
+    thread,
     blocks,
     turnDiffs,
     turnRollups,
@@ -2970,7 +2986,7 @@ export default function TerminalChatView({
           )}
         </div>
       )}
-      {!standalone && showParentBackBar && <SubagentBackButton sessionId={sessionId} variant="bar" />}
+      {!standalone && showParentBackBar && <SubagentBackButton key={threadPart('back')} sessionId={sessionId} variant="bar" />}
       {findOpen && <FindBar key={findSeed.id} initialQuery={findSeed.query} root={threadEl} revision={items} onClose={() => { setFindOpen(false); setFindSeed((seed) => ({ query: '', id: seed.id })); textareaRef.current?.focus(); }} />}
       <TerminalChatContextMenu
         point={contextMenu}
@@ -3007,8 +3023,9 @@ export default function TerminalChatView({
       {hoverLink && linkPreviews && (
         <LinkHoverCard url={hoverLink.url} rect={hoverLink.rect} onEnter={keepHoverCard} onLeave={() => onLinkHover(hoverLink.url, null)} />
       )}
-      {!newThread && <SelectionQuote container={scrollEl} onQuote={quoteIntoComposer} onAsk={structuredMode && !arenaLabel ? (text, question) => void askInSideChat(text, question) : undefined} />}
+      {!newThread && <SelectionQuote key={threadPart('quote')} container={scrollEl} onQuote={quoteIntoComposer} onAsk={structuredMode && !arenaLabel ? (text, question) => void askInSideChat(text, question) : undefined} />}
       <ChatScroller
+        key={threadPart('timeline')}
         handle={scrollerRef}
         viewportRef={setScrollEl}
         contentRef={setThreadEl}
@@ -3072,6 +3089,7 @@ export default function TerminalChatView({
           )}
       </ChatScroller>
       <div ref={dockRef} className="terminal-chat-dock">
+        <Fragment key={threadPart('cards')}>
         {showTodos && todos && <TodoDock todos={todos} busy={busy} />}
         {structuredMode && structuredAgent && (
           <BackgroundTasks
@@ -3229,6 +3247,7 @@ export default function TerminalChatView({
             </small>
           );
         })}
+        </Fragment>
         <div
           ref={composerRef}
           className={`terminal-chat-composer${isRunning ? '' : ' exited'}${dropOver ? ' drop-over' : ''}`}
@@ -3289,8 +3308,10 @@ export default function TerminalChatView({
             </div>
           )}
           <PastedKeyList draft={draft} setDraft={setDraft} />
-          <DictationPreview textarea={textareaRef} />
+          <DictationPreview key={threadPart('dictation')} textarea={textareaRef} />
+          {/* Its own element per thread: dictation and undo belong to one draft. */}
           <textarea
+            key={threadPart('draft')}
             ref={textareaRef}
             className={dictation !== 'idle' ? 'dictation-textarea-live' : undefined}
             data-chat-composer={sessionId}
@@ -3340,6 +3361,7 @@ export default function TerminalChatView({
             </button>
             {agent && permissionModes.length > 0 && (
               <AccessMenu
+                key={threadPart('access')}
                 agent={agent}
                 modes={permissionModes}
                 mode={permissionMode}
@@ -3364,13 +3386,14 @@ export default function TerminalChatView({
               </button>
             )}
             <span className="terminal-chat-bar-spacer" />
-            {!arenaLabel && structuredMode && <RemoteControlBadge agent={structuredAgent} sessionId={sessionId} state={structuredState} />}
+            {!arenaLabel && structuredMode && <RemoteControlBadge key={threadPart('remote')} agent={structuredAgent} sessionId={sessionId} state={structuredState} />}
             {!arenaLabel && structuredAgent === 'antigravity' && onOpenTerminal && (
-              <PhoneSwitchButton agent={structuredAgent} className="terminal-chat-pill" disabled={openTerminalDisabled} onSwitch={onOpenTerminal} />
+              <PhoneSwitchButton key={threadPart('phone')} agent={structuredAgent} className="terminal-chat-pill" disabled={openTerminalDisabled} onSwitch={onOpenTerminal} />
             )}
             {!arenaLabel && structuredMode && <AgentModeChip mode={structuredState?.mode ?? null} />}
             {context && (
               <ContextRing
+                key={threadPart('context')}
                 usage={context}
                 items={rawItems}
                 agentLabel={agentLabel}
@@ -3380,6 +3403,7 @@ export default function TerminalChatView({
             {/* A grid project chat stays on its own agent; standalone and project list chats pick one. */}
             {arenaLabel ? null : canSwitchAgent && structuredAgent ? (
               <StructuredAgentModelPicker
+                key={threadPart('model')}
                 activeAgent={structuredAgent}
                 activeModel={currentModel?.id ?? currentModelId ?? null}
                 activeLabel={currentModel?.label ?? null}
@@ -3400,6 +3424,7 @@ export default function TerminalChatView({
               />
             ) : (
               <ModelMenu
+                key={threadPart('model')}
                 modelLabel={modelLabel}
                 effortLabel={currentEffort ? shortEffort(currentEffort) : null}
                 title={catalogNote ?? (modelApply.kind === 'none'
@@ -3548,7 +3573,7 @@ export default function TerminalChatView({
             }
           />
         )}
-        {newThread ? newThreadBar : threadBar}
+        <Fragment key={threadPart('bar')}>{newThread ? newThreadBar : threadBar}</Fragment>
         {!hideContextLine && (
         <div className="terminal-chat-context-line">
           {/* Outside a project there is no checkout: just the folder, to open.
@@ -3704,13 +3729,13 @@ function isLightColor(value: string): boolean {
 }
 
 /** `on`, staying true until it has been off for `ms`. */
-function useLinger(on: boolean, ms: number): boolean {
-  const [lingering, setLingering] = useState(on);
+function useLinger(thread: ThreadScope, on: boolean, ms: number): boolean {
+  const [lingering, setLingering] = useThreadState(thread, on);
   useEffect(() => {
     if (on) { setLingering(true); return undefined; }
     const timer = setTimeout(() => setLingering(false), ms);
     return () => clearTimeout(timer);
-  }, [on, ms]);
+  }, [thread, on, ms]);
   return on || lingering;
 }
 
@@ -3719,9 +3744,9 @@ function useLinger(on: boolean, ms: number): boolean {
  * scrolled up keeps the row they were reading, or lands on the "Worked for …"
  * line when that row was one of the steps.
  */
-function useFoldInPlace(held: boolean, away: React.RefObject<boolean>, viewport: HTMLElement | null): boolean {
-  const [shown, setShown] = useState(held);
-  const spot = useRef<{ rows: HTMLElement[]; index: number; offset: number } | null>(null);
+function useFoldInPlace(thread: ThreadScope, held: boolean, away: React.RefObject<boolean>, viewport: HTMLElement | null): boolean {
+  const [shown, setShown] = useThreadState(thread, held);
+  const spot = useThreadRef<{ rows: HTMLElement[]; index: number; offset: number } | null>(thread, null);
   useLayoutEffect(() => {
     if (shown === held) return;
     spot.current = null;
@@ -3732,7 +3757,7 @@ function useFoldInPlace(held: boolean, away: React.RefObject<boolean>, viewport:
       if (index >= 0) spot.current = { rows, index, offset: rows[index].getBoundingClientRect().top - top };
     }
     setShown(held);
-  }, [held, shown, away, viewport]);
+  }, [thread, held, shown, away, viewport]);
   useLayoutEffect(() => {
     const from = spot.current;
     if (shown || !from || !viewport) return;
@@ -3742,18 +3767,18 @@ function useFoldInPlace(held: boolean, away: React.RefObject<boolean>, viewport:
     if (index < 0) return;
     const offset = index === from.index ? from.offset : 0;
     viewport.scrollTop += from.rows[index].getBoundingClientRect().top - viewport.getBoundingClientRect().top - offset;
-  }, [shown, viewport]);
+  }, [thread, shown, viewport]);
   return held || shown;
 }
 
 /** True while `mark` keeps changing; false once it has stood still for a moment (or is null). */
-function useGrowing(mark: string | null): boolean {
-  const [settled, setSettled] = useState<string | null>(null);
+function useGrowing(thread: ThreadScope, mark: string | null): boolean {
+  const [settled, setSettled] = useThreadState<string | null>(thread, null);
   useEffect(() => {
     if (mark == null) return undefined;
     const timer = setTimeout(() => setSettled(mark), 1500);
     return () => clearTimeout(timer);
-  }, [mark]);
+  }, [thread, mark]);
   return mark != null && mark !== settled;
 }
 
