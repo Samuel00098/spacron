@@ -1,5 +1,8 @@
 .preview-panel {
   --preview-accent-ink: var(--accent);
+  --tab-strip: var(--app-surface);
+  --tab-ink: var(--app-text-primary);
+  --tab-surface: color-mix(in srgb, var(--tab-ink) 7%, var(--tab-strip));
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -14,18 +17,6 @@
      stop at this pane instead of scrolling the surrounding Split/Fleet stage. */
   overscroll-behavior: none;
   container-type: inline-size;
-}
-
-.preview-panel {
-  --tab-strip: #dfe5ef;
-  --tab-surface: #f7f9fc;
-  --tab-ink: #233147;
-}
-
-.preview-panel[data-preview-theme-mode='dark'] {
-  --tab-strip: #182131;
-  --tab-surface: #323c4e;
-  --tab-ink: #edf2fb;
 }
 
 .preview-panel .preview-tabs {
@@ -78,7 +69,7 @@
 }
 
 .preview-panel .preview-tab:hover {
-  background: color-mix(in srgb, var(--tab-ink) 7%, transparent);
+  background: color-mix(in srgb, var(--tab-ink) 4%, transparent);
 }
 
 .preview-panel .preview-tab.active {
@@ -2084,6 +2075,7 @@
 .preview-panel .browser-bar {
   display: flex;
   background: var(--tab-surface);
+  color: var(--tab-ink);
   height: 44px;
   min-height: 44px;
   flex-wrap: nowrap;
@@ -2210,8 +2202,8 @@
   .preview-panel .browser-bar > .history-wrap .nav-btn { width: 24px; }
 }
 
-/* These dialogs are app controls over the page and use the app palette. */
-.preview-panel :is(.design-mode-backdrop, .preview-annotation-container, .annotate-mode-status-bar) {
+/* Browser controls and dialogs follow the app even when the page theme differs. */
+.preview-panel :is(.preview-tabs, .browser-bar, .design-mode-backdrop, .preview-annotation-container, .annotate-mode-status-bar) {
   --bg-primary: var(--app-surface);
   --bg-secondary: var(--app-bg-secondary);
   --bg-tertiary: var(--app-bg-tertiary);
