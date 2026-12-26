@@ -105,6 +105,7 @@ export default function StructuredChatContext({
                       kind: 'working-tree',
                       projectId,
                       repoPath,
+                      branch: changes.branch,
                       baseRef: changes.base_commit,
                       files: changes.files.map(({ path, additions, deletions }) => ({ path, added: additions, removed: deletions })),
                     })}>

@@ -162,7 +162,7 @@ function ChangeMarks({ file }: { file: FileRollup }) {
 }
 
 /** The files one agent turn changed, under its last reply. */
-export function TurnChanges({ files, unclear = [], truncated = false, past = false, changesFor, onOpen, standalone = false }: {
+export function TurnChanges({ files, unclear = [], truncated = false, past = false, changesFor, onOpen, standalone = false, repoPath = null, branch = null }: {
   files: FileRollup[];
   /** Changed during the turn, but it is not known by whom. */
   unclear?: FileRollup[];
@@ -173,6 +173,8 @@ export function TurnChanges({ files, unclear = [], truncated = false, past = fal
   changesFor: (path: string) => FileChange[];
   onOpen: (path: string) => void;
   standalone?: boolean;
+  repoPath?: string | null;
+  branch?: string | null;
 }) {
   const listId = useId();
   const [collapsed, setCollapsed] = useState(false);
@@ -183,6 +185,8 @@ export function TurnChanges({ files, unclear = [], truncated = false, past = fal
     chatDiffReview.set({
       kind: 'turn',
       standalone,
+      repoPath: repoPath ?? null,
+      branch: branch ?? null,
       initialPath: path,
       files: [...files, ...unclear].filter((file) => !file.count).map(({ path, added, removed }) => ({
         path, added, removed, patches: changesFor(path).filter((change) => change.lines.length > 0),

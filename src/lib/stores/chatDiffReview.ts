@@ -13,6 +13,7 @@ export interface ChatWorkingTreeReview {
   kind: 'working-tree';
   projectId: string;
   repoPath: string | null;
+  branch?: string | null;
   baseRef: string;
   files: ReviewFile[];
 }
@@ -20,6 +21,8 @@ export interface ChatWorkingTreeReview {
 interface ChatTurnReview {
   kind: 'turn';
   standalone: boolean;
+  repoPath?: string | null;
+  branch?: string | null;
   initialPath: string;
   files: (ReviewFile & { patches: FileChange[] })[];
   onOpenFile: (path: string) => void;

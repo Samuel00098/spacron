@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => {
     getItem: (key: string) => saved.get(key) ?? null,
     setItem: (key: string, value: string) => void saved.set(key, value),
     removeItem: (key: string) => void saved.delete(key),
+    clear: () => saved.clear(),
   });
   return {
     find: vi.fn(),
@@ -16,7 +17,7 @@ const mocks = vi.hoisted(() => {
     checkout: vi.fn(),
     refreshBranches: vi.fn(async () => {}),
     setSidebarTab: vi.fn(),
-    invoke: vi.fn(async (cmd: string) => {
+    invoke: vi.fn(async (cmd: string, _args?: Record<string, unknown>): Promise<unknown> => {
       if (cmd === 'workspace_git_status') {
         return {
           modified: [],
@@ -75,6 +76,7 @@ vi.mock('$lib/stores/gitBranch', async () => {
 import SourceControl from './SourceControl';
 import { getViewedWorktree, viewedWorktreeByProject } from '$lib/stores/worktreeView';
 import { useGitStatusCache } from '$lib/stores/zustand/gitStatus';
+import { chatDiffReview } from '$lib/stores/chatDiffReview';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -84,7 +86,9 @@ const click = (match: (button: HTMLButtonElement) => boolean) => act(async () =>
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  localStorage.clear();
   viewedWorktreeByProject.set({});
+  chatDiffReview.set(null);
   useGitStatusCache.setState({ statusByProject: {}, historyByProject: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.body.appendChild(document.createElement('div'));
@@ -94,6 +98,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   viewedWorktreeByProject.set({});
+  chatDiffReview.set(null);
   useGitStatusCache.setState({ statusByProject: {}, historyByProject: {} });
   await act(async () => root.unmount());
   host.remove();
@@ -195,4 +200,48 @@ it('uses icon diff controls (expand all, inline/split/hunks, word wrap) and pops
   await click((button) => button.classList.contains('sc-tab-btn') && button.textContent!.includes('Commits'));
   expect(host.querySelector('.sc-commits-list')!.textContent).toContain('Initial commit');
   expect(host.querySelector('.sc-files')).toBeNull();
+});
+
+it('switches to a chat worktree and expands the clicked file when View changes is triggered from chat', async () => {
+  const wtPath = '/r/.spacron/trees/chat-fix';
+  mocks.invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+    if (cmd === 'workspace_git_status' && args?.repoPath === wtPath) {
+      return {
+        modified: ['src/login.ts', 'src/other.ts'],
+        added: [],
+        deleted: [],
+        untracked: [],
+        conflicted: [],
+        file_stats: { 'src/login.ts': [8, 2], 'src/other.ts': [1, 0] },
+        total_additions: 9,
+        total_deletions: 2,
+      };
+    }
+    if (cmd === 'workspace_git_status') {
+      return { modified: [], added: [], deleted: [], untracked: [], conflicted: [], file_stats: {}, total_additions: 0, total_deletions: 0 };
+    }
+    if (cmd === 'workspace_git_log' || cmd === 'workspace_git_staged_paths') return [];
+    return null;
+  });
+
+  await act(async () => {
+    chatDiffReview.set({
+      kind: 'turn',
+      standalone: false,
+      repoPath: wtPath,
+      branch: 'chat/login',
+      initialPath: `${wtPath}/src/login.ts`,
+      files: [{ path: `${wtPath}/src/login.ts`, added: 8, removed: 2, patches: [] }],
+      onOpenFile: vi.fn(),
+    });
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(getViewedWorktree('p')).toEqual({ path: wtPath, branch: 'chat/login' });
+  expect(host.querySelector('.branch-name-text')!.textContent).toBe('chat/login');
+  const diffs = host.querySelectorAll('[data-testid="inline-code-diff"]');
+  expect(diffs).toHaveLength(1);
+  expect(diffs[0].textContent).toBe('src/login.ts');
 });

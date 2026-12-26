@@ -2706,6 +2706,8 @@ export default function TerminalChatView({
             const changes = card && (card.files.length || card.unclear.length) ? (
               <TurnChanges
                 standalone={standalone}
+                repoPath={chatRepoPath}
+                branch={worktree?.branch ?? null}
                 key={`changes-${key}`}
                 files={card.files}
                 unclear={card.unclear}

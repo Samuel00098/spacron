@@ -33,6 +33,7 @@ import { getAgentRoster } from '$lib/stores/runs';
 import { allProjectSettings, getProjectConfig, projectConfigFor, DEFAULT_SOURCE_CONTROL_SETTINGS } from '$lib/stores/projectSettings';
 import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
 import { clearViewedWorktree, setViewedWorktree, viewedWorktreeByProject } from '$lib/stores/worktreeView';
+import { chatDiffReview, type ChatDiffRequest } from '$lib/stores/chatDiffReview';
 import { deleteProjectWorktree } from '$lib/services/project-worktrees';
 import { get } from '$lib/stores/storeCompat';
 import { openSettings, setSidebarTab } from '$lib/stores/layout';
@@ -75,6 +76,19 @@ function splitFilePath(filePath: string): { name: string; dir: string } {
   };
 }
 
+function normalizePathKey(p: string): string {
+  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function toRepoRelativePath(rawPath: string, repoRoot: string): string {
+  const normRaw = rawPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  const normRoot = repoRoot.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (normRoot && normRaw.toLowerCase().startsWith(`${normRoot.toLowerCase()}/`)) {
+    return normRaw.slice(normRoot.length + 1);
+  }
+  return normRaw;
+}
+
 function Spinner({ size = 12 }: { size?: number }) {
   return (
     <svg className="spin" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -101,6 +115,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const branches = useStore(branchInfo);
   const allWorktrees = useStore(worktreesByProject);
   const allViewedWorktrees = useStore(viewedWorktreeByProject);
+  const chatReview = useStore(chatDiffReview);
   const viewedWorktree = projectId ? allViewedWorktrees[projectId] ?? null : null;
   const activeRepoPath = viewedWorktree?.path ?? null;
   const statusCacheKey = projectId ? gitStatusCacheKey(projectId, activeRepoPath) : null;
@@ -193,6 +208,8 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const selectedFilesRef = useRef(selectedFiles);
   const knownFilesRef = useRef(knownFiles);
   const stagedPathsRef = useRef(stagedPaths);
+  const lastHandledReviewRef = useRef<ChatDiffRequest | null>(null);
+  const pendingExpandPathRef = useRef<string | null>(null);
 
   projectRef.current = project;
   projectIdRef.current = projectId;
@@ -275,7 +292,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       setKnownFiles(new Set());
       setStagedPaths(new Set());
       setStagingBusy(new Set());
-      setExpandedFiles(new Set());
+      setExpandedFiles(pendingExpandPathRef.current ? new Set([pendingExpandPathRef.current]) : new Set());
       setPublishOpen(false);
       setPublishName('');
       setPublishDesc('');
@@ -293,6 +310,77 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       setErrorMsg(null);
     }
   }, [projectId, activeRepoPath]);
+
+  // When the user clicks "View changes" or "Open in diff view" from a project
+  // chat, switch into that chat's worktree (if any) and expand the target file.
+  useEffect(() => {
+    if (!chatReview || !project) return;
+    if (chatReview.kind === 'turn' && chatReview.standalone) return;
+    if (chatReview.kind === 'working-tree' && chatReview.projectId !== project.id) return;
+    if (lastHandledReviewRef.current === chatReview) return;
+    lastHandledReviewRef.current = chatReview;
+
+    setActiveTab('changes');
+
+    const requestedRepo = chatReview.repoPath ?? null;
+    const isLinkedWorktree = Boolean(
+      requestedRepo && normalizePathKey(requestedRepo) !== normalizePathKey(project.root_path),
+    );
+    const effectiveRoot = isLinkedWorktree && requestedRepo ? requestedRepo : project.root_path;
+
+    const rawTarget = chatReview.kind === 'turn'
+      ? chatReview.initialPath
+      : chatReview.files[0]?.path ?? null;
+    const targetRel = rawTarget ? toRepoRelativePath(rawTarget, effectiveRoot) : null;
+    pendingExpandPathRef.current = targetRel;
+
+    if (isLinkedWorktree && requestedRepo) {
+      const currentViewed = viewedWorktreeRef.current;
+      const alreadyViewing = currentViewed && normalizePathKey(currentViewed.path) === normalizePathKey(requestedRepo);
+      if (!alreadyViewing) {
+        const knownWt = (allWorktrees[project.id] ?? []).find(
+          (wt) => normalizePathKey(wt.path) === normalizePathKey(requestedRepo),
+        );
+        const branch =
+          chatReview.branch?.trim() ||
+          knownWt?.branch?.trim() ||
+          requestedRepo.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ||
+          'worktree';
+        setViewedWorktree(project.id, { path: requestedRepo, branch });
+        return;
+      }
+    } else if (chatReview.kind === 'working-tree' && !isLinkedWorktree && viewedWorktreeRef.current) {
+      clearViewedWorktree(project.id);
+      return;
+    }
+
+    if (targetRel) {
+      setExpandedFiles((current) => {
+        if (current.has(targetRel)) return current;
+        const next = new Set(current);
+        next.add(targetRel);
+        return next;
+      });
+    }
+  }, [chatReview, project, allWorktrees]);
+
+  // Reconcile pending file expansion once the file list for the target repo loads.
+  useEffect(() => {
+    const pending = pendingExpandPathRef.current;
+    if (!pending || allListedFiles.length === 0) return;
+    const normPending = normalizePathKey(pending);
+    const match =
+      allListedFiles.find((file) => normalizePathKey(file) === normPending) ??
+      allListedFiles.find((file) => normPending.endsWith(`/${normalizePathKey(file)}`));
+    if (!match) return;
+    pendingExpandPathRef.current = null;
+    setExpandedFiles((current) => {
+      if (current.has(match)) return current;
+      const next = new Set(current);
+      next.add(match);
+      return next;
+    });
+  }, [allListedFiles]);
 
   useEffect(() => {
     if (!project) return;
