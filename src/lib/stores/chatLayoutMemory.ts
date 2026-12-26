@@ -21,6 +21,7 @@ export interface ChatLayoutTab {
 /** What the right sidebar looked like the last time a chat was on screen. */
 export interface ChatLayout {
   open: boolean;
+  expanded: boolean;
   tab: RightSidebarTab;
   tool: RightDrawerTool | null;
   tabs: ChatLayoutTab[];
@@ -42,7 +43,7 @@ function readAll(): Stored {
   try {
     const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
     for (const [id, entry] of Object.entries((parsed ?? {}) as Stored)) {
-      if (Array.isArray(entry?.tabs)) cache[id] = entry;
+      if (Array.isArray(entry?.tabs)) cache[id] = { ...entry, expanded: entry.expanded === true };
     }
   } catch {
     // Unreadable storage only means no remembered layouts.
@@ -63,7 +64,7 @@ export function pageInOtherLayout(previewTabId: string, chatId: string | null): 
 /** A chat opened for the first time starts with its sidebar closed, not with the last chat's. */
 export function newChatLayout(drawerWidth: number, wideDrawerWidth: number): ChatLayout {
   return {
-    open: false, tab: 'files', tool: null, tabs: [], activeTabId: null, drawerWidth, wideDrawerWidth, activeFile: null,
+    open: false, expanded: false, tab: 'files', tool: null, tabs: [], activeTabId: null, drawerWidth, wideDrawerWidth, activeFile: null,
   };
 }
 
@@ -131,10 +132,12 @@ export function resolveChatLayout(
     tab = 'files';
   }
 
+  // Everything it was showing is gone: stay closed instead of opening empty.
+  const open = saved.open && (Boolean(active) || !saved.activeTabId);
   return {
     ...saved,
-    // Everything it was showing is gone: stay closed instead of opening empty.
-    open: saved.open && (Boolean(active) || !saved.activeTabId),
+    open,
+    expanded: open && saved.expanded,
     tab,
     tool,
     tabs,

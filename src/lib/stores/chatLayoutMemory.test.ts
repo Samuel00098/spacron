@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { ChatLayout } from './chatLayoutMemory';
 
 const layout = (over: Partial<ChatLayout> = {}): ChatLayout => ({
-  open: true, tab: 'preview', tool: null, activeTabId: 'rtab-2', drawerWidth: 400, wideDrawerWidth: 700, activeFile: null,
+  open: true, expanded: false, tab: 'preview', tool: null, activeTabId: 'rtab-2', drawerWidth: 400, wideDrawerWidth: 700, activeFile: null,
   tabs: [{ id: 'rtab-1', surface: 'files' }, { id: 'rtab-2', surface: 'preview', previewTabId: 'p1' }],
   ...over,
 });
@@ -27,6 +27,26 @@ it('keeps each chat its own layout, across a reload', async () => {
   expect(again.loadChatLayout('a')).toMatchObject(layout());
   expect(again.loadChatLayout('b')).toMatchObject({ open: false, tabs: [] });
   expect(again.loadChatLayout('c')).toBeNull();
+});
+
+it('restores expansion per chat without changing the normal drawer widths', async () => {
+  const first = await import('./chatLayoutMemory');
+  first.saveChatLayout('wide', layout({ expanded: true }));
+  first.saveChatLayout('normal', layout());
+  vi.resetModules();
+  const { loadChatLayout, resolveChatLayout } = await import('./chatLayoutMemory');
+  const restore = (id: string) => resolveChatLayout(loadChatLayout(id)!, [], ['p1']);
+  expect(restore('wide')).toMatchObject(layout({ expanded: true }));
+  expect(restore('normal')).toMatchObject(layout());
+  expect(restore('wide').expanded).toBe(true);
+});
+
+it('defaults older layouts to normal and clears expansion when the only page is gone', async () => {
+  localStorage.setItem('spacron.chatLayouts.v1', JSON.stringify({ old: layout({ expanded: undefined }) }));
+  const { loadChatLayout, resolveChatLayout } = await import('./chatLayoutMemory');
+  expect(loadChatLayout('old')?.expanded).toBe(false);
+  const saved = layout({ expanded: true, tabs: layout().tabs.slice(1) });
+  expect(resolveChatLayout(saved, [], [])).toMatchObject({ open: false, expanded: false });
 });
 
 it('ignores damaged storage', async () => {

@@ -2484,9 +2484,9 @@ export default function AppShell() {
     chatOnScreen.set({ chatId: layoutChatId, projectId: activeProjectIdValue ?? null });
   }, [layoutChatId, activeProjectIdValue]);
 
-  // Expansion belongs to the current view, never to the saved drawer widths.
+  // Closing the drawer clears expansion. Switching chats restores it below.
   useLayoutEffect(() => {
-    setExpandRight(false);
+    if (!layoutChatId || !rightSidebarOpen) setExpandRight(false);
   }, [layoutChatId, activeProjectIdValue, rightSidebarOpen, botsLayerOpen]);
 
   // --- Side chats: one tab each, in the chat they were opened from -----------
@@ -2638,6 +2638,7 @@ export default function AppShell() {
     if (!saved) {
       saveChatLayout(layoutChatId, {
         open: rightSidebarOpen,
+        expanded: rightExpanded,
         tab: rightSidebarTab,
         tool: rightActiveTool,
         tabs: rightTabs,
@@ -2650,6 +2651,7 @@ export default function AppShell() {
     }
 
     const next = resolveChatLayout(saved, sideTabsOnScreen(), get(previewTabs).map((tab) => tab.id));
+    setExpandRight(next.expanded);
     const active = next.tabs.find((tab) => tab.id === next.activeTabId) ?? null;
     // Saved ids can come from an earlier run, so new tabs must count past them.
     for (const tab of next.tabs) {
@@ -2688,7 +2690,7 @@ export default function AppShell() {
   }, [
     layoutChatId, activeProjectIdValue, projectSwitching, rightDrawerResizing, rightSidebarOpen, rightSidebarTab,
     rightActiveTool, rightTabs, activeRightTabId, layoutState.rightDrawerWidth, layoutState.previewDrawerWidth,
-    editorActiveFile, chatReview,
+    editorActiveFile, chatReview, rightExpanded,
   ]);
 
   type RightSurface = {
