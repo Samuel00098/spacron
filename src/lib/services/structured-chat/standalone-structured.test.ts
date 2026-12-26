@@ -89,6 +89,7 @@ import {
   listChatRowStatus,
   emptyOrNewProjectListChat,
   topProjectListChat,
+  createDraftStandaloneStructuredChat,
   createProjectListChat,
   restUntouchedProjectChats,
   moveChatToProject,
@@ -375,7 +376,15 @@ describe('project list chats', () => {
     const next = createProjectListChat('proj-1', 'C:/Projects/App');
     expect(next.model).toBe('opus');
     expect(next.effort).toBe('high');
-    expect(createProjectListChat('proj-3', 'C:/Projects/New').model).toBeNull();
+  });
+
+  it('starts a chat in a new project, or in none, on the model last used with that agent', () => {
+    expect(createProjectListChat('proj-1', 'C:/Projects/App')).toMatchObject({ model: null, effort: null });
+    createProjectListChatRecord({ projectId: 'proj-2', cwd: 'C:/Projects/Other', provider: 'claude', model: 'opus', effort: 'high' });
+    expect(createProjectListChat('proj-3', 'C:/Projects/New')).toMatchObject({ provider: 'claude', model: 'opus', effort: 'high' });
+    expect(createDraftStandaloneStructuredChat()).toMatchObject({ provider: 'claude', model: 'opus', effort: 'high' });
+    // A caller that names the agent keeps that agent's own default.
+    expect(createDraftStandaloneStructuredChat({ provider: 'claude' }).model).toBeNull();
   });
 
   it('assigns an Arena competitor its own browser on startup', async () => {

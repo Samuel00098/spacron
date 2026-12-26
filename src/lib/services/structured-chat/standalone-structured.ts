@@ -21,7 +21,8 @@ import { selectedStandaloneChatId, showProjectChat, showProjectListChat } from '
 import { openStandaloneWorkspace, projectFromChat } from '$lib/services/standalone-chat';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { Project } from '$lib/types/workspace';
-import { getStructuredAgentEntries, pickDefaultStructuredAgent } from './agent-catalog';
+import { pickDefaultStructuredAgent } from './agent-catalog';
+import { newChatSetup } from './last-used-setup';
 import { commandForStructuredAgent, type StructuredChatAgent } from './panes';
 import { closeNoProjectTerminals, getAgentDisplayName } from '$lib/stores/terminal';
 import { sendStructuredChat, structuredChatProvider } from './registry';
@@ -316,39 +317,23 @@ export function createDraftStandaloneStructuredChat(opts?: {
   access?: StructuredAccess;
   fromPill?: boolean;
 }): StructuredSessionRecord {
+  // A caller that names an agent also decides its model: null is that agent's default.
+  const setup = opts?.provider ? null : newChatSetup(null);
   return createStandaloneStructuredRecord({
-    provider: opts?.provider ?? pickDefaultStructuredAgent(),
-    model: opts?.model ?? null,
-    effort: opts?.effort ?? null,
+    provider: opts?.provider ?? setup?.provider,
+    model: opts?.model ?? setup?.model,
+    effort: opts?.effort ?? setup?.effort,
     access: opts?.access,
     fromPill: opts?.fromPill,
   });
 }
 
 /**
- * A new chat in a project's chat list, on the default agent. It runs in `cwd`
+ * A new chat in a project's chat list, set up like the last one used. It runs in `cwd`
  * (the project root) and starts its agent when it is opened.
  */
-/**
- * What a new chat in this project starts with: the agent, model and effort of
- * the project's most recently used chat, so each project keeps its own default.
- * Falls back to the global default when there is none or its agent is gone.
- */
-export function lastUsedChatSetup(projectId: string, state = get(structuredSessions)): {
-  provider: StructuredChatAgent; model: string | null; effort: string | null;
-} | null {
-  const last = Object.values(state)
-    .filter((record) => record.listChat === true && !record.arenaMetrics && record.projectId === projectId && !record.side && !isChatDeleting(record.id))
-    .sort((x, y) => y.updatedAt - x.updatedAt)[0];
-  if (!last?.provider) return null;
-  const installed = getStructuredAgentEntries().some((entry) => entry.agent === last.provider && entry.installed);
-  if (!installed) return null;
-  return { provider: last.provider, model: last.model ?? null, effort: last.effort ?? null };
-}
-
 export function createProjectListChat(projectId: string, cwd: string): StructuredSessionRecord {
-  const last = lastUsedChatSetup(projectId);
-  return createProjectListChatRecord({ projectId, cwd, provider: last?.provider ?? pickDefaultStructuredAgent(), model: last?.model, effort: last?.effort });
+  return createProjectListChatRecord({ projectId, cwd, ...newChatSetup(projectId) });
 }
 
 /** Name for a worktree made for a new project chat, e.g. `chat-1210-104233`. */

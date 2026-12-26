@@ -1,6 +1,6 @@
 import { get, writable } from '$lib/stores/storeCompat';
 import { loadJson } from '$lib/utils/storage';
-import { pickDefaultStructuredAgent } from '$lib/services/structured-chat/agent-catalog';
+import { newChatSetup } from '$lib/services/structured-chat/last-used-setup';
 import { createStandaloneStructuredRecord, hasStandaloneConversation, listStandaloneStructuredRecords, revealPillChat } from '$lib/services/structured-chat/session-store';
 import { readChatDraft } from '$lib/services/structured-chat/drafts';
 import type { StructuredChatAgent } from '$lib/services/structured-chat/panes';
@@ -92,10 +92,11 @@ export function startStandaloneStructuredChat(opts?: {
     entry.titleAuto && !entry.title && !entry.pinned && entry.lifecycle !== 'working'
     && !entry.settledAt && !entry.snoozedUntil && readChatDraft(entry.id) === null
     && !hasStandaloneConversation(entry));
+  const setup = opts?.provider ? null : newChatSetup(null);
   const record = draft ?? createStandaloneStructuredRecord({
-    provider: opts?.provider ?? pickDefaultStructuredAgent(),
-    model: opts?.model ?? null,
-    effort: opts?.effort ?? null,
+    provider: opts?.provider ?? setup?.provider,
+    model: opts?.model ?? setup?.model,
+    effort: opts?.effort ?? setup?.effort,
   });
   showStandaloneStructuredChat(record.id);
   return record.id;
