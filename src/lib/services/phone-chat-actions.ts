@@ -2,6 +2,8 @@
  * The phone's side of the desktop's chat row actions: where a chat works, filing it
  * away, and merging its worktree. Same rules as the desktop, with results the phone can show.
  */
+import { invoke } from '@tauri-apps/api/core';
+import type { GitBranchInfo } from '$lib/stores/zustand/gitBranch';
 import { get } from '$lib/stores/storeCompat';
 import { chatShowWorkspace, chatSnoozeTimes } from '$lib/stores/chatViewSettings';
 import { closeProjectListChat, projectListChat, selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
@@ -16,6 +18,12 @@ import { archiveStructuredRecord, dismissAwaitingAnswer, listStandaloneStructure
 import { busyChatsInFolder, ensureStandaloneRecordStarted } from '$lib/services/structured-chat/standalone-structured';
 
 export interface PhoneChatProject { id: string; root_path: string }
+
+async function remoteStart(projectId: string) {
+  const info = await invoke<GitBranchInfo>('workspace_git_branches', { projectId }).catch(() => null);
+  if (!info?.current) return null;
+  return [info.upstream, `origin/${info.current}`].find(ref => ref && info.remote.includes(ref)) || null;
+}
 
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
@@ -46,6 +54,7 @@ export async function phoneChatDetails(record: StructuredSessionRecord, project:
     snooze,
     worktree,
     branch,
+    remoteRef: empty ? await remoteStart(project.id) : null,
     target: main?.branch ?? null,
     unmerged: Boolean(unmerged),
     show: get(chatShowWorkspace),
@@ -59,12 +68,19 @@ export async function phoneChatDetails(record: StructuredSessionRecord, project:
 }
 
 /** Pick the folder of a chat that has no messages yet: a listed worktree, or a new one of its own. */
-export async function setPhoneChatWorkspace(record: StructuredSessionRecord, project: PhoneChatProject | undefined, params: { path?: unknown; create?: unknown }): Promise<void> {
+export async function setPhoneChatWorkspace(record: StructuredSessionRecord, project: PhoneChatProject | undefined, params: { path?: unknown; create?: unknown; baseRef?: unknown; onWarning?: (message: string) => void }): Promise<void> {
   if (!project || record.standalone) throw new Error('This chat is not in a project.');
   if (recordItemsSnapshot(record.id).some((item) => item.kind === 'user')) throw new Error('This chat has already started, so it stays where it is.');
   let cwd: string;
   if (params.create === true) {
-    cwd = (await createThreadWorktree({ projectId: project.id, threadId: record.id, title: record.title })).path;
+    const baseRef = params.baseRef;
+    if (baseRef != null && (typeof baseRef !== 'string' || baseRef !== await remoteStart(project.id))) {
+      throw new Error('That remote branch is unavailable. Reopen the chat to refresh the branch choices.');
+    }
+    cwd = (await createThreadWorktree({
+      projectId: project.id, threadId: record.id, title: record.title,
+      ...(typeof baseRef === 'string' ? { baseRef, onWarning: params.onWarning } : {}),
+    })).path;
   } else {
     // Only folders git lists for this project, never a path the phone made up.
     const row = (await refreshProjectWorktrees(project.id, project.root_path)).find((entry) => entry.path === params.path && !entry.missing);

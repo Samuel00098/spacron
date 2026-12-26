@@ -1489,8 +1489,11 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     }
     case 'chats.workspace': {
       const project = await resolvePhoneProject(phoneChat(p.id).projectId);
-      await writePhoneChat(p.id, (record) => setPhoneChatWorkspace(record, project, p));
-      return phoneChatDetails(phoneChat(p.id), project, false);
+      let warning: string | undefined;
+      await writePhoneChat(p.id, (record) => setPhoneChatWorkspace(record, project, {
+        ...p, onWarning: (message) => { warning = message; },
+      }));
+      return { ...await phoneChatDetails(phoneChat(p.id), project, false), warning };
     }
     case 'chats.merge': {
       const project = await resolvePhoneProject(phoneChat(p.id).projectId);

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
+  branches: vi.fn(async () => ({ current: 'main', upstream: 'team/main', remote: ['team/main', 'origin/main'] })),
   update: vi.fn(), rename: vi.fn(() => true), archive: vi.fn(() => true), move: vi.fn(async () => true), items: vi.fn((): { kind: string }[] => []),
   rows: vi.fn(async () => [
     { path: '/app', name: 'app', branch: 'main', is_main: true, missing: false },
@@ -9,6 +10,7 @@ const m = vi.hoisted(() => ({
   merge: vi.fn(), branch: vi.fn(async () => 'fix-login' as string | null), unmerged: vi.fn(async () => ({ branch: 'fix-login' })), busy: vi.fn((): unknown[] => []),
   create: vi.fn(async () => ({ path: '/app/.spacron/worktrees/new' })),
 }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: m.branches }));
 vi.mock('$lib/stores/storeCompat', () => ({
   get: (value: unknown) => value,
   writable: (value: unknown) => ({ subscribe: () => () => {}, set: () => {}, update: () => {}, value }),
@@ -71,6 +73,16 @@ describe('phone chat actions', () => {
     expect(m.move).toHaveBeenLastCalledWith('c1', '/app/.spacron/worktrees/new');
     m.items.mockReturnValue([{ kind: 'user' }]);
     await expect(setPhoneChatWorkspace(chat(), project, { create: true })).rejects.toThrow('already started');
+    expect(m.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the tracked remote and rejects stale choices before creating a worktree', async () => {
+    expect(await phoneChatDetails(chat(), project, false)).toMatchObject({ remoteRef: 'team/main' });
+    const params = { create: true, baseRef: 'team/main' };
+    await setPhoneChatWorkspace(chat(), project, params);
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ baseRef: 'team/main' }));
+    m.branches.mockResolvedValueOnce({ current: 'main', upstream: '', remote: [] });
+    await expect(setPhoneChatWorkspace(chat(), project, params)).rejects.toThrow('unavailable');
     expect(m.create).toHaveBeenCalledTimes(1);
   });
 

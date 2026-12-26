@@ -403,7 +403,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [expectsPlace, setExpectsPlace] = useState({ bar: true, row: true });
   const setPlace = (id: string, value: ChatPlace) => setPlaces((current) => ({ ...current, [id]: value }));
   const [placeVersion, setPlaceVersion] = useState(0);
-  const [newWorktreeFor, setNewWorktreeFor] = useState<string | null>(null);
+  const [worktreeDraft, setWorktreeDraft] = useState<{ id: string; baseRef?: string } | null>(null);
   const [creatingWorktree, setCreatingWorktree] = useState(false);
   const [merging, setMerging] = useState(false);
   // A chat made here is known to be empty before its history has loaded.
@@ -872,7 +872,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   };
   // Where the open chat works. Older desktops do not answer this; nothing is shown then.
   const openPlace = openChatId ? places[openChatId] : undefined;
-  const newWorktree = newWorktreeFor !== null && newWorktreeFor === openChatId;
+  const newWorktree = worktreeDraft !== null && worktreeDraft.id === openChatId;
   const openChatBusy = Boolean(activeChat?.busy);
   useEffect(() => {
     if (!openChat || openChat.bot) return;
@@ -928,9 +928,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (opts?.createWorktreeFirst) {
         setCreatingWorktree(true);
         try {
-          const value = await chatCall<ChatPlace>('chats.workspace', { create: true });
+          const value = await chatCall<ChatPlace & { warning?: string }>('chats.workspace', { create: true, baseRef: worktreeDraft?.baseRef });
           setPlace(targetId, value);
-          setNewWorktreeFor(null);
+          if (value.warning) Alert.alert('Worktree created', value.warning);
+          setWorktreeDraft(null);
         } finally { setCreatingWorktree(false); }
       }
       const next = await chatCall<ChatState & { title?: string }>('chats.terminal', {
@@ -1906,7 +1907,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               : !openPlace ? (newThread ? expectsPlace.bar : expectsPlace.row && !shortLandscape) ? <View style={{ height: newThread ? 30 : 24 }} /> : null
               : !openPlace.project ? null
               : newThread && openPlace.options?.length ? <WorkspaceBar place={openPlace} theme={t} newWorktree={newWorktree} disabled={creatingWorktree}
-                onNewWorktree={(value) => setNewWorktreeFor(value ? openChat.id : null)}
+                baseRef={newWorktree ? worktreeDraft.baseRef : undefined}
+                onNewWorktree={(value, baseRef) => setWorktreeDraft(value ? { id: openChat.id, baseRef } : null)}
                 onChoose={async (id) => {
                   if (!preview) { setPlace(openChat.id, await chatCall<ChatPlace>('chats.workspace', { path: id })); return; }
                   const options = openPlace.options?.map((option) => ({ ...option, selected: option.id === id }));
@@ -1960,7 +1962,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 const id = Date.now().toString();
                 if (newWorktree && openPlace) {
                   setPlace(openChat.id, { ...openPlace, worktree: 'new-thread', branch: 'new-thread', unmerged: false });
-                  setNewWorktreeFor(null);
+                  setWorktreeDraft(null);
                 }
                 setSampleMessages((items) => [...items, { id, kind: 'user', text:display, images, at: Date.now() }, {
                   id: `${id}-reply`, kind: 'assistant', at: Date.now(), author: openChat.bot ? openChat.title : activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
@@ -1970,9 +1972,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 if (newWorktree && newThread) {
                   setCreatingWorktree(true);
                   try {
-                    const value = await chatCall<ChatPlace>('chats.workspace', { create: true });
+                    const value = await chatCall<ChatPlace & { warning?: string }>('chats.workspace', { create: true, baseRef: worktreeDraft?.baseRef });
                     setPlace(targetId, value);
-                    setNewWorktreeFor(null);
+                    if (value.warning) Alert.alert('Worktree created', value.warning);
+                    setWorktreeDraft(null);
                   } finally { setCreatingWorktree(false); }
                 }
                 const queueing = Boolean(shouldQueue || activeChat?.busy);
