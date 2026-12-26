@@ -203,6 +203,50 @@ describe('structured session store', () => {
     expect(get(structuredSessions)[snoozed.id]).toBeDefined();
   });
 
+  it('says a chat waits on the user, not done, while a question is open', async () => {
+    const { agentTurnStates } = await import('$lib/stores/agentTurnState');
+    const { noteTurnReport } = await import('./turn-reports');
+    const phase = () => get(agentTurnStates)[1]?.phase;
+    const user = { id: 'u', kind: 'user', text: 'hello' };
+    terminal.sessions = [{ id: 1, isRunning: true }];
+    fake.set(1, { status: 'ready', error: null, items: [], models: [], model: 'gpt', effort: null, access: 'ask', threadId: null, approvals: [], contextUsed: null, contextWindow: null });
+    panes.markStructuredChatPane(1, 'codex');
+    const turn = async (text: string) => {
+      fake.set(1, { status: 'working', items: [user], approvals: [] });
+      await tick();
+      expect(phase()).toBe('working');
+      return async () => {
+        fake.set(1, { status: 'ready', items: [user, { id: 'a', kind: 'assistant', text }], approvals: [] });
+        await tick();
+      };
+    };
+
+    // Asked through the protocol, mid-turn.
+    let end = await turn('Built it.');
+    fake.set(1, { approvals: [{ requestId: 0, kind: 'other', title: 'Which?', detail: null, questions: [] }] });
+    await tick();
+    expect(phase()).toBe('blocked');
+    await end();
+    expect(phase()).toBe('finished');
+
+    // Asked in the reply itself, which opens a question card; the agent's own "done" does not hide it.
+    end = await turn('I found two ways.\n\nWhich option should I use?\n- Fast\n- Safe');
+    noteTurnReport(1, 'done', 'All set');
+    await end();
+    expect(phase()).toBe('blocked');
+
+    // Asked in prose the card cannot show, but reported.
+    end = await turn('Tell me the name.');
+    noteTurnReport(1, 'needs_input', 'What is the name?');
+    await end();
+    expect(phase()).toBe('blocked');
+
+    // A report never leaks into the next turn.
+    end = await turn('Built it.');
+    await end();
+    expect(phase()).toBe('finished');
+  });
+
   it('creates a record for a new structured pane and journals its conversation', async () => {
     terminal.sessions = [{ id: 1, isRunning: true }];
     fake.set(1, { status: 'ready', error: null, items: [], models: [], model: 'gpt', effort: null, access: 'ask', threadId: null, approvals: [], contextUsed: null, contextWindow: null });

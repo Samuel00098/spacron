@@ -119,6 +119,8 @@ export function syncStructuredTurn(
   sessionId: number,
   state: StructuredTurnSnapshot,
   previous: StructuredTurnSnapshot | null,
+  /** What the agent itself made of the turn that just ended. */
+  outcome?: 'needs_input' | 'done' | 'failed',
 ): void {
   const task = taskLine([...state.items].reverse().find((item) => item.kind === 'user')?.text);
   const ran = previous !== null && (previous.status === 'working' || previous.approvals.length > 0);
@@ -127,7 +129,8 @@ export function syncStructuredTurn(
       : state.status === 'working' ? 'working'
         : state.status === 'failed' ? 'failed'
           : ran && state.stoppedTurn?.reason !== 'interrupted'
-            ? (state.stoppedTurn?.reason === 'error' ? 'failed' : 'finished')
+            ? (state.stoppedTurn?.reason === 'error' || outcome === 'failed' ? 'failed'
+              : outcome === 'needs_input' ? 'blocked' : 'finished')
             : ran || previous === null ? 'idle'
               : null;
   if (!phase) return;
@@ -139,6 +142,14 @@ export function syncStructuredTurn(
       ...all,
       [sessionId]: { phase, since: keepSince && prev ? prev.since : Date.now(), task },
     };
+  });
+}
+
+/** The user skipped a question the turn ended on: nothing waits on them now. */
+export function noteStructuredQuestionSkipped(sessionId: number): void {
+  agentTurnStates.update((all) => {
+    const prev = all[sessionId];
+    return prev?.phase === 'blocked' ? { ...all, [sessionId]: { ...prev, phase: 'idle', since: Date.now() } } : all;
   });
 }
 

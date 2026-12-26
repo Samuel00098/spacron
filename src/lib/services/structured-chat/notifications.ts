@@ -22,6 +22,7 @@ import { markStructuredChatUnread, structuredChatPreset } from './panes';
 import { clearAwayNeed, noteAwayEvent, type AwayOutcome } from '$lib/services/away-log';
 import { recordForPane, subscribeStructuredEvents } from './session-store';
 import type { StructuredEvent } from './event-journal';
+import { clearTurnReport, noteTurnReport, turnReport } from './turn-reports';
 import { projectListChat, selectedStandaloneChatId, standaloneChatOpen } from '$lib/stores/projectListChatOpen';
 import { arenaOpen, botsOpen } from '$lib/stores/arenaOpen';
 
@@ -32,17 +33,13 @@ let unsubscribe: (() => void) | null = null;
 const knownApprovals = new Set<string>();
 // Track recent failures to avoid double-pinging when turn.interrupted + error fire together
 const recentFailures = new Map<number, number>();
-// What an agent said through `report_status` this turn, held until the turn ends
-const turnReports = new Map<number, { state: 'needs_input' | 'done' | 'failed'; detail: string }>();
-
 /** Keep a chat's own report so its end-of-turn notification can say it. */
 export function noteStructuredChatReport(
   paneId: number,
   state: 'working' | 'needs_input' | 'done' | 'failed',
   detail: string,
 ): void {
-  if (state === 'working') turnReports.delete(paneId);
-  else turnReports.set(paneId, { state, detail: detail.trim() });
+  noteTurnReport(paneId, state, detail);
 }
 
 export function getStructuredPaneAgentName(paneId: number): string {
@@ -100,9 +97,14 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
   const shouldAnnounce = announceAgentCompletions ? get(announceAgentCompletions) : false;
   const shouldSpeak = speakAgentCompletions ? get(speakAgentCompletions) : false;
 
-  const report = turnReports.get(paneId);
+  const report = turnReport(paneId);
   if (event.type === 'turn.started' || event.type === 'turn.completed' || event.type === 'turn.interrupted' || event.type === 'error') {
-    turnReports.delete(paneId);
+    clearTurnReport(paneId);
+  }
+  // Request ids start over with each agent process, so they only tell requests
+  // of one chat's turn apart.
+  if (event.type === 'turn.started') {
+    for (const key of knownApprovals) if (key.startsWith(`${paneId}:`)) knownApprovals.delete(key);
   }
 
   if (event.type === 'turn.completed') {
@@ -141,8 +143,9 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
 
   if (event.type === 'approval.requested') {
     const reqId = String(event.payload.requestId ?? '');
-    if (reqId && knownApprovals.has(reqId)) return;
-    if (reqId) knownApprovals.add(reqId);
+    const reqKey = `${paneId}:${reqId}`;
+    if (reqId && knownApprovals.has(reqKey)) return;
+    if (reqId) knownApprovals.add(reqKey);
     logAway('needs', typeof event.payload.title === 'string' ? event.payload.title : '');
     inbox('note', `Needs input: ${chatTitle(record) ?? agentName}`);
 
@@ -248,5 +251,5 @@ export function resetStructuredChatNotificationsForTesting(): void {
   started = false;
   knownApprovals.clear();
   recentFailures.clear();
-  turnReports.clear();
+  clearTurnReport();
 }

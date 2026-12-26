@@ -91,6 +91,7 @@ import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AskCard, InlineAnswerReceipt } from './AskCard';
 import { HolidaySnow } from '$lib/components/shared/HolidaySnow';
 import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
+import { noteStructuredQuestionSkipped } from '$lib/stores/agentTurnState';
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { useSessionVisuals } from '$lib/services/structured-chat/visuals';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
@@ -1483,6 +1484,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
               onSubmit={(answers) => submitTextAsk(textAsk, answers)}
               onSkip={() => {
                 dismissTextAsk(textAsk.key);
+                noteStructuredQuestionSkipped(sessionId);
                 requestAnimationFrame(() => textareaRef.current?.focus());
               }}
             />

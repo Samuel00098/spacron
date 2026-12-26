@@ -258,6 +258,17 @@ describe('structured chat notifications', () => {
       );
     });
 
+    it('alerts again when another chat, or a later turn, reuses a request id', () => {
+      const event = makeEvent('approval.requested', { requestId: 0, title: 'Which one?' });
+
+      handleStructuredNotificationEvent(1, event);
+      handleStructuredNotificationEvent(2, event);
+      handleStructuredNotificationEvent(1, makeEvent('turn.started', {}));
+      handleStructuredNotificationEvent(1, event);
+
+      expect(mockPlayNudge).toHaveBeenCalledTimes(3);
+    });
+
     it('deduplicates repeat approval events with the same requestId', () => {
       const event = makeEvent('approval.requested', { requestId: 'req-dup', title: 'File edit' });
 

@@ -2257,7 +2257,10 @@ function watchTurnAlerts(): void {
     const record = recordForPane(paneId);
     if (!record || record.side) return;
     if (event.type === 'turn.completed') {
-      sendAlert(`pane:${paneId}:finished`, 'finished', `${label(paneId)} ${ALERT_TEXT.finished}`);
+      // The turn's phase is already settled: it may have ended on a question.
+      const phase = get(agentTurnStates)[paneId]?.phase;
+      const kind: AlertKind = phase === 'blocked' ? 'needs_input' : phase === 'failed' ? 'failed' : 'finished';
+      sendAlert(`pane:${paneId}:${kind}`, kind, `${label(paneId)} ${ALERT_TEXT[kind]}`);
       scheduleChatQueueDrain(record.id);
     } else if (event.type === 'approval.requested') {
       sendAlert(`pane:${paneId}:needs_input`, 'needs_input', `${label(paneId)} ${ALERT_TEXT.needs_input}`);

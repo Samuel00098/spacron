@@ -65,6 +65,7 @@ import {
   type StructuredEvent,
 } from './event-journal';
 import { startStructuredChatNotifications } from './notifications';
+import { clearTurnReport, settleTurnReport } from './turn-reports';
 import {
   __resetStructuredVisualsForTests,
   bindStructuredVisualsKey,
@@ -641,7 +642,11 @@ function recordState(paneId: number): void {
   });
   const added = journal.record(drafts);
   // The Agent Fleet and everything else that asks "is it working?" reads this.
-  syncStructuredTurn(paneId, state, attachment.last);
+  const wasWorking = attachment.last?.status === 'working';
+  if (state.status === 'working' && !wasWorking) clearTurnReport(paneId);
+  const report = wasWorking && state.status === 'ready' && !state.stoppedTurn
+    ? settleTurnReport(paneId, state.items) : undefined;
+  syncStructuredTurn(paneId, state, attachment.last, report?.state);
   // A standalone chat drives its own browser, under its workspace's name.
   const busy = (s: typeof state) => s.status === 'working' || s.approvals.length > 0;
   if ((record.arenaMetrics || record.standalone) && attachment.last && busy(attachment.last) && !busy(state)) {

@@ -3,6 +3,7 @@ import { get } from '$lib/stores/storeCompat';
 import {
   agentTurnStates,
   noteAgentPrompted,
+  noteStructuredQuestionSkipped,
   syncStructuredTurn,
   type StructuredTurnSnapshot,
 } from './agentTurnState';
@@ -53,6 +54,17 @@ describe('structured chat turn state', () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  it('waits on the user when the turn ended on a question, until it is skipped', () => {
+    syncStructuredTurn(1, chat('ready'), chat('working'), 'needs_input');
+    expect(phase()).toBe('blocked');
+    syncStructuredTurn(1, chat('ready'), chat('ready'));
+    expect(phase()).toBe('blocked');
+    noteStructuredQuestionSkipped(1);
+    expect(phase()).toBe('idle');
+    syncStructuredTurn(1, chat('ready'), chat('working'), 'failed');
+    expect(phase()).toBe('failed');
   });
 
   it('tells an error and an interrupt apart from a finish', () => {

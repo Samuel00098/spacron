@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backgroundTasksFrom, contextUsageFrom, extractClaudeBackgroundTaskMeta, promptTokensFrom } from './claude-session';
+import { backgroundTasksFrom, contextUsageFrom, endedBackgroundTask, extractClaudeBackgroundTaskMeta, promptTokensFrom } from './claude-session';
 
 // Trimmed from a live `get_context_usage` response (Claude CLI, 2026-11-21).
 const live = {
@@ -97,5 +97,26 @@ describe('Claude background tasks', () => {
       outputFile: 'C:\\Users\\me\\AppData\\Local\\Temp\\claude\\tasks\\b64t2jxcl.output',
       toolUseId: 'toolu_2',
     }]);
+  });
+
+  it('knows when a background task is over', () => {
+    const frame = { type: 'system', subtype: 'task_notification', task_id: 'b5k', status: 'completed' };
+    expect(endedBackgroundTask(frame)).toBe('b5k');
+    expect(endedBackgroundTask({ ...frame, status: 'running' })).toBeNull();
+    expect(endedBackgroundTask({ ...frame, subtype: 'task_progress' })).toBeNull();
+  });
+
+  it('stops the output path before the sentence the CLI writes after it', () => {
+    const path = 'C:\\Users\\JO DOE\\AppData\\Local\\Temp\\claude\\s.1\\tasks\\b5k.output';
+    expect(extractClaudeBackgroundTaskMeta({
+      type: 'user',
+      message: {
+        content: [{
+          type: 'tool_result',
+          tool_use_id: 'toolu_3',
+          content: `Command running in background with ID: b5k. Output is being written to: ${path}. You will be notified when it completes. To check interim output, use Read on that file path.\nSession cwd remains C:\\x`,
+        }],
+      },
+    })).toEqual([{ id: 'b5k', outputFile: path, toolUseId: 'toolu_3' }]);
   });
 });

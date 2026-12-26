@@ -24,7 +24,8 @@ function TaskOutput({ task, streamed }: { task: StructuredBackgroundTask; stream
         setFileText(text);
         setError(null);
       } catch (reason) {
-        if (!stopped) setError(String(reason));
+        // No file yet, or already cleaned up: nothing the user can act on.
+        if (!stopped) setError(/does not exist/i.test(String(reason)) ? null : String(reason));
       }
     };
     void read();

@@ -637,6 +637,13 @@ export function backgroundTasksFrom(frame: Json): StructuredBackgroundTask[] {
   });
 }
 
+/** The task a `task_notification` says is over, if it says so. */
+export function endedBackgroundTask(frame: Json): string | null {
+  if (frame.type !== 'system' || frame.subtype !== 'task_notification') return null;
+  if (!['completed', 'failed', 'stopped', 'killed'].includes(str(frame.status) ?? '')) return null;
+  return str(frame.task_id) ?? str(frame.taskId);
+}
+
 const CLAUDE_BG_ID_RE = /\bbackground\b[^.\r\n]*?\bID:\s*([A-Za-z0-9_-]+)/i;
 const CLAUDE_BG_OUTPUT_RE = /Output(?:\s+is\s+being\s+written\s+to|\s+file)?:\s*([^\r\n]+)/i;
 
@@ -683,7 +690,8 @@ export function extractClaudeBackgroundTaskMeta(
       const idMatch = CLAUDE_BG_ID_RE.exec(body);
       const outMatch = CLAUDE_BG_OUTPUT_RE.exec(body);
       if (idMatch?.[1] && outMatch?.[1]) {
-        const outputFile = outMatch[1].trim().replace(/[.)]+$/, '');
+        // The CLI goes on after the path: "….output. You will be notified when…".
+        const outputFile = (/^.*?\.output(?![\w\\/])/.exec(outMatch[1])?.[0] ?? outMatch[1]).trim().replace(/[.)]+$/, '');
         if (outputFile) {
           results.push({ id: idMatch[1], outputFile, toolUseId: str(part.tool_use_id) ?? undefined });
         }
@@ -868,6 +876,11 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
       };
     });
     stores.update(sessionId, { backgroundTasks: tasks });
+  }
+  // A finished task leaves the box even if no new live set follows.
+  const endedTask = endedBackgroundTask(value);
+  if (endedTask && stores.get(sessionId)?.backgroundTasks?.some((task) => task.id === endedTask)) {
+    stores.update(sessionId, (s) => ({ backgroundTasks: s.backgroundTasks?.filter((task) => task.id !== endedTask) }));
   }
   if (type === 'assistant') {
     const used = promptTokensFrom(value);
