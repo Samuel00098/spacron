@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ChatLayout } from './chatLayoutMemory';
 
 const layout = (over: Partial<ChatLayout> = {}): ChatLayout => ({
@@ -16,6 +16,24 @@ beforeEach(() => {
     removeItem: (key: string) => { data.delete(key); },
   });
   vi.resetModules();
+});
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('updates expansion immediately, defers storage, and flushes on page hide', async () => {
+  const idle = vi.fn(() => 42);
+  vi.stubGlobal('requestIdleCallback', idle);
+  vi.stubGlobal('cancelIdleCallback', vi.fn());
+  const memory = await import('./chatLayoutMemory');
+  memory.saveChatLayout('a', layout());
+  const before = localStorage.getItem('spacron.chatLayouts.v1');
+  memory.saveChatLayout('a', layout({ expanded: true }));
+  expect(memory.loadChatLayout('a')?.expanded).toBe(true);
+  expect(idle).toHaveBeenCalledOnce();
+  expect(localStorage.getItem('spacron.chatLayouts.v1')).toBe(before);
+  window.dispatchEvent(new Event('pagehide'));
+  vi.resetModules();
+  expect((await import('./chatLayoutMemory')).loadChatLayout('a')?.expanded).toBe(true);
 });
 
 it('keeps each chat its own layout, across a reload', async () => {

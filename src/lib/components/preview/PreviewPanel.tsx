@@ -1718,7 +1718,8 @@ export default function PreviewPanel() {
   const viewportOverflowsY = deviceMode && viewportSize.height * viewportScale > stageSize.height;
 
   useEffect(() => {
-    if (!stageEl) return;
+    // Desktop pages fill the stage in CSS. Only emulated devices need a fit scale.
+    if (!deviceMode || !stageEl) return;
     const measure = () => {
       // clientWidth/Height include padding, and the stage is padded so the drag
       // handles have room to sit outside the frame. Fitting against the padded
@@ -1735,7 +1736,7 @@ export default function PreviewPanel() {
     const observer = new ResizeObserver(measure);
     observer.observe(stageEl);
     return () => observer.disconnect();
-  }, [stageEl]);
+  }, [stageEl, deviceMode]);
 
   // Edge/corner drag, in the page's own pixels: the pointer moves in screen
   // pixels, so the delta is divided by the scale the frame is drawn at.

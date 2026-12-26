@@ -72,18 +72,39 @@ export function loadChatReview(chatId: string): ChatDiffRequest | null {
   return reviews.get(chatId) ?? null;
 }
 
-export function saveChatLayout(chatId: string, layout: ChatLayout, review: ChatDiffRequest | null = null): void {
-  if (review) reviews.set(chatId, review);
-  else reviews.delete(chatId);
-  const entries = Object.entries({ ...readAll(), [chatId]: { ...layout, updatedAt: Date.now() } })
-    .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-    .slice(0, MAX_SAVED_CHATS);
-  cache = Object.fromEntries(entries);
+let pendingWrite: number | undefined;
+
+function writeLayouts(): void {
+  if (pendingWrite !== undefined) {
+    window.cancelIdleCallback(pendingWrite);
+    window.removeEventListener('pagehide', writeLayouts);
+    pendingWrite = undefined;
+  }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
   } catch {
     // The in-memory copy still works for this session.
   }
+}
+
+export function saveChatLayout(chatId: string, layout: ChatLayout, review: ChatDiffRequest | null = null): void {
+  if (review) reviews.set(chatId, review);
+  else reviews.delete(chatId);
+  const previous = readAll()[chatId];
+  const entries = Object.entries({ ...readAll(), [chatId]: { ...layout, updatedAt: Date.now() } })
+    .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+    .slice(0, MAX_SAVED_CHATS);
+  cache = Object.fromEntries(entries);
+  // A thread switch can read the new size immediately. Let Chromium paint
+  // the resized page before serializing up to 200 layouts on the UI thread.
+  if (previous && previous.expanded !== layout.expanded && typeof requestIdleCallback === 'function') {
+    if (pendingWrite === undefined) {
+      window.addEventListener('pagehide', writeLayouts);
+      pendingWrite = window.requestIdleCallback(writeLayouts, { timeout: 250 });
+    }
+    return;
+  }
+  writeLayouts();
 }
 
 /**
