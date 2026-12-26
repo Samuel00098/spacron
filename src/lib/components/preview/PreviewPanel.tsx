@@ -70,7 +70,7 @@ import DesignModePanel from './DesignModePanel';
 import BugRecorderPanel from './BugRecorderPanel';
 import { BrowserProfiles } from './BrowserProfiles';
 import { browserProfiles, isProfilePartition, sharedPartition } from '$lib/stores/browserProfiles';
-import ElectronBrowserHost from './ElectronBrowserHost';
+import ElectronBrowserHost, { type BrowserTabNav } from './ElectronBrowserHost';
 import { startBugRecording } from '$lib/stores/bugRecorder';
 import { isLocalAppUrl } from '$lib/services/bugRecorderTypes';
 import PreviewAnnotationOverlay from './PreviewAnnotationOverlay';
@@ -454,9 +454,7 @@ export default function PreviewPanel() {
   const [preserveConsoleLog, setPreserveConsoleLog] = useProjectPanelState('preview.preserveConsoleLog', preserveConsoleSetting);
   useEffect(() => setPreserveConsoleLog(preserveConsoleSetting), [preserveConsoleSetting, setPreserveConsoleLog]);
   const [tabLoadState, setTabLoadState] = useState<Record<string, TabLoadState>>({});
-  const [electronNavState, setElectronNavState] = useState<
-    Record<string, { canGoBack: boolean; canGoForward: boolean }>
-  >({});
+  const [electronNavState, setElectronNavState] = useState<Record<string, BrowserTabNav>>({});
   const [electronNavNonces, setElectronNavNonces] = useState<Record<string, number>>({});
 
   useEffect(() => {
@@ -475,6 +473,15 @@ export default function PreviewPanel() {
   const previewThemeLabel = previewThemeMode === 'system' ? `Follow app (${effectivePreviewTheme})` : previewThemeMode;
 
   const tabListRef = useAction<HTMLDivElement>(scrollPreviewTabs);
+  useEffect(() => {
+    const list = tabListRef.current;
+    const active = list?.querySelector('.preview-tab.active');
+    if (!list || !active) return;
+    const tab = active.getBoundingClientRect();
+    const strip = list.getBoundingClientRect();
+    if (tab.left < strip.left) list.scrollLeft += tab.left - strip.left;
+    else if (tab.right > strip.right) list.scrollLeft += tab.right - strip.right;
+  }, [activeTabId, tabListRef]);
 
   const activeTab = useMemo(() => (tabs || []).find((tab) => tab.id === activeTabId) ?? null, [tabs, activeTabId]);
   const electronMode = isElectronRuntime();
@@ -1985,33 +1992,46 @@ export default function PreviewPanel() {
     >
       <div className="preview-tabs">
         <div className="preview-tab-list" ref={tabListRef}>
-          {(tabs || []).map((tab) => (
-            <button
-              key={tab.id}
-              className={`preview-tab${tab.id === activeTabId ? ' active' : ''}`}
-              onClick={() => activateTab(tab.id)}
-              title={tab.url}
-            >
-              <span className="preview-tab-title">{tab.title}</span>
-              <span
-                className="preview-tab-close"
-                role="button"
-                tabIndex={0}
-                onClick={(event) => closeTab(event, tab.id)}
-                onKeyDown={(event) => handleCloseTabKeydown(event, tab.id)}
-                aria-label={`Close ${tab.title}`}
+          {(tabs || []).map((tab) => {
+            const nav = electronNavState[tab.id];
+            const title = nav?.title && nav.title !== 'about:blank' ? nav.title : tab.title;
+            return (
+              <button
+                key={tab.id}
+                className={`preview-tab${tab.id === activeTabId ? ' active' : ''}`}
+                onClick={() => activateTab(tab.id)}
+                aria-current={tab.id === activeTabId ? 'page' : undefined}
+                title={title === tab.url ? title : title + '\n' + tab.url}
               >
-                ×
-              </span>
-            </button>
-          ))}
-          <button className="preview-tab-add" onClick={openNewTab} title="New preview tab" aria-label="New preview tab">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
-          </button>
+                <span className="preview-tab-icon" aria-hidden="true">
+                  {nav?.favicon && /^(https:\/\/|data:image\/)/i.test(nav.favicon) && (
+                    <img key={nav.favicon} src={nav.favicon} alt="" referrerPolicy="no-referrer"
+                      onError={(event) => { event.currentTarget.hidden = true; }} />
+                  )}
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" />
+                  </svg>
+                </span>
+                <span className="preview-tab-title">{title}</span>
+                <span
+                  className="preview-tab-close"
+                  role="button"
+                  tabIndex={0}
+                  onClick={(event) => closeTab(event, tab.id)}
+                  onKeyDown={(event) => handleCloseTabKeydown(event, tab.id)}
+                  aria-label={`Close ${title}`}
+                >
+                  ×
+                </span>
+              </button>
+            );
+          })}
         </div>
+        <button className="preview-tab-add" onClick={openNewTab} title="New preview tab" aria-label="New preview tab">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
         <button
           type="button"
           className={`preview-dev-btn${proxyStartedValue ? ' is-running' : ''}`}
@@ -2685,7 +2705,9 @@ export default function PreviewPanel() {
                           if (
                             existing &&
                             existing.canGoBack === nav.canGoBack &&
-                            existing.canGoForward === nav.canGoForward
+                            existing.canGoForward === nav.canGoForward &&
+                            existing.title === nav.title &&
+                            existing.favicon === nav.favicon
                           ) {
                             return prev;
                           }

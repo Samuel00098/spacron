@@ -16,116 +16,136 @@
   container-type: inline-size;
 }
 
+.preview-panel {
+  --tab-strip: #dfe5ef;
+  --tab-surface: #f7f9fc;
+  --tab-ink: #233147;
+}
+
+.preview-panel[data-preview-theme-mode='dark'] {
+  --tab-strip: #182131;
+  --tab-surface: #323c4e;
+  --tab-ink: #edf2fb;
+}
+
 .preview-panel .preview-tabs {
-  height: 36px;
-  /* Transparent chrome — the frosted aux panel behind shows through. */
-  background: transparent;
-  border-bottom: 1px solid var(--border);
+  height: 40px;
+  background: var(--tab-strip);
+  color: var(--tab-ink);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 8px 0 10px;
+  gap: 6px;
+  padding-right: 8px;
   flex-shrink: 0;
 }
 
 .preview-panel .preview-tab-list {
-  flex: 0 1 auto;
   min-width: 0;
+  height: 100%;
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-end;
+  padding: 0 6px;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior: none;
-  /* Allow Chromium to use the custom scrollbar size despite the global color rule. */
-  scrollbar-color: auto;
-}
-
-.preview-panel .preview-tab-list::-webkit-scrollbar {
-  height: 2px;
-}
-
-.preview-panel .preview-tab-list::-webkit-scrollbar-button {
-  display: none;
-}
-
-.preview-panel .preview-tab-list::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: var(--border);
+  scrollbar-width: none;
 }
 
 .preview-panel .preview-tab {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 220px;
-  height: 28px;
-  padding: 0 8px 0 10px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
-  color: var(--text-secondary);
+  gap: 7px;
+  flex: 0 1 232px;
+  width: 232px;
+  min-width: 106px;
+  height: 34px;
+  padding: 0 7px 4px 10px;
+  border-radius: 11px 11px 0 0;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--tab-ink) 85%, transparent);
   cursor: pointer;
-  flex-shrink: 0;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.preview-panel .preview-tab:not(.active):has(+ .preview-tab:not(.active))::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  height: 16px;
+  width: 1px;
+  background: color-mix(in srgb, var(--tab-ink) 22%, transparent);
 }
 
 .preview-panel .preview-tab:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  background: color-mix(in srgb, var(--tab-ink) 7%, transparent);
 }
 
 .preview-panel .preview-tab.active {
-  background: color-mix(in srgb, var(--bg-primary) 55%, transparent);
-  border-color: var(--border);
-  color: var(--text-primary);
+  z-index: 1;
+  background: var(--tab-surface);
+  color: var(--tab-ink);
 }
 
+/* The active tab curves out into the toolbar at both bottom corners. */
+.preview-panel .preview-tab.active::before,
+.preview-panel .preview-tab.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  background: radial-gradient(circle at top left, transparent 8.5px, var(--tab-surface) 9px);
+}
+.preview-panel .preview-tab.active::before { right: 100%; }
+.preview-panel .preview-tab.active::after { left: 100%; transform: scaleX(-1); }
+
+.preview-panel .preview-tab-icon {
+  display: grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.preview-panel .preview-tab-icon > * { width: 16px; height: 16px; object-fit: contain; }
+.preview-panel .preview-tab-icon img:not([hidden]) + svg { display: none; }
+
 .preview-panel .preview-tab-title {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: left;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 400;
 }
 
-.preview-panel .preview-tab-close {
+.preview-panel :is(.preview-tab-close, .preview-tab-add) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  color: var(--text-muted);
-  font-size: 13px;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--tab-ink);
+  font-size: 16px;
   line-height: 1;
-  flex-shrink: 0;
-}
-
-.preview-panel .preview-tab-close:hover {
-  background: rgba(248, 113, 113, 0.12);
-  color: var(--error);
+  cursor: pointer;
 }
 
 .preview-panel .preview-tab-add {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  width: 28px;
+  height: 28px;
 }
 
-.preview-panel .preview-tab-add:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+.preview-panel :is(.preview-tab-close, .preview-tab-add):hover {
+  background: color-mix(in srgb, var(--tab-ink) 14%, transparent);
 }
 
 /* Local dev preview toggle, pinned to the far right of the tab row. */
@@ -471,12 +491,6 @@
   --surface-menu: rgb(var(--preview-wallpaper-tint));
 }
 
-.preview-panel[data-preview-theme-source='light'] .preview-tabs,
-.preview-panel[data-preview-theme-source='light'] .browser-bar,
-.preview-panel[data-preview-theme-source='dark'] .preview-tabs,
-.preview-panel[data-preview-theme-source='dark'] .browser-bar {
-  background: var(--bg-primary);
-}
 
 .preview-panel[data-preview-theme-source='light'] .preview-content,
 .preview-panel[data-preview-theme-source='dark'] .preview-content {
@@ -1820,7 +1834,7 @@
 
 @container (max-width: 480px) {
   .preview-panel .preview-tabs {
-    padding-inline: 8px;
+    padding-right: 6px;
     gap: 6px;
   }
 
@@ -2050,13 +2064,7 @@
    The browser's chrome (tabs, address bar, console and device controls) takes
    the panel's own dark colour; fields get the flat Settings outline. The page
    being previewed is untouched. */
-.preview-panel :is(.preview-tab, .preview-address-row),
-.preview-panel[data-preview-theme-source='dark'] .browser-bar {
-  background: transparent;
-}
-.preview-panel .preview-tab.active {
-  background: var(--bg-hover);
-}
+.preview-panel .preview-address-row { background: transparent; }
 .preview-panel :is(.address-bar, .port-input, .console-search, .console-actions button, .console-row-copy, .device-size-input, .device-bar-exit) {
   background: transparent;
   box-shadow: var(--surface-outline) !important;
@@ -2075,6 +2083,7 @@
 /* Browser chrome uses the same compact layout in the room and sidebar. */
 .preview-panel .browser-bar {
   display: flex;
+  background: var(--tab-surface);
   height: 44px;
   min-height: 44px;
   flex-wrap: nowrap;

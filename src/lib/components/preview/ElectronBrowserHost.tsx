@@ -36,6 +36,22 @@ export interface ElectronBrowserTabInput {
   agentAskedAt?: number;
 }
 
+export interface BrowserTabNav {
+  canGoBack: boolean;
+  canGoForward: boolean;
+  title?: string;
+  favicon?: string;
+}
+
+function tabNav(info: SpacronBrowserTabInfo): BrowserTabNav {
+  return {
+    canGoBack: Boolean(info.canGoBack),
+    canGoForward: Boolean(info.canGoForward),
+    title: info.title?.trim(),
+    favicon: info.favicon,
+  };
+}
+
 export interface ElectronBrowserHostProps {
   tabs: ElectronBrowserTabInput[];
   activeTabId: string | null;
@@ -56,7 +72,7 @@ export interface ElectronBrowserHostProps {
   onTabLoadingChange?: (
     tabId: string,
     isLoading: boolean,
-    nav: { canGoBack: boolean; canGoForward: boolean },
+    nav: BrowserTabNav,
   ) => void;
   onTabLoadError?: (
     tabId: string,
@@ -421,9 +437,7 @@ export default function ElectronBrowserHost({
       if (parkedRef.current.has(id)) continue;
       backgroundUpdates.current.delete(id);
       if (!tabIdsRef.current.has(id)) continue;
-      callbacksRef.current.onTabLoadingChange?.(id, Boolean(info.isLoading), {
-        canGoBack: Boolean(info.canGoBack), canGoForward: Boolean(info.canGoForward),
-      });
+      callbacksRef.current.onTabLoadingChange?.(id, Boolean(info.isLoading), tabNav(info));
       if (info.url) callbacksRef.current.onTabNavigated?.(id, info.url, info.title);
     }
   }, [parkedKey]);
@@ -542,10 +556,7 @@ export default function ElectronBrowserHost({
           if (info.url) lastReportedUrlRef.current.set(info.id, info.url);
           return;
         }
-        callbacksRef.current.onTabLoadingChange?.(info.id, Boolean(info.isLoading), {
-          canGoBack: Boolean(info.canGoBack),
-          canGoForward: Boolean(info.canGoForward),
-        });
+        callbacksRef.current.onTabLoadingChange?.(info.id, Boolean(info.isLoading), tabNav(info));
         if (info.url && info.url !== lastReportedUrlRef.current.get(info.id)) {
           lastReportedUrlRef.current.set(info.id, info.url);
           callbacksRef.current.onTabNavigated?.(info.id, info.url, info.title);
