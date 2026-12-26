@@ -1,3 +1,4 @@
+import { registerProfileTools } from './browser/profileTools';
 import { botHookCommand, closeBotHooks } from './botHooks';
 import {
   app,
@@ -1224,6 +1225,7 @@ app.whenReady().then(async () => {
 
   registerDaemonShellHandlers(daemon);
   registerIpcHandlers();
+  await registerProfileTools(() => mainWindow);
 
   await daemon.start({
     isPackaged: app.isPackaged,

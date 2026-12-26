@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '$lib/react/useStore';
-import { loadBoolean } from '$lib/utils/storage';
+import { loadBoolean, loadJson } from '$lib/utils/storage';
 import { activeRemoteId, remoteTarget } from '$lib/stores/remoteWorkspace';
 import {
   botHostState,
@@ -49,6 +49,17 @@ export default function BotsSidebar() {
   const mine = visibleBots(list).sort((a, b) => a.name.localeCompare(b.name));
   const hiddenSet = new Set(hiddenIds);
   const visibleMine = mine.filter((bot) => !hiddenSet.has(bot.id));
+  const [pins, setPins] = useState<string[]>(() => {
+    const stored = loadJson<unknown>('spacron_pinned_bots', []);
+    return Array.isArray(stored) ? stored.filter(id => typeof id === 'string') : [];
+  });
+  function togglePin(id: string) {
+    const next = pins.includes(id) ? pins.filter(pin => pin !== id) : [...pins, id];
+    setPins(next);
+    try { localStorage.setItem('spacron_pinned_bots', JSON.stringify(next)); } catch { /* Current session only. */ }
+  }
+  const pinned = visibleMine.filter(bot => pins.includes(bot.id));
+  const others = visibleMine.filter(bot => !pins.includes(bot.id));
   const hiddenMine = mine.filter((bot) => hiddenSet.has(bot.id));
 
   function expandSection() {
@@ -263,46 +274,60 @@ export default function BotsSidebar() {
         </div>
       </div>
       <div id="bots-sidebar-list" hidden={collapsed}>
-        <button type="button" className={`bots-sidebar-row${open && !selected ? ' active' : ''}`} onClick={() => openBots(null)}>
+        <button type="button" className={`bots-sidebar-row${open && !selected && !groupId ? ' active' : ''}`} onClick={() => openBots(null)}>
           <BotIcon size={13} /><span>All bots</span>
         </button>
-        {groups.map((g) => (
-          <div key={g.id} className={`bots-sidebar-row-wrap${open && groupId === g.id ? ' active' : ''}`}>
-            <button type="button" className={`bots-sidebar-row${open && groupId === g.id ? ' active' : ''}`} onClick={() => openGroup(g.id)} title={g.name}>
-              <span aria-hidden="true">👥</span><span>{g.name}</span>
-            </button>
+        {groups.length > 0 && <div className="bots-shortcuts" role="group" aria-label="Groups">
+          <span>Groups</span>
+          {groups.map((g) => (
+            <div key={g.id} className={`bots-sidebar-row-wrap${open && groupId === g.id ? ' active' : ''}`}>
+              <button type="button" className={`bots-sidebar-row${open && groupId === g.id ? ' active' : ''}`} onClick={() => openGroup(g.id)} title={g.name}>
+                <span aria-hidden="true">👥</span><span>{g.name}</span>
+              </button>
+            </div>
+          ))}
+        </div>}
+        {[pinned, others].map((section, index) => section.length > 0 && (
+          <div key={index} className={index === 0 ? 'bots-shortcuts' : undefined}>
+            {index === 0 && <span>Pinned</span>}
+            {section.map((bot) => {
+              const run = latestRun(state, bot);
+              const active = open && selected === bot.id;
+              return (
+                <div key={bot.id} className={`bots-sidebar-row-wrap${active ? ' active' : ''}`}>
+                  <button type="button" className={`bots-sidebar-row${active ? ' active' : ''}`} aria-current={active ? 'true' : undefined} onClick={() => openBots(bot.id)} title={bot.name}>
+                    <span className="bots-sidebar-avatar">
+                      <BotAvatar avatar={bot.avatar} size={20} />
+                      {(run?.status === 'running' || (bot.enabled && bot.schedule !== 'manual')) && <span className={`bots-dot ${run?.status === 'running' ? 'running' : 'scheduled'}`} aria-hidden="true" />}
+                    </span>
+                    <span>{bot.name}</span>
+                  </button>
+                  <div className="bots-sidebar-row-actions">
+                    <button type="button" aria-label={`${index === 0 ? 'Unpin' : 'Pin'} ${bot.name}`}
+                      title={index === 0 ? 'Unpin bot' : 'Pin bot'} onClick={() => togglePin(bot.id)}>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill={index === 0 ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M8 3h8l-1 8 4 4H5l4-4zM12 15v7" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Hide ${bot.name}`}
+                      title="Hide bot"
+                      onClick={() => hideBot(bot.id)}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
+                        <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
+                        <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                        <line x1="2" y1="2" x2="22" y2="22" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ))}
-        {visibleMine.map((bot) => {
-          const run = latestRun(state, bot);
-          const active = open && selected === bot.id;
-          return (
-            <div key={bot.id} className={`bots-sidebar-row-wrap${active ? ' active' : ''}`}>
-              <button type="button" className={`bots-sidebar-row${active ? ' active' : ''}`} aria-current={active ? 'true' : undefined} onClick={() => openBots(bot.id)} title={bot.name}>
-                <span className="bots-sidebar-avatar">
-                  <BotAvatar avatar={bot.avatar} size={20} />
-                  {(run?.status === 'running' || (bot.enabled && bot.schedule !== 'manual')) && <span className={`bots-dot ${run?.status === 'running' ? 'running' : 'scheduled'}`} aria-hidden="true" />}
-                </span>
-                <span>{bot.name}</span>
-              </button>
-              <div className="bots-sidebar-row-actions">
-                <button
-                  type="button"
-                  aria-label={`Hide ${bot.name}`}
-                  title="Hide bot"
-                  onClick={() => hideBot(bot.id)}
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
-                    <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
-                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                    <line x1="2" y1="2" x2="22" y2="22" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          );
-        })}
       </div>
       {hiddenMenu}
     </section>

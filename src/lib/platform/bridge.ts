@@ -133,6 +133,10 @@ export interface SpacronBridge {
       width: number;
       height: number;
     }>;
+    profileTools?(partition: string, request: {
+      action: 'list' | 'store' | 'folder' | 'toggle' | 'remove' | 'import' | 'chrome' | 'open'; value?: string;
+    }): Promise<{ message: string; chrome?: Array<{ id: string; name: string }>;
+      items: Array<{ id: string; name: string; version: string; enabled: boolean; failed: boolean; canOpen: boolean }> }>;
     clearBrowsingData(partition?: string): Promise<void>;
     pauseAgentControl(tabId: string): Promise<void>;
     releaseAgentControl?: (agentId: string) => Promise<void>;

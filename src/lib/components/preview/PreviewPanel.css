@@ -2114,6 +2114,18 @@
   font: inherit;
   padding: 6px;
 }
+.browser-profiles .profile-tools { min-width: 0; overflow-wrap: anywhere; }
+.browser-profiles .profile-tools summary { cursor: pointer; padding-block: 6px; font-weight: 600; }
+.browser-profiles .profile-tools fieldset, .browser-profiles .profile-addon {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  margin: 0;
+  border: 0;
+  padding: 5px 0;
+}
+.browser-profiles .profile-addon { border-block-start: 1px solid var(--border); }
+.browser-profiles .profile-tools small { font-size: 11px; color: var(--text-secondary); line-height: 1.45; }
 .preview-panel .browser-profiles input { flex: 1 1 100px; }
 .preview-panel .browser-profiles button:not(.dd-trigger) { flex: auto; cursor: pointer; }
 .preview-panel .browser-profiles button:not(.dd-trigger):disabled { opacity: .55; cursor: default; }

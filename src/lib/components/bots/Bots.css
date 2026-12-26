@@ -1441,3 +1441,22 @@ html.has-bg-media .bots-panel .bots-chat-suggestions button:hover:not(:disabled)
 .bots-panel .bots-import input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .bots-connectors-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
 .bots-connectors-head > .bots-field-label { margin: 0; }
+
+.bots-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(105px, 100%), 1fr));
+  gap: 5px;
+  margin: 5px 4px 10px;
+}
+.bots-shortcuts > span { grid-column: 1 / -1; color: var(--text-muted); font-size: 11px; font-weight: 600; }
+.bots-shortcuts .bots-sidebar-row-wrap {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.bots-shortcuts .bots-sidebar-row { flex-direction: column; gap: 5px; padding: 10px 5px 7px; font-size: 12px; }
+.bots-shortcuts .bots-sidebar-row > span:last-child { max-width: 100%; }
+.bots-shortcuts .bots-sidebar-row-actions { position: absolute; top: 1px; right: 1px; padding: 0; flex-direction: column; background: var(--bg-secondary); border-radius: 6px; }
+.bots-shortcuts .bots-sidebar-row-actions:not(:focus-within) { pointer-events: none; }
+.bots-shortcuts .bots-sidebar-row-wrap:hover .bots-sidebar-row-actions { pointer-events: auto; }
+@media (hover: none) { .bots-sidebar-row-actions { opacity: 1; } .bots-shortcuts .bots-sidebar-row-actions:not(:focus-within) { pointer-events: auto; } }

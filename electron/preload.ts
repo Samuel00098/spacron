@@ -279,6 +279,7 @@ const bridge = {
       ipcRenderer.invoke('spacron:browser:setDesignMode', tabId, enabled),
     captureScreenshot: (opts?: Record<string, unknown>) =>
       ipcRenderer.invoke('spacron:browser:captureScreenshot', opts ?? {}),
+    profileTools: (partition: string, request: unknown) => ipcRenderer.invoke('spacron:browser:profileTools', partition, request),
     clearBrowsingData: (partition?: string) =>
       ipcRenderer.invoke('spacron:browser:clearBrowsingData', partition),
     pauseAgentControl: (tabId: string) =>

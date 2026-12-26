@@ -68,6 +68,7 @@
     "codemirror-languageserver": "^1.22.1",
     "docx-preview": "^0.4.1",
     "dompurify": "^3.4.13",
+    "electron-chrome-web-store": "0.13.0",
     "electron-updater": "^6.8.11",
     "marked": "^18.0.14",
     "pdfjs-dist": "^6.5.438",
