@@ -274,7 +274,7 @@ export default function BrowserSettingsSection() {
       <Section title="Appearance & Themes">
         <SettingRow
           title="Browser color scheme"
-          detail="Decouples preview pages from the application theme. Allows testing dark and light sites independently."
+          detail="Open pages reload when the browser switches between light and dark. Choose a fixed mode to keep it independent of the app."
         >
           <SettingSelect value={themeMode} onChange={(value) => browserThemeMode.set(value as BrowserThemeMode)} ariaLabel="Browser color scheme" options={[
             { value: 'system', label: 'Follow application theme' },

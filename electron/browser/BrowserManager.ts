@@ -62,6 +62,7 @@ interface ManagedTab {
   serverHintTheme: PageTheme | null;
   serverUsesColorSchemeHint: boolean;
   themeReloadTimer?: ReturnType<typeof setTimeout>;
+  pendingThemeReload?: PageTheme;
   ownerAgent: { sessionId: string; name: string } | null;
   agentPaused?: boolean;
   agentControlEpoch?: number;
@@ -633,6 +634,7 @@ export class BrowserManager {
 
     wc.on('did-start-loading', () => {
       this.clearThemeReloadTimer(tab);
+      tab.pendingThemeReload = undefined;
       tab.isLoading = true;
       this.emitTabUpdate(tab);
     });
@@ -653,6 +655,7 @@ export class BrowserManager {
 
     wc.on('did-stop-loading', () => {
       tab.isLoading = false;
+      if (tab.pendingThemeReload === tab.pageTheme) this.scheduleThemeReload(tab);
       tab.pendingUrl = null;
       tab.url = wc.getURL() || tab.url;
       tab.title = wc.getTitle() || tab.title;
@@ -1279,29 +1282,33 @@ export class BrowserManager {
     const prevTheme = tab.pageTheme;
     tab.pageTheme = theme;
     if (markExplicit) tab.hasExplicitPageTheme = true;
-    this.clearThemeReloadTimer(tab);
-    await this.applyEmulatedColorScheme(tab.wc, theme);
-
-    if (
-      prevTheme !== theme &&
-      !tab.hidden &&
-      tab.serverUsesColorSchemeHint &&
-      tab.serverHintTheme !== theme &&
-      !tab.isLoading
-    ) {
-      tab.themeReloadTimer = setTimeout(() => {
-        tab.themeReloadTimer = undefined;
-        if (
-          !tab.wc.isDestroyed() &&
-          !tab.isLoading &&
-          tab.pageTheme === theme &&
-          tab.serverHintTheme !== theme &&
-          tab.serverUsesColorSchemeHint
-        ) {
-          tab.wc.reloadIgnoringCache();
-        }
-      }, 160);
+    // Reattaching the same guest can repeat the current preference. Preserve
+    // any pending refresh while still reapplying Chromium's media override.
+    if (prevTheme !== theme) {
+      this.clearThemeReloadTimer(tab);
+      tab.pendingThemeReload = undefined;
     }
+    await this.applyEmulatedColorScheme(tab.wc, theme);
+    if (prevTheme !== theme && tab.pageTheme === theme && !tab.hidden && !tab.wc.isDestroyed()) {
+      this.scheduleThemeReload(tab);
+    }
+  }
+
+  private scheduleThemeReload(tab: ManagedTab): void {
+    this.clearThemeReloadTimer(tab);
+    const theme = tab.pageTheme;
+    tab.pendingThemeReload = theme;
+    if (tab.isLoading) return;
+    tab.themeReloadTimer = setTimeout(() => {
+      tab.themeReloadTimer = undefined;
+      tab.pendingThemeReload = undefined;
+      if (tab.wc.isDestroyed() || tab.isLoading || tab.pageTheme !== theme || tab.hidden ||
+          !/^https?:\/\//i.test(tab.wc.getURL())) return;
+      // Sites can read matchMedia just once at startup without advertising
+      // a server hint. Only bypass the cache for a stale server-rendered theme.
+      if (tab.serverUsesColorSchemeHint && tab.serverHintTheme !== theme) tab.wc.reloadIgnoringCache();
+      else tab.wc.reload();
+    }, 160);
   }
 
   setDeviceEmulation(tabId: string, params: DeviceEmulationParams): void {
