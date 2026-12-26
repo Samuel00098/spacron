@@ -72,11 +72,11 @@ fn cache() -> &'static Mutex<Cache> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn home() -> Option<PathBuf> {
+pub(super) fn home() -> Option<PathBuf> {
     dirs::home_dir()
 }
 
-fn env_dir(var: &str) -> Option<PathBuf> {
+pub(super) fn env_dir(var: &str) -> Option<PathBuf> {
     std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
@@ -100,7 +100,7 @@ pub fn account_home(agent: &str, account: &str) -> Option<PathBuf> {
 }
 
 /// Every home an agent's sessions can live in: the CLI's own, then each managed account's.
-fn session_homes(agent: &str, default_home: Option<PathBuf>) -> Vec<(Option<String>, PathBuf)> {
+pub(super) fn session_homes(agent: &str, default_home: Option<PathBuf>) -> Vec<(Option<String>, PathBuf)> {
     let mut homes: Vec<(Option<String>, PathBuf)> = default_home.into_iter().map(|p| (None, p)).collect();
     if let Some(root) = app_config_dir().map(|d| d.join("agent-accounts").join(agent)) {
         if let Ok(entries) = fs::read_dir(root) {

@@ -599,15 +599,16 @@ pub fn read_file(path: &str, roots: &[PathBuf]) -> Result<String, String> {
     std::fs::read_to_string(&p).map_err(|e| sanitize_io_error(e, path))
 }
 
-/// The last `max_bytes` of a background task's `.output` file. Claude Code
-/// writes these under the system temp folder, outside every project root, so
-/// only `.output` files below `<TEMP>/claude` are readable here.
+/// The last `max_bytes` of a background task's output file. Agents write these
+/// outside every project root, so only `.output` files below `<TEMP>/claude`
+/// (Claude Code) and the other agents' own output files are readable here.
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_tail_task_output(path: String, max_bytes: Option<u64>) -> Result<String, String> {
     use std::io::{Read, Seek, SeekFrom};
     let p = std::fs::canonicalize(require_path(&path)?).map_err(|e| sanitize_io_error(e, &path))?;
-    let base = std::fs::canonicalize(std::env::temp_dir().join("claude")).map_err(|_| "No task output yet".to_string())?;
-    if !p.starts_with(&base) || p.extension().and_then(|e| e.to_str()) != Some("output") {
+    let claude = p.extension().and_then(|e| e.to_str()) == Some("output")
+        && std::fs::canonicalize(std::env::temp_dir().join("claude")).is_ok_and(|base| p.starts_with(base));
+    if !claude && !super::agent_background::is_agent_task_output(&p) {
         return Err("Not a background task output file".to_string());
     }
     let limit = max_bytes.unwrap_or(64 * 1024).clamp(1024, 512 * 1024);

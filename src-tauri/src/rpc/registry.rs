@@ -374,6 +374,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::agent_signals::agent_signal_channel_close,
         crate::commands::agent_signals::agent_turn_signal_flags,
         crate::commands::about_you::about_you_sync,
+        crate::commands::agent_background::agent_background_status,
         crate::commands::agent_history::agent_history_list,
         crate::commands::agent_history::agent_history_copy_to_account,
         crate::commands::agent_transcript::agent_transcript_read,

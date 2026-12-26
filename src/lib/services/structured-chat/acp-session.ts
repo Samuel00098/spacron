@@ -21,6 +21,7 @@ import { acpApprovalDecision } from '$lib/services/acp-approval-policy';
 import { chooseAntigravityAcpMode } from '$lib/services/acp-permission-modes';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
 import { antigravityHomeArgs } from '$lib/services/antigravity-home';
+import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import { autoAllowsDesktopTool } from '$lib/services/desktop-tool-approval';
 import { chatAutoAnswerInline } from '$lib/stores/settings';
@@ -36,6 +37,7 @@ import type { StructuredChatProvider } from './provider';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore, withoutApproval } from './state';
 import { createStartGate } from './start-gate';
 import { createAcpSubagentTracker } from './acp-subagents';
+import { createAcpBackgroundTracker, type BackgroundReport } from './acp-background-tasks';
 import { endOpenChildren } from './codex-subagents';
 import { acpCommandsFrom, setAgentCommands } from '$lib/services/agent-commands';
 
@@ -532,6 +534,12 @@ function makeProvider(agent: string): StructuredChatProvider {
   const stores = new StructuredStateStore();
   const sessions = new Map<number, { session: AcpSession; sessionId: string; cwd: string; modes?: string[]; permissions?: ReturnType<typeof permissionConfig>; modelConfigId?: string }>();
   const subagents = createAcpSubagentTracker(agent, launchLabel);
+  const backgroundTasks = createAcpBackgroundTracker(agent, {
+    tasks: (sessionId) => stores.get(sessionId)?.backgroundTasks ?? [],
+    setTasks: (sessionId, tasks) => stores.update(sessionId, { backgroundTasks: tasks }),
+    working: (sessionId) => stores.get(sessionId)?.status === 'working',
+    check: (name, nativeId, pids) => invoke<BackgroundReport>('agent_background_status', { agent: name, nativeId, pids }),
+  });
   const activeAssistantIds = new Map<number, string>();
   const activeReasoningIds = new Map<number, string>();
   let segmentSequence = 0;
@@ -649,6 +657,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       } catch {
         // Best-effort: agent still starts if MCP config sync is unavailable.
       }
+      const launchedAt = Date.now();
       const session = await openAgentSession(launch.command, [...antigravityHomeArgs(launch.command, accountEnv), ...launch.args], cwd, { ...mcpEnv, ...(launch.env ?? {}), ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
       openedSession = session;
       stderr = stderrTail(session);
@@ -682,6 +691,7 @@ function makeProvider(agent: string): StructuredChatProvider {
         exited = true;
         if (sessions.get(sessionId)?.session !== session) return;
         sessions.delete(sessionId);
+        backgroundTasks.forget(sessionId);
         const reason = tail.text();
         stores.update(sessionId, (state) => {
           if (state.status === 'closed') return {};
@@ -689,6 +699,8 @@ function makeProvider(agent: string): StructuredChatProvider {
           return {
             status: 'failed',
             error,
+            // They ran under the agent, so they stopped with it.
+            backgroundTasks: [],
             subagents: endOpenChildren(state.subagents, `${launch.label} stopped before this subagent finished.`),
             ...(state.status === 'working' ? { stoppedTurn: { reason: 'error', detail: error, at: Date.now() } } : {}),
           };
@@ -766,6 +778,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       }
       if (runtime) {
         runtime.sessionId = nativeId;
+        backgroundTasks.opened(sessionId, nativeId, launchedAt);
         runtime.modes = advertisedModes(createdRecord);
         const picker = configOptionsFrom(createdRecord).find((option) => option.category === 'model' || configOptionId(option)?.toLowerCase() === 'model');
         runtime.modelConfigId = picker ? configOptionId(picker) ?? undefined : undefined;
@@ -826,6 +839,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       const reason = stderr?.text();
       if (openedSession && sessions.get(sessionId)?.session === openedSession) {
         sessions.delete(sessionId);
+        backgroundTasks.forget(sessionId);
         await openedSession.close().catch(() => undefined);
       }
       stores.update(sessionId, { status: 'failed', error: reason && !message.includes(reason) ? `${message}: ${reason}` : message });
@@ -1075,6 +1089,7 @@ function makeProvider(agent: string): StructuredChatProvider {
     textAsks.delete(sessionId);
     effortIds.delete(sessionId);
     subagents.forget(sessionId);
+    backgroundTasks.forget(sessionId);
     stores.delete(sessionId);
     await runtime?.session.close().catch(() => undefined);
   }
@@ -1166,6 +1181,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       return;
     }
     if (trackSubagents(sessionId, update)) return;
+    backgroundTasks.observe(sessionId, update);
     applyConfigOptions(sessionId, update);
     if (update.sessionUpdate === 'available_commands_update' && Array.isArray(update.availableCommands)) {
       const availableCommands = update.availableCommands.flatMap((entry) => {
