@@ -119,7 +119,6 @@ type PreviewConsoleLog = {
 
 type TabLoadState = {
   isLoading: boolean;
-  slowLoad: boolean;
   iframeError: boolean;
   errorDescription?: string;
   silent?: boolean;
@@ -127,7 +126,6 @@ type TabLoadState = {
 
 const DEFAULT_TAB_LOAD_STATE: TabLoadState = {
   isLoading: false,
-  slowLoad: false,
   iframeError: false,
 };
 
@@ -476,10 +474,6 @@ export default function PreviewPanel() {
     previewThemeMode === 'system' ? appThemeMode : previewThemeMode;
   const previewThemeLabel = previewThemeMode === 'system' ? `Follow app (${effectivePreviewTheme})` : previewThemeMode;
 
-  // One slow-load timer per tab: a single shared timer meant navigating in one
-  // tab cancelled another tab's pending "still loading" feedback.
-  const loadFeedbackTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-
   const tabListRef = useAction<HTMLDivElement>(scrollPreviewTabs);
 
   const activeTab = useMemo(() => (tabs || []).find((tab) => tab.id === activeTabId) ?? null, [tabs, activeTabId]);
@@ -753,18 +747,6 @@ export default function PreviewPanel() {
     ? inputUrl.replace(/^https?:\/\//i, '')
     : inputUrl;
 
-  /** Clear one tab's slow-load timer, or every tab's when called with no id. */
-  const clearLoadFeedbackTimer = useCallback((tabId?: string) => {
-    const timers = loadFeedbackTimersRef.current;
-    for (const id of tabId ? [tabId] : Object.keys(timers)) {
-      const timer = timers[id];
-      if (timer) {
-        clearTimeout(timer);
-        delete timers[id];
-      }
-    }
-  }, []);
-
   const startLoadFeedback = useCallback(
     (tabId: string | undefined = activeTabRef.current?.id) => {
       if (!tabId) return;
@@ -776,18 +758,9 @@ export default function PreviewPanel() {
         clearConsoleLogsStore();
       }
       reportedTabsRef.current.delete(tabId);
-      updateTabLoadState(tabId, { isLoading: true, iframeError: false, slowLoad: false, silent: false });
-      clearLoadFeedbackTimer(tabId);
-      loadFeedbackTimersRef.current[tabId] = setTimeout(() => {
-        delete loadFeedbackTimersRef.current[tabId];
-        setTabLoadState((prev) => {
-          const state = prev[tabId] ?? DEFAULT_TAB_LOAD_STATE;
-          if (!state.isLoading) return prev;
-          return { ...prev, [tabId]: { ...state, slowLoad: true } };
-        });
-      }, 1800);
+      updateTabLoadState(tabId, { isLoading: true, iframeError: false, silent: false });
     },
-    [updateTabLoadState, clearLoadFeedbackTimer],
+    [updateTabLoadState],
   );
 
   useEffect(() => {
@@ -795,13 +768,12 @@ export default function PreviewPanel() {
     // screen. That screen has no iframe, so no load event can finish it.
     // Do not clear real page loads that are still waiting for their proxy.
     if (!activeTabId || proxyStartedValue || !normalizeUrl(desiredUrl).startsWith('/')) return;
-    clearLoadFeedbackTimer(activeTabId);
     drivenLoadTabsRef.current.delete(activeTabId);
     const state = tabLoadState[activeTabId];
-    if (state && (state.isLoading || state.slowLoad || state.iframeError)) {
+    if (state && (state.isLoading || state.iframeError)) {
       updateTabLoadState(activeTabId, { ...DEFAULT_TAB_LOAD_STATE });
     }
-  }, [activeTabId, desiredUrl, proxyStartedValue, tabLoadState, clearLoadFeedbackTimer, updateTabLoadState]);
+  }, [activeTabId, desiredUrl, proxyStartedValue, tabLoadState, updateTabLoadState]);
 
   const handlePortChange = useCallback(() => {
     const next = Number(tempPort);
@@ -1231,8 +1203,7 @@ export default function PreviewPanel() {
       // served 200-ish body, so it fires `load` like any other page. It is
       // cleared when a new load starts (startLoadFeedback) and when a page
       // reports its own location, which an error page never does.
-      updateTabLoadState(tabId, { isLoading: false, slowLoad: false });
-      clearLoadFeedbackTimer(tabId);
+      updateTabLoadState(tabId, { isLoading: false });
 
       // Everything else this handler could want — the page's real URL, its
       // scroll offset, its media position — has to arrive by postMessage. The
@@ -1244,16 +1215,15 @@ export default function PreviewPanel() {
       }
       postPreviewTheme(tabId);
     },
-    [updateTabLoadState, clearLoadFeedbackTimer, postInspectorState, postPreviewTheme],
+    [updateTabLoadState, postInspectorState, postPreviewTheme],
   );
 
   const handleIframeError = useCallback(
     (tabId: string) => {
-      clearLoadFeedbackTimer(tabId);
       drivenLoadTabsRef.current.delete(tabId);
-      updateTabLoadState(tabId, { isLoading: false, slowLoad: false, iframeError: true });
+      updateTabLoadState(tabId, { isLoading: false, iframeError: true });
     },
-    [clearLoadFeedbackTimer, updateTabLoadState],
+    [updateTabLoadState],
   );
 
   // Which loopback origin a given tab's page is legitimately served from: its
@@ -1539,9 +1509,8 @@ export default function PreviewPanel() {
         if (!sourceTabId) return;
         const expectedOrigin = expectedOriginForTab(sourceTabId);
         if (!expectedOrigin || event.origin !== expectedOrigin) return;
-        clearLoadFeedbackTimer(sourceTabId);
         drivenLoadTabsRef.current.delete(sourceTabId);
-        updateTabLoadState(sourceTabId, { isLoading: false, slowLoad: false, iframeError: true });
+        updateTabLoadState(sourceTabId, { isLoading: false, iframeError: true });
         return;
       }
 
@@ -1573,7 +1542,7 @@ export default function PreviewPanel() {
         setSelectedElementInfo(info);
       });
     },
-    [expectedOriginForTab, postInspectorState, autoScreenshotSetting, captureElementScreenshot, updateTabLoadState, clearLoadFeedbackTimer],
+    [expectedOriginForTab, postInspectorState, autoScreenshotSetting, captureElementScreenshot, updateTabLoadState],
   );
 
   const handleInputKeydown = useCallback(
@@ -1920,7 +1889,6 @@ export default function PreviewPanel() {
     return () => {
       unsubscribePort?.();
       unsubscribeUrl?.();
-      clearLoadFeedbackTimer();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2495,28 +2463,6 @@ export default function PreviewPanel() {
         </div>
       )}
 
-      {getActiveTabLoadState().slowLoad && (
-        <div className="preview-status-banner">
-          <span>
-            {(() => {
-              const localDev = parseLocalDevUrl(currentUrlValue);
-              if (
-                localDev ||
-                currentUrlValue.startsWith('http://localhost') ||
-                currentUrlValue.startsWith('http://127.0.0.1') ||
-                currentUrlValue.startsWith('http://0.0.0.0')
-              ) {
-                return `Waiting for your local dev server on port ${localDev?.port ?? port} to finish responding.`;
-              }
-              return electronMode
-                ? 'Still loading page…'
-                : 'The preview is still loading through the embedded proxy.';
-            })()}
-          </span>
-        </div>
-      )}
-
-
       {getActiveTabLoadState().iframeError && (
         <div className="preview-status-banner error">
           <span>
@@ -2753,33 +2699,19 @@ export default function PreviewPanel() {
                               [tabId]: {
                                 ...(prev[tabId] ?? DEFAULT_TAB_LOAD_STATE),
                                 isLoading: true,
-                                slowLoad: false,
                                 iframeError: false,
                                 errorDescription: undefined,
                                 silent: false,
                               },
                             };
                           });
-                          if (!loadFeedbackTimersRef.current[tabId]) {
-                            loadFeedbackTimersRef.current[tabId] = setTimeout(() => {
-                              delete loadFeedbackTimersRef.current[tabId];
-                              setTabLoadState((prev) => {
-                                const state = prev[tabId] ?? DEFAULT_TAB_LOAD_STATE;
-                                if (!state.isLoading) return prev;
-                                return { ...prev, [tabId]: { ...state, slowLoad: true } };
-                              });
-                            }, 3500);
-                          }
                         } else {
-                          clearLoadFeedbackTimer(tabId);
-                          updateTabLoadState(tabId, { isLoading: false, slowLoad: false });
+                          updateTabLoadState(tabId, { isLoading: false });
                         }
                       }}
                       onTabLoadError={(tabId, err) => {
-                        clearLoadFeedbackTimer(tabId);
                         updateTabLoadState(tabId, {
                           isLoading: false,
-                          slowLoad: false,
                           iframeError: true,
                           errorDescription: err.errorDescription,
                           silent: false,
