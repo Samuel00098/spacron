@@ -288,7 +288,7 @@ export default function BotsSidebar() {
           ))}
         </div>}
         {[pinned, others].map((section, index) => section.length > 0 && (
-          <div key={index} className={index === 0 ? 'bots-shortcuts' : undefined}>
+          <div key={index} className={index === 0 ? 'bots-shortcuts bots-pinned' : undefined}>
             {index === 0 && <span>Pinned</span>}
             {section.map((bot) => {
               const run = latestRun(state, bot);
