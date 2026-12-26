@@ -5,7 +5,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '$lib/react/useStore';
-import { activeProject, projects as projectsStore, recentWorkspaces } from '$lib/stores/workspace';
+import { activeProject, openProjectByPath, projects as projectsStore, recentWorkspaces } from '$lib/stores/workspace';
+import { openSettings } from '$lib/stores/layout';
 import { allProjectSettings, isProjectHidden, projectConfigFor } from '$lib/stores/projectSettings';
 import { activateOpenProject, listOpenProjects } from '$lib/services/open-projects';
 import { normalizeProjectPath } from '$lib/utils/paths';
@@ -36,6 +37,7 @@ import {
   CHAT_ROW_PREFIX,
   chatRecordRows,
   continueAccounts,
+  canCopyHistorySession,
   copySessionToAccount,
   historyAgentOptions,
   historyAccountIssue,
@@ -322,6 +324,18 @@ export default function AgentHistoryTab() {
     return { record, owner, provider, transcriptAgent, issue };
   }
 
+  async function openHistoryFolder(row: HistoryRow) {
+    if (busy || !row.cwd) return;
+    setBusy(rowKey(row));
+    try {
+      await openProjectByPath(row.cwd);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function resume(row: HistoryRow, account?: { id: string; label: string }) {
     if (busy) return;
     const targetRow = account
@@ -426,7 +440,20 @@ export default function AgentHistoryTab() {
               <div><dt className="ah-field-label">Created</dt><dd>{new Date(row.createdMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</dd></div>
               <div className="ah-field-wide"><dt className="ah-field-label">Account</dt><dd title={row.account ?? accountText}>{accountText}</dd></div>
             </dl>
-            {target.issue && <div className="ah-outside" role="note">{target.issue}</div>}
+            {target.issue && (
+              <div className="ah-outside" role="note">
+                {target.issue}
+                {!target.owner && row.cwd && !target.record?.standalone && (
+                  <button type="button" className="ah-btn" disabled={busy !== null}
+                    title={row.cwd} onClick={() => void openHistoryFolder(row)}>
+                    Open project folder
+                  </button>
+                )}
+              </div>
+            )}
+            {row.agent === 'antigravity' && row.logPath && !canCopyHistorySession(row) && (
+              <div className="ah-outside" role="note">Only Antigravity CLI chats can continue in another account.</div>
+            )}
             <div className="ah-detail-actions">
               <button
                 type="button"
@@ -436,12 +463,18 @@ export default function AgentHistoryTab() {
               >
                 Resume in chat
               </button>
-              {target.owner && target.provider && target.transcriptAgent && agent?.installed && others.map((account) => (
+              {row.agent === 'antigravity' && canCopyHistorySession(row) && !others.length && (
+                <button type="button" className="ah-btn" disabled={busy !== null}
+                  onClick={() => { closeBots(); openSettings('models'); }}>
+                  Add or sign in to another Antigravity account
+                </button>
+              )}
+              {target.provider && target.transcriptAgent && agent?.installed && others.map((account) => (
                 <button
                   key={account.id}
                   type="button"
                   className="ah-btn"
-                  disabled={busy !== null}
+                  disabled={busy !== null || !target.owner || !row.cwd}
                   onClick={() => void resume(row, account)}
                   title={`Copy the conversation to ${account.label} and open it in chat`}
                 >

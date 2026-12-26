@@ -5,6 +5,7 @@
  * resume lives here. Spacron owns none of this data.
  */
 import { invoke } from '@tauri-apps/api/core';
+import { normalizeProjectPath } from '$lib/utils/paths';
 import { resumeArgs, type TranscriptAgent } from '$lib/services/terminal-chat';
 import type { DetectedAgent } from '$lib/stores/usage';
 
@@ -207,11 +208,15 @@ export async function loadAgentHistory(limit = 400): Promise<HistoryRow[]> {
 /** Agents whose chats can be copied into another account. */
 const COPYABLE_AGENTS = new Set(['claude', 'codex', 'grok', 'antigravity']);
 
+export function canCopyHistorySession(row: HistoryRow): boolean {
+  if (!COPYABLE_AGENTS.has(row.agent) || !row.logPath) return false;
+  // Chats of the Antigravity editor are stored apart; only the CLI's can move.
+  return row.agent !== 'antigravity' || /[\\/]antigravity-cli[\\/]/.test(row.logPath);
+}
+
 /** Signed-in accounts a session can be copied to and continued under. */
 export function continueAccounts<T extends { provider: string; id: string; signedIn: boolean }>(row: HistoryRow, accounts: readonly T[]): T[] {
-  if (!COPYABLE_AGENTS.has(row.agent) || !row.logPath) return [];
-  // Chats of the Antigravity editor are stored apart; only the CLI's can move.
-  if (row.agent === 'antigravity' && !/[\\/]antigravity-cli[\\/]/.test(row.logPath)) return [];
+  if (!canCopyHistorySession(row)) return [];
   return accounts.filter((a) => a.provider === row.agent && a.signedIn && a.id !== (row.account ?? 'default'));
 }
 
@@ -233,7 +238,7 @@ export async function detectHistoryAgents(): Promise<DetectedAgent[]> {
 function normalizePath(path: string): string {
   // Windows paths are case-insensitive and may use either slash; the CLIs
   // disagree about both (Claude writes `C:\x`, OpenCode `C:/x`).
-  return path.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return normalizeProjectPath(path.trim());
 }
 
 export function isInside(path: string | null, roots: readonly string[]): boolean {

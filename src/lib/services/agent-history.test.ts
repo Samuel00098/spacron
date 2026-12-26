@@ -7,6 +7,7 @@ import {
   CHAT_ROW_PREFIX,
   chatRecordRows,
   continueAccounts,
+  canCopyHistorySession,
   type ChatRecordLike,
   filterHistory,
   detectHistoryAgents,
@@ -109,6 +110,8 @@ describe('agent history', () => {
     expect(isInside('C:\\Users\\me\\proj\\sub', ['C:/Users/me/proj'])).toBe(true);
     expect(isInside('C:\\Users\\me\\project2', ['C:/Users/me/proj'])).toBe(false);
     expect(isInside(null, ['C:/x'])).toBe(false);
+    expect(isInside('C:\\Samuel Works\\spacron', ['\\\\?\\C:\\Samuel Works\\spacron'])).toBe(true);
+    expect(isInside('\\\\?\\UNC\\host\\share\\folder', ['\\\\host\\share'])).toBe(true);
     expect(isInside('C:/x', [''])).toBe(false);
   });
 
@@ -249,6 +252,14 @@ describe('continueAccounts', () => {
   });
 
   it('leaves out chats of the Antigravity editor', () => {
+    expect(canCopyHistorySession(chat('antigravity'))).toBe(false);
     expect(continueAccounts(chat('antigravity'), accounts)).toEqual([]);
+  });
+
+  it('allows setting up a destination when only the source is signed in', () => {
+    const session = chat('antigravity-cli');
+    expect(canCopyHistorySession(session)).toBe(true);
+    expect(continueAccounts(session, accounts.filter(a => a.id !== 'work'))).toEqual([]);
+    expect(canCopyHistorySession({ ...session, logPath: '' })).toBe(false);
   });
 });
