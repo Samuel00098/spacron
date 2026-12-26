@@ -1976,19 +1976,31 @@ export async function forkStructuredSession(
   let nativeSessionId: string | null = null;
   let forkMode: 'native' | 'journal-branch' = 'journal-branch';
   let forkSourceId: string | null = null;
+  let forkAt: string | null = null;
 
   const target = options.target;
   const agent = target?.agent ?? current.provider;
   const switching = agent !== current.provider;
   if (switching && !structuredChatProvider(agent)) return null;
   const snap = journalFor(current).snapshot();
+  let whole = true;
   if (options.through != null) {
     const end = snap.items.findIndex(item => item.id === options.through);
     if (end < 0) return null;
+    whole = end === snap.items.length - 1;
     snap.items = snap.items.slice(0, end + 1);
+    // Cut the provider's own conversation at the same message where it can be.
+    if (!switching && !current.seedContext && current.nativeSessionId) {
+      forkAt = provider.resumePoint?.(snap.items) ?? null;
+      if (forkAt) forkSourceId = current.nativeSessionId;
+      else if (!whole) nativeSessionId = await provider.forkThrough?.(paneId, options.through).catch(() => null) ?? null;
+      if (forkAt || nativeSessionId) forkMode = 'native';
+    }
+    // One that forks when it starts would take in turns the source adds before then.
+    if (provider.resumePoint) whole = false;
   }
-  // A native fork always includes the latest turn, even for an earlier selection.
-  if (!switching && options.through == null && provider.capabilities?.fork && provider.fork) {
+  // `fork` always includes the latest turn, so an earlier selection cannot use it.
+  if (!switching && whole && provider.capabilities?.fork && provider.fork) {
     try {
       const res = await provider.fork(paneId);
       if (typeof res === 'object' && res.nativeSessionId && res.nativeSessionId !== current.nativeSessionId) {
@@ -2032,13 +2044,20 @@ export async function forkStructuredSession(
     arenaMetrics: undefined,
     pinned: false,
     hidden: false,
+    archived: false,
+    archivedAt: undefined,
+    fromPill: false,
+    settledAt: null,
+    snoozedUntil: null,
+    lastVisitedAt: null,
+    lastCompletedAt: null,
     ...(switching ? {
       provider: agent, preset: target!.command, accountId: null, accountLabel: null,
       model: null, effort: null, access: null, fast: false, ultracode: false,
     } : {}),
     forkMode,
     forkSourceId,
-    forkAt: null,
+    forkAt,
     // A source still waiting to be sent its history cannot pass it on natively.
     seedContext: current.seedContext === true || (!nativeSessionId && !forkSourceId && snap.items.some((item) => item.kind === 'user')),
     lifecycle: 'closed',

@@ -652,6 +652,32 @@ describe('structured session store', () => {
     expect(recordItemsSnapshot(other!.id)).toHaveLength(3);
   });
 
+  it('cuts the provider\'s own conversation at the selected reply when it can', async () => {
+    terminal.sessions = [{ id: 23, isRunning: true }];
+    fake.set(23, ready({ threadId: 'thread-23', items: [
+      { id: 'u1', kind: 'user', text: 'hello' },
+      { id: 'a1', kind: 'assistant', text: 'first reply' },
+      { id: 'u2', kind: 'user', text: 'later' },
+    ] }));
+    panes.markStructuredChatPane(23, 'codex');
+    await tick();
+    const forkThrough = vi.fn(async (): Promise<string | null> => 'cut-23');
+    Object.assign(fake.provider, { forkThrough });
+    try {
+      expect(await forkStructuredSession(23, { through: 'a1' })).toMatchObject({ nativeSessionId: 'cut-23', seedContext: false, forkMode: 'native' });
+      expect(forkThrough).toHaveBeenCalledWith(23, 'a1');
+      forkThrough.mockResolvedValueOnce(null);
+      expect(await forkStructuredSession(23, { through: 'a1' })).toMatchObject({ nativeSessionId: null, seedContext: true });
+      Object.assign(fake.provider, { resumePoint: () => 'reply-uuid' });
+      expect(await forkStructuredSession(23, { through: 'a1' })).toMatchObject({
+        nativeSessionId: null, forkSourceId: 'thread-23', forkAt: 'reply-uuid', seedContext: false,
+      });
+    } finally {
+      delete (fake.provider as Record<string, unknown>).forkThrough;
+      delete (fake.provider as Record<string, unknown>).resumePoint;
+    }
+  });
+
   it('forks a session with journal history and links lineage', async () => {
     terminal.sessions = [{ id: 9, isRunning: true }];
     fake.set(9, ready({ threadId: 'thread-9', items: [{ id: 'u1', kind: 'user', text: 'base message' }] }));

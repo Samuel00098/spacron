@@ -2,14 +2,14 @@ import { PastedKeyList, pasteKeysPrivately, secureBeforeSend } from './PastedKey
 import { findPastedKeys } from '$lib/services/pasted-keys';
 import { useFloatingComposer } from './useFloatingComposer';
 import { stripSideChatContext, typedPrompt } from '$lib/services/side-chat-context';
-import { addSideChat } from '$lib/services/structured-chat/side-chats';
+import { forkToNewChat } from '$lib/services/structured-chat/fork-chat';
 import { canReference, samePlace, threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
 import { botIds, botPrompt, botToken } from '$lib/services/bots/bot-links';
 import { botHostState, bots, fetchBotLog, openBots, runsFor, visibleBots } from '$lib/services/bots/bots';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { openSpacronLink } from '$lib/services/mcp-app-actions';
 import { resolveReferencedTerminalThreads } from '$lib/services/structured-chat/terminal-threads';
-import { forkStructuredSession, structuredSessions, recordItemsSnapshot, linkThreads, openStructuredRecordBeside, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { structuredSessions, recordItemsSnapshot, linkThreads, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import LiveAgentVoice from './LiveAgentVoice';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -1791,14 +1791,7 @@ export default function TerminalChatView({
     try {
       const parent = lazyStart ? await onEnsureStarted?.() : sessionId;
       if (parent == null || recordForPane(parent)?.id !== source?.id) throw new Error('Could not open the source thread.');
-      const forked = await forkStructuredSession(parent, { through, target });
-      if (!forked) throw new Error('Could not fork this conversation.');
-      const paneId = await openStructuredRecordBeside(parent, forked.id);
-      if (paneId == null) throw new Error('Could not open the fork. Resume with /resume ' + forked.id);
-      addSideChat({ paneId, parentPaneId: parent, projectId: forked.projectId });
-      const child = getStructuredChat(forked.provider, paneId);
-      if (!child || child.status === 'failed' || child.status === 'closed') throw new Error(child?.error || 'The new thread failed to start.');
-      showToast('Opened ' + forked.title + ' in the side panel.', 'info', 4000);
+      if (!await forkToNewChat(parent, { through, target })) throw new Error('Could not fork this conversation.');
     } catch (err) {
       setError(String(err));
     } finally {

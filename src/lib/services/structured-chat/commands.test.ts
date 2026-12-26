@@ -69,6 +69,7 @@ const h = vi.hoisted(() => {
 vi.mock('./registry', () => ({ structuredChatProvider: () => h.provider }));
 vi.mock('./session-store', () => h.store);
 vi.mock('./side-chats', () => ({ addSideChat: h.beside }));
+vi.mock('./fork-chat', () => ({ forkToNewChat: h.store.forkStructuredSession }));
 
 import { openSideChat, runStructuredCommand } from './commands';
 

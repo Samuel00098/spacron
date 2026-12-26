@@ -14,6 +14,7 @@ import { accountsState, activeAccount } from '$lib/stores/agentAccounts';
 import { getAgentRoster } from '$lib/stores/runs';
 import { enqueue } from '$lib/services/terminal-chat-queue';
 import { addSideChat } from './side-chats';
+import { forkToNewChat } from './fork-chat';
 import type { StructuredAccess, StructuredSubagentSession } from './provider';
 import { getStructuredAgentEntries, resolveStructuredAgentModels } from './agent-catalog';
 import type { StructuredChatAgent } from './panes';
@@ -78,7 +79,7 @@ export const STRUCTURED_COMMANDS: SlashCommand[] = [
   { name: '/continue', description: 'Resume a stopped turn without adding a user message' },
   { name: '/retry', description: 'Send your last message again' },
   { name: '/rewind', description: 'Rewind conversation to previous checkpoint: /rewind' },
-  { name: '/fork', description: 'Fork this conversation into a new branch: /fork [title]' },
+  { name: '/fork', description: 'Copy this conversation into a new chat and open it: /fork [title]' },
   { name: '/steer', description: 'Inject guidance into current turn: /steer <text>' },
   { name: '/rename', description: 'Rename this chat: /rename <title>' },
   { name: '/subagent', description: 'Spawn a sub-agent (provider-native where supported, else Spacron-managed): /subagent [preset] <task>' },
@@ -331,14 +332,14 @@ export async function runStructuredCommand(
     case '/fork':
     case '/branch': {
       if (state?.status === 'working') return { handled: true, error: 'Stop the running turn before forking.' };
-      const forked = await forkStructuredSession(paneId, { title: arg || undefined });
+      const forked = await forkToNewChat(paneId, { title: arg || undefined });
       if (!forked) return { handled: true, error: 'Could not fork conversation.' };
       const modeDesc = forked.forkMode === 'native'
         ? `a separate native ${provider.label} conversation`
         : `a separate Spacron history, not a native ${provider.label} fork: the new chat starts a fresh ${provider.label} conversation and sends it the history with your first message`;
       return {
         handled: true,
-        output: `Forked conversation to "${forked.title}" (${modeDesc}). Resume with /resume ${forked.id}.`,
+        output: `Forked conversation to "${forked.title}" (${modeDesc}). It is in your chat list; this chat is unchanged.`,
       };
     }
     case '/steer': {

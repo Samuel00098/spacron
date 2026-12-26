@@ -136,6 +136,8 @@ export interface StructuredChatProvider {
   resumePoint?(items: readonly TerminalChatItem[]): string | null;
   /** Native conversation fork when supported by the provider. */
   fork?(sessionId: number, newSessionId?: number): Promise<{ nativeSessionId: string | null; forkSourceId?: string | null } | boolean>;
+  /** Fork natively up to and including this reply; null when it cannot be cut there. */
+  forkThrough?(sessionId: number, itemId: string): Promise<string | null>;
   /** Mid-turn steering / prompt injection when supported. */
   steer?(sessionId: number, text: string, images?: string[]): Promise<void>;
   /** Resume a stopped or interrupted turn without appending a user message. */

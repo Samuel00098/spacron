@@ -788,6 +788,22 @@ export const codexProvider: StructuredChatProvider = {
       return { nativeSessionId: null };
     }
   },
+  forkThrough: async (sessionId, itemId) => {
+    const runtime = runtimes.get(sessionId);
+    const state = states.get(sessionId);
+    if (!runtime?.session || !state?.threadId) return null;
+    const read = await runtime.session.request<{ thread?: Json }>('thread/read', { threadId: state.threadId, includeTurns: true });
+    const turns = Array.isArray(read.thread?.turns) ? read.thread.turns.map(rec) : [];
+    // Codex cuts between turns, so only a turn's last message will do.
+    const at = turns.findIndex((turn) => {
+      const items = Array.isArray(turn?.items) ? turn.items.map(rec) : [];
+      return items.filter((item) => item?.type === 'userMessage' || item?.type === 'agentMessage').at(-1)?.id === itemId;
+    });
+    const next = at < 0 ? undefined : str(turns[at + 1]?.id);
+    if (!next) return null;
+    const res = await runtime.session.request<{ thread?: Json }>('thread/fork', { threadId: state.threadId, beforeTurnId: next, excludeTurns: true });
+    return str(res.thread?.id) ?? null;
+  },
   steer: async (sessionId, text, images = []) => {
     const runtime = runtimes.get(sessionId);
     const state = states.get(sessionId);

@@ -211,4 +211,16 @@ describe('rewinding a Codex chat', () => {
     expect(codexProvider.get(202)?.threadId).toBe('thread-1');
     await codexProvider.close(202);
   });
+
+  it('forks through the last message of a turn, leaving this chat on its own thread', async () => {
+    const requests = await start(203);
+    expect(await codexProvider.forkThrough!(203, 'u1')).toBe('thread-2');
+    expect(requests.at(-1)).toMatchObject({ method: 'thread/fork', params: { threadId: 'thread-1', beforeTurnId: 't2' } });
+    expect(codexProvider.get(203)?.threadId).toBe('thread-1');
+    requests.length = 0;
+    // Mid-turn, the newest turn, and unknown messages have no cut to make.
+    for (const id of ['u2', 'steered', 'unknown']) expect(await codexProvider.forkThrough!(203, id)).toBeNull();
+    expect(requests.some((request) => request.method === 'thread/fork')).toBe(false);
+    await codexProvider.close(203);
+  });
 });
