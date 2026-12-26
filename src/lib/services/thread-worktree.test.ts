@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { get } from '$lib/stores/storeCompat';
 
 const invokeMock = vi.hoisted(() => vi.fn());
 const backendMock = vi.hoisted(() => vi.fn());
@@ -10,13 +11,18 @@ vi.mock('$lib/services/backend', async (orig) => ({
 }));
 
 const {
+  branchRenameFromTitle,
   commitAndOpenPullRequest,
   createThreadWorktree,
   deriveThreadBranch,
+  isChatOwnedWorktreePath,
   removeThreadWorktree,
+  renameChatWorktreeByPath,
+  renameThreadBranchFromTitle,
   shipSummary,
   threadWorkingRoot,
   toThreadPullRequest,
+  worktreeBranchVersion,
 } = await import('./thread-worktree');
 
 const shipResult = {
@@ -54,6 +60,19 @@ describe('which checkout a thread turn uses', () => {
 });
 
 describe('thread worktrees', () => {
+  it.each([
+    ['New thread', 'Please can you fix the login redirect bug?', 'fix-the-login-redirect'],
+    [null, 'Add sales reports\nMore details', 'add-sales-reports'],
+    ['Café dashboard', 'Please change the filters', 'cafe-dashboard'],
+  ])('names the initial checkout from the title or first request (%s)', async (title, firstMessage, slug) => {
+    backendMock.mockResolvedValueOnce({ path: '/repo/.spacron/worktrees/example' });
+    const tree = await createThreadWorktree({ projectId: 'proj', threadId: 'chat-abc123', title, firstMessage });
+    expect(tree.branch).toBe(`thread/${slug}-abc123`);
+    expect(backendMock).toHaveBeenCalledWith('workspace_git_create_worktree', {
+      projectId: 'proj', branch: tree.branch,
+    });
+  });
+
   it('derives a stable branch from the thread, not from the clock', () => {
     const first = deriveThreadBranch('thread-42', 'Fix login redirect');
     expect(first).toBe(deriveThreadBranch('thread-42', 'Fix login redirect'));
@@ -208,15 +227,94 @@ describe('threadWorktreeLabel', () => {
       .toBe('Add dark mode to the settings');
     expect(threadWorktreeLabel('New thread', [])).toBe('New thread');
   });
+  it('handles filler-only prompts and markdown links cleanly', async () => {
+    const { threadWorktreeLabel } = await import('./thread-worktree');
+    expect(threadWorktreeLabel('New thread', [{ role: 'user', text: 'Please can you' }])).toBe('Please can you');
+    expect(threadWorktreeLabel('New thread', [{ role: 'user', text: 'Fix [login](https://example.com) redirect' }]))
+      .toBe('Fix login redirect');
+  });
 });
 
 describe('branchRenameFromRequest', () => {
   it('renames only placeholder branches, once there is a request, keeping the id', async () => {
     const { branchRenameFromRequest } = await import('./thread-worktree');
     const msgs = [{ role: 'user', text: 'Fix the login redirect bug' }];
-    expect(branchRenameFromRequest({ branch: 'thread/new-thread-ab12cd' }, msgs)).toBe('thread/fix-the-login-redirect-b-ab12cd');
+    expect(branchRenameFromRequest({ branch: 'thread/new-thread-ab12cd' }, msgs)).toBe('thread/fix-the-login-redirect-ab12cd');
     expect(branchRenameFromRequest({ branch: 'thread/new-thread-ab12cd' }, [])).toBeNull();
     expect(branchRenameFromRequest({ branch: 'thread/fix-login-ab12cd' }, msgs)).toBeNull();
     expect(branchRenameFromRequest({ branch: 'thread/agent-ab12cd', shared: true }, msgs)).toBeNull();
+  });
+});
+
+describe('branchRenameFromTitle & renameChatWorktreeByPath', () => {
+  it('upgrades placeholder or initial prompt-derived branches from a concise AI title, preserving the id', () => {
+    const first = 'Do it so that the menu bar for the hidden bots moves to the side';
+    const initial = deriveThreadBranch('chat-ab12cd', 'Do it so that the menu');
+    expect(initial).toBe('thread/do-it-so-that-the-menu-ab12cd');
+
+    expect(branchRenameFromTitle({ branch: initial }, 'Hidden bots menu placement', first))
+      .toBe('thread/hidden-bots-menu-ab12cd');
+    expect(branchRenameFromTitle({ branch: 'thread/new-thread-ab12cd' }, 'Hidden bots menu placement'))
+      .toBe('thread/hidden-bots-menu-ab12cd');
+    // Respects user-chosen branch names, shared checkouts, and non-thread branches.
+    expect(branchRenameFromTitle({ branch: 'thread/my-custom-name-ab12cd' }, 'Hidden bots menu placement', first))
+      .toBeNull();
+    expect(branchRenameFromTitle({ branch: initial, shared: true }, 'Hidden bots menu placement', first))
+      .toBeNull();
+    expect(branchRenameFromTitle({ branch: 'feat/custom' }, 'Hidden bots menu placement', first))
+      .toBeNull();
+  });
+
+  it('recognizes only per-chat isolated checkouts under .spacron/worktrees/', () => {
+    expect(isChatOwnedWorktreePath('/repo/.spacron/worktrees/thread-a')).toBe(true);
+    expect(isChatOwnedWorktreePath('C:\\repo\\.spacron\\worktrees\\thread-a\\')).toBe(true);
+    expect(isChatOwnedWorktreePath('/repo/.spacron/trees/shared')).toBe(false);
+    expect(isChatOwnedWorktreePath('/repo')).toBe(false);
+  });
+
+  it('renames a chat worktree in place by path and bumps the branch version', async () => {
+    const first = 'Please check if the hidden bots menu moves to the side';
+    const initial = deriveThreadBranch('chat-ab12cd', 'check if the hidden bots');
+    const before = get(worktreeBranchVersion);
+
+    backendMock.mockImplementation(async (cmd: string, args: Record<string, unknown>) => {
+      if (cmd === 'workspace_git_worktree_diff_stat') return { branch: initial };
+      if (cmd === 'workspace_git_rename_worktree') return args.newBranch;
+      return null;
+    });
+
+    // Main checkout and shared project worktrees are ignored with zero backend calls.
+    expect(await renameChatWorktreeByPath('proj', '/repo', 'Hidden bots menu', first)).toBeNull();
+    expect(await renameChatWorktreeByPath('proj', '/repo/.spacron/trees/fix', 'Hidden bots menu', first)).toBeNull();
+    expect(backendMock).not.toHaveBeenCalled();
+
+    const renamed = await renameChatWorktreeByPath(
+      'proj',
+      '/repo/.spacron/worktrees/thread-check-ab12cd',
+      'Hidden bots menu',
+      first,
+    );
+    expect(renamed).toBe('thread/hidden-bots-menu-ab12cd');
+    expect(backendMock).toHaveBeenCalledWith('workspace_git_rename_worktree', {
+      projectId: 'proj',
+      worktreePath: '/repo/.spacron/worktrees/thread-check-ab12cd',
+      branch: initial,
+      newBranch: 'thread/hidden-bots-menu-ab12cd',
+    });
+    expect(get(worktreeBranchVersion)).toBe(before + 1);
+  });
+
+  it('renames a ChatThreadWorktree from its generated title and returns the updated worktree', async () => {
+    const first = 'Please fix the login redirect bug';
+    const initial = deriveThreadBranch('chat-ab12cd', 'fix the login redirect');
+    backendMock.mockResolvedValueOnce('thread/login-redirect-fix-ab12cd');
+
+    const updated = await renameThreadBranchFromTitle(
+      'proj',
+      { path: '/repo/.spacron/worktrees/a', branch: initial, baseBranch: 'main', baseCommit: '123', createdAt: 1 },
+      'Login redirect fix',
+      first,
+    );
+    expect(updated?.branch).toBe('thread/login-redirect-fix-ab12cd');
   });
 });

@@ -56,6 +56,7 @@ it('routes a ready agent through worktree creation on first send only', async ()
   fireEvent.click(screen.getByText('Send'));
   await waitFor(() => expect(h.send).toHaveBeenCalledWith('c', 'Report', []));
   expect(h.create).toHaveBeenCalledTimes(1);
+  expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ firstMessage: 'Report' }));
   expect(h.toast).toHaveBeenCalledWith(expect.stringContaining('example'), 'success');
   expect(h.move).toHaveBeenCalledWith('c', '/repo/.spacron/worktrees/example');
   expect(h.move.mock.invocationCallOrder[0]).toBeLessThan(h.send.mock.invocationCallOrder[0]);

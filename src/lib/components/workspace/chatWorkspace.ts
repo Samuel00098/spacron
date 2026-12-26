@@ -3,6 +3,7 @@ import { useStore } from '$lib/react/useStore';
 import { backendInvoke } from '$lib/services/backend';
 import { mergeTaskWorktree } from '$lib/services/orchestrator/worktree-manager';
 import { isPathInside, worktreeForPath } from '$lib/services/project-worktrees';
+import { worktreeBranchVersion } from '$lib/services/thread-worktree';
 import { showToast } from '$lib/stores/notification';
 import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
 
@@ -67,6 +68,7 @@ export function useChatWorkspace(projectId: string, projectRoot: string, cwd: st
   const chatTree = isChatTree(projectRoot, cwd);
   const inWorktree = isInWorktree(projectRoot, cwd);
   const listed = worktreeForPath(useStore(worktreesByProject)[projectId] ?? [], cwd);
+  const branchVersion = useStore(worktreeBranchVersion);
   const [chatBranch, setChatBranch] = useState<string | null>(null);
 
   useEffect(() => {
@@ -83,7 +85,7 @@ export function useChatWorkspace(projectId: string, projectRoot: string, cwd: st
     read();
     window.addEventListener('focus', read);
     return () => { stale = true; window.removeEventListener('focus', read); };
-  }, [chatTree, projectId, projectRoot, cwd, busy]);
+  }, [chatTree, projectId, projectRoot, cwd, busy, branchVersion]);
 
   return {
     inWorktree,

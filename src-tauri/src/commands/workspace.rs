@@ -1530,35 +1530,25 @@ pub fn workspace_git_remove_worktree(
 /// folder is an internal detail under `.spacron/worktrees/`; the branch is the
 /// identity the user sees.
 ///
-/// Renames are confined to the `spacron/` prefix for the same reason the sweep
-/// is — it keeps every guard that keys off the prefix (sweep, brand, detection)
-/// honest, and stops a rename from ever colliding with the user's own branches.
-#[spacron_rpc_macro::spacron_command(async)]
-pub fn workspace_git_rename_worktree(
-    project_id: String,
-    worktree_path: String,
-    branch: String,
-    new_branch: String,
-    state: State<AppState>,
+/// Renames are confined to managed agent/thread prefixes (`spacron/`, `thread/`)
+/// for the same reason the sweep is — it keeps every guard that keys off the
+/// prefix (sweep, brand, detection) honest, and stops a rename from ever
+/// colliding with the user's own branches.
+fn rename_worktree_at(
+    root_path: &std::path::Path,
+    worktree_path: &str,
+    branch: &str,
+    new_branch: &str,
 ) -> Result<String, String> {
-    check_git_available().map_err(|e| format!("Git not available: {e}"))?;
-
-    let projects = state.workspace_manager.list_projects();
-    let project = projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "Project not found".to_string())?;
-    let root_path = &project.root_path;
-
     let new_branch = new_branch.trim();
     if !is_valid_branch_name(new_branch) {
         return Err("Invalid branch name".to_string());
     }
-    if !new_branch.starts_with(AGENT_BRANCH_PREFIX) {
-        return Err(format!("Refusing to rename outside the {AGENT_BRANCH_PREFIX} prefix."));
+    if !is_agent_branch(new_branch) {
+        return Err("Refusing to rename outside managed agent/thread branch prefixes.".to_string());
     }
 
-    let cleaned = crate::commands::clean_path_buf(PathBuf::from(&worktree_path));
+    let cleaned = crate::commands::clean_path_buf(PathBuf::from(worktree_path));
     let in_managed_area = is_under(&cleaned, &worktree_area(root_path))
         || legacy_worktree_area(root_path).is_some_and(|area| is_under(&cleaned, &area));
     if !in_managed_area {
@@ -1608,6 +1598,24 @@ pub fn workspace_git_rename_worktree(
     }
 
     Ok(new_branch.to_string())
+}
+
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn workspace_git_rename_worktree(
+    project_id: String,
+    worktree_path: String,
+    branch: String,
+    new_branch: String,
+    state: State<AppState>,
+) -> Result<String, String> {
+    check_git_available().map_err(|e| format!("Git not available: {e}"))?;
+
+    let projects = state.workspace_manager.list_projects();
+    let project = projects
+        .iter()
+        .find(|p| p.id == project_id)
+        .ok_or_else(|| "Project not found".to_string())?;
+    rename_worktree_at(&project.root_path, &worktree_path, &branch, &new_branch)
 }
 
 /// List worktree directories currently on disk in the project's managed area.
@@ -1697,10 +1705,14 @@ pub fn workspace_git_prune_worktrees(
 // deciding those is the user's call.
 // ---------------------------------------------------------------------------
 
-/// Prefix every agent branch carries. Mirrors `deriveTaskBranch` in
-/// `worktree-manager.ts` (`spacron/<slug>-<id>`). Confining the sweep to this
-/// prefix is the first guard keeping it off the user's own branches.
-const AGENT_BRANCH_PREFIX: &str = "spacron/";
+/// Prefixes managed agent and thread branches carry. Mirrors `deriveThreadBranch`
+/// in `worktree-manager.ts` (`thread/<slug>-<id>`) plus legacy `spacron/<slug>-<id>`.
+/// Confining renames and sweeps to these prefixes keeps them off the user's own branches.
+const AGENT_BRANCH_PREFIXES: [&str; 2] = ["spacron/", "thread/"];
+
+fn is_agent_branch(branch: &str) -> bool {
+    AGENT_BRANCH_PREFIXES.iter().any(|prefix| branch.starts_with(prefix))
+}
 
 /// Above this many branches holding commits, the per-branch detail reads are
 /// skipped. `git cherry` is a patch-id computation per commit, and a repo in
@@ -1798,6 +1810,7 @@ fn agent_branches_merged_into(root: &std::path::Path, base: &str) -> Vec<String>
             "--format=%(refname:short)",
             "--list",
             "spacron/*",
+            "thread/*",
         ],
     )
 }
@@ -1926,13 +1939,13 @@ fn sweep_agent_branches_at(
     // proven safe by a base that is NOT HEAD.
     let contained_primary: Vec<String> = agent_branches_merged_into(root_path, &primary)
         .into_iter()
-        .filter(|b| b.starts_with(AGENT_BRANCH_PREFIX) && !protected.contains(b))
+        .filter(|b| is_agent_branch(b) && !protected.contains(b))
         .collect();
     let mut contained: std::collections::HashSet<String> =
         contained_primary.iter().cloned().collect();
     for base in bases.iter().skip(1) {
         for b in agent_branches_merged_into(root_path, base) {
-            if b.starts_with(AGENT_BRANCH_PREFIX) && !protected.contains(&b) {
+            if is_agent_branch(&b) && !protected.contains(&b) {
                 contained.insert(b);
             }
         }
@@ -1968,10 +1981,15 @@ fn sweep_agent_branches_at(
             .collect();
     }
 
-    // Everything else with the prefix holds commits the base does not.
+    // Everything else with a managed prefix holds commits the base does not.
     let all_agent_branches = git_read_lines(
         root_path,
-        &["for-each-ref", "--format=%(refname:short)", "refs/heads/spacron/"],
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/heads/spacron/",
+            "refs/heads/thread/",
+        ],
     );
     let holding: Vec<String> = all_agent_branches
         .into_iter()
@@ -5385,5 +5403,68 @@ mod tests {
         // that disagreed with the numbers would show a different change set.
         let stat = worktree_diff_stat_at(repo.path(), &head).unwrap();
         assert_eq!(stat.base_commit, head);
+    }
+
+    #[test]
+    fn renames_thread_worktree_branch_in_place_and_guards_prefixes() {
+        let repo = TestRepo::new();
+        repo.write("a.txt", "one\n");
+        repo.commit_all("initial");
+
+        let wt = repo.path().join(".spacron").join("worktrees").join("thread-new-thread-abc123");
+        let status = git_base()
+            .args(["worktree", "add", "-b", "thread/new-thread-abc123"])
+            .arg(&wt)
+            .current_dir(repo.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let wt_str = wt.to_string_lossy().to_string();
+        let renamed = rename_worktree_at(
+            repo.path(),
+            &wt_str,
+            "thread/new-thread-abc123",
+            "thread/login-redirect-fix-abc123",
+        )
+        .unwrap();
+        assert_eq!(renamed, "thread/login-redirect-fix-abc123");
+        assert_eq!(
+            git_capture(&wt, &["rev-parse", "--abbrev-ref", "HEAD"]).as_deref(),
+            Some("thread/login-redirect-fix-abc123")
+        );
+
+        // Renaming outside managed prefixes must still be refused.
+        let err = rename_worktree_at(
+            repo.path(),
+            &wt_str,
+            "thread/login-redirect-fix-abc123",
+            "feat/outside-prefix",
+        )
+        .unwrap_err();
+        assert!(err.contains("prefix"));
+    }
+
+    #[test]
+    fn sweeps_thread_branches_alongside_legacy_spacron_branches() {
+        let repo = TestRepo::new();
+        repo.write("a.txt", "one\n");
+        repo.commit_all("initial");
+
+        branch_at_head(&repo, "spacron/ada-1");
+        branch_at_head(&repo, "thread/fix-login-abc123");
+        branch_at_head(&repo, "thread/live-9");
+        branch_at_head(&repo, "my-feature");
+
+        let skip = vec!["thread/live-9".to_string()];
+        let sweep = sweep_agent_branches_at(repo.path(), &skip, false).unwrap();
+
+        let mut deleted = sweep.deleted.clone();
+        deleted.sort();
+        assert_eq!(deleted, vec!["spacron/ada-1", "thread/fix-login-abc123"]);
+        let remaining = git_read(repo.path(), &["branch", "--format=%(refname:short)"]).unwrap();
+        assert!(remaining.contains("my-feature"));
+        assert!(remaining.contains("thread/live-9"));
+        assert!(!remaining.contains("thread/fix-login-abc123"));
     }
 }

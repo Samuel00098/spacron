@@ -784,9 +784,9 @@ fn refs_under(root: &Path, namespace: &str) -> Vec<String> {
         .map(|s| {
             s.lines()
                 .map(str::trim)
-                // `origin/HEAD` is an alias, and the orchestrator's `spacron/*`
-                // agent branches would bury everything else.
-                .filter(|r| !r.is_empty() && !r.ends_with("/HEAD") && !r.starts_with("spacron/") && *r != "HEAD")
+                // `origin/HEAD` is an alias, and managed `spacron/*` / `thread/*`
+                // branches would bury everything else.
+                .filter(|r| !r.is_empty() && !r.ends_with("/HEAD") && !r.starts_with("spacron/") && !r.starts_with("thread/") && *r != "HEAD")
                 .map(str::to_string)
                 .collect()
         })

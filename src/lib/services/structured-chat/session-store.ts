@@ -22,6 +22,7 @@ import { clearChatDraft, forgetInflightSend, readChatDraft } from './drafts';
 import { shortTitle } from '$lib/utils/shortTitle';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { beginSideChat, buildSideChatContext, clearPaneContext, setPaneContext, typedPrompt } from '$lib/services/side-chat-context';
+import { isChatOwnedWorktreePath, renameChatWorktreeByPath, threadWorktreeLabel } from '$lib/services/thread-worktree';
 import { buildSwitchHandoffContext, type HandoverFrom } from './handoff-summary';
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
@@ -699,6 +700,10 @@ function recordState(paneId: number): void {
     if (parsed) {
       patch.title = parsed.named;
       patch.titleAuto = false;
+      if (record.projectId && !record.standalone && isChatOwnedWorktreePath(record.cwd)) {
+        const promptLabel = threadWorktreeLabel('', [{ role: 'user', text: parsed.prompt }]);
+        if (promptLabel) void renameChatWorktreeByPath(record.projectId, record.cwd, promptLabel);
+      }
       if (record.standalone || record.listChat || get(chatModelNames)) void upgradeTitleWithModel(record.id, parsed.named, parsed.prompt);
     }
   }
@@ -739,6 +744,10 @@ export function autoNameStructuredRecord(
   if (!parsed) return false;
   patchRecord(record.id, { title: parsed.named, titleAuto: false });
   if (paneId !== null && !isVirtualStructuredPane(paneId)) updateSessionTitle(paneId, parsed.named);
+  if (record.projectId && !record.standalone && isChatOwnedWorktreePath(record.cwd)) {
+    const promptLabel = threadWorktreeLabel('', [{ role: 'user', text: parsed.prompt }]);
+    if (promptLabel) void renameChatWorktreeByPath(record.projectId, record.cwd, promptLabel);
+  }
   if (record.standalone || record.listChat || get(chatModelNames)) {
     void upgradeTitleWithModel(record.id, parsed.named, parsed.prompt);
   }
@@ -799,6 +808,9 @@ async function upgradeTitleWithModel(recordId: string, placeholder: string, firs
     patchRecord(recordId, { title: clean, titleAuto: false });
     const livePane = findPaneForRecord(recordId);
     if (livePane !== null && !isVirtualStructuredPane(livePane)) updateSessionTitle(livePane, clean);
+    if (current.projectId && !current.standalone && isChatOwnedWorktreePath(current.cwd)) {
+      void renameChatWorktreeByPath(current.projectId, current.cwd, clean, firstMessage);
+    }
   } catch {
     // The first-message name stays.
   }

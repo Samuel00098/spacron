@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { notifyWorktreeBranchChanged } from '$lib/services/thread-worktree';
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(async () => ({ branch: 'spacron/thread-a' })) }));
 vi.mock('$lib/services/backend', () => ({ backendInvoke: mocks.invoke }));
@@ -33,8 +34,13 @@ it('shows a project worktree and its branch', () => {
 });
 
 it('asks git for the branch of a chat worktree instead of showing main', async () => {
+  mocks.invoke.mockResolvedValueOnce({ branch: 'thread/initial-a1b2c3' });
   show('C:\\repo\\.spacron\\worktrees\\thread-a');
   expect(screen.getByText('Worktree')).toBeTruthy();
   expect(screen.queryByTitle('Branch: master')).toBeNull();
-  expect(await screen.findByTitle('Branch: spacron/thread-a')).toBeTruthy();
+  expect(await screen.findByTitle('Branch: thread/initial-a1b2c3')).toBeTruthy();
+
+  mocks.invoke.mockResolvedValueOnce({ branch: 'thread/login-fix-a1b2c3' });
+  act(() => { notifyWorktreeBranchChanged(); });
+  expect(await screen.findByTitle('Branch: thread/login-fix-a1b2c3')).toBeTruthy();
 });

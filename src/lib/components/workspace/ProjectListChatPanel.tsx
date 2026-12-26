@@ -106,13 +106,15 @@ export default function ProjectListChatPanel() {
   const title = record.title?.trim() || 'New thread';
   const sharing = busyChatsInFolder(record.id, allSessions);
 
-  async function prepareCheckout() {
+  async function prepareCheckout(firstMessage?: string) {
     if (preparing) throw new Error('Wait for the workspace switch to finish.');
     if (!newWorktree) return record!.cwd;
     if (!project) throw new Error('Cannot create a worktree until the project loads.');
     setPreparing(true);
     try {
-      const created = await createThreadWorktree({ projectId: project.id, threadId: record!.id, title: record!.title });
+      const created = await createThreadWorktree({
+        projectId: project.id, threadId: record!.id, title: record!.title, firstMessage,
+      });
       await selectDraftCheckout(record!.id, created.path);
       setNewWorktree(false);
       showToast(`Worktree ready · ${created.branch}. Use Merge after review to bring changes into ${created.baseBranch}.`, 'success');
@@ -230,7 +232,7 @@ export default function ProjectListChatPanel() {
         ) : undefined}
         onLazySend={async (text, images) => {
           try {
-            await prepareCheckout();
+            await prepareCheckout(text);
           } catch (error) {
             showToast(error instanceof Error ? error.message : String(error), 'error');
             throw error;

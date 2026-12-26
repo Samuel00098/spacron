@@ -1969,7 +1969,9 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
     if (newWorktreeMode && !standalone && (!target.worktree || target.worktree.shared)) {
       setPreparingWorktree(true);
       try {
-        const created = await createThreadWorktree({ projectId: project.id, threadId: target.id, title: target.title });
+        const created = await createThreadWorktree({
+          projectId: project.id, threadId: target.id, title: target.title, firstMessage: safeText,
+        });
         if (!setChatThreadWorktree(target.id, created)) {
           throw new Error('Could not attach the new worktree to this chat. No message was sent.');
         }

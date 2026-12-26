@@ -104,7 +104,7 @@ vi.mock('./registry', () => ({
 // The store rebuilds a pane's subagent panel from the record; its engine pulls
 // in the terminal and MCP bridges, which this test does not stand up.
 vi.mock('./mcp-subagents', () => ({ restoreMcpSubagents: vi.fn() }));
-const titles = vi.hoisted(() => ({ provider: vi.fn(async () => 'From provider'), agent: vi.fn(async (_command: string, _args?: unknown) => '') }));
+const titles = vi.hoisted(() => ({ provider: vi.fn(async () => 'From provider'), agent: vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => '') }));
 vi.mock('$lib/stores/chatThreads', () => ({ generateAiThreadTitle: titles.provider, cleanGeneratedTitle: (raw: string) => raw.trim() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: titles.agent }));
 
@@ -913,6 +913,36 @@ describe('structured session store', () => {
     expect(titles.agent).toHaveBeenCalledWith('agent_cli_generate_commit_message', expect.objectContaining({ agent: 'codex', worktreePath: '/project' }));
     expect(titles.provider).not.toHaveBeenCalled();
     expect(get(structuredSessions)[created.id].title).toBe('Greeting check-in');
+  });
+
+  it('upgrades a project list chat worktree branch in place once the model title arrives', async () => {
+    const worktreeCwd = '/project/.spacron/worktrees/thread-do-it-so-that-the-menu-abc123';
+    const initialBranch = 'thread/do-it-so-that-the-menu-abc123';
+    titles.agent.mockClear();
+    titles.agent.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'agent_cli_generate_commit_message') return 'TITLE: Hidden bots menu';
+      if (command === 'workspace_git_worktree_diff_stat') return { branch: initialBranch };
+      if (command === 'workspace_git_rename_worktree') return (args as { newBranch?: string })?.newBranch ?? '';
+      return '';
+    });
+    const created = createProjectListChatRecord({ projectId: 'proj-1', cwd: worktreeCwd, provider: 'codex' });
+    fake.set(-95, ready());
+    await attachStandaloneRecordToPane(-95, created.id, { startProvider: true });
+    await tick();
+
+    fake.set(-95, ready({
+      status: 'working',
+      items: [{ id: 'u', kind: 'user', text: 'Do it so that the menu bar for the hidden bots moves to the side' }],
+    }));
+    await tick();
+    await tick();
+    expect(get(structuredSessions)[created.id].title).toBe('Hidden bots menu');
+    expect(titles.agent).toHaveBeenCalledWith('workspace_git_rename_worktree', {
+      projectId: 'proj-1',
+      worktreePath: worktreeCwd,
+      branch: initialBranch,
+      newBranch: 'thread/hidden-bots-menu-abc123',
+    });
   });
 
   it('does not reload the journal beside a running standalone agent', async () => {

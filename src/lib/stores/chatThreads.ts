@@ -1370,9 +1370,14 @@ export function appendThreadMessage(message: ChatMessage): boolean {
 
   if (isFirstTitleable && message.text?.trim()) {
     void generateAiThreadTitle(message.text, thread.provider as AiProviderId | undefined, thread.model || undefined)
-      .then((aiTitle) => {
+      .then(async (aiTitle) => {
         if (!aiTitle) return;
         renameChatThread(thread.id, aiTitle);
+        const latest = getChatThread(thread.id);
+        if (!latest?.worktree || latest.worktree.shared || !latest.projectId || latest.projectId === STANDALONE_CHAT_SCOPE) return;
+        const { renameThreadBranchFromTitle } = await import('$lib/services/thread-worktree');
+        const updated = await renameThreadBranchFromTitle(latest.projectId, latest.worktree, aiTitle, message.text);
+        if (updated) setChatThreadWorktree(thread.id, updated);
       })
       .catch((err) => {
         console.warn('AI thread title generation failed:', err);

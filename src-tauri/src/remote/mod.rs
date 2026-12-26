@@ -1710,7 +1710,9 @@ fn git_rename_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| "Missing 'newBranch' argument".to_string())?
         .trim();
-    if !is_valid_remote_branch_name(new_branch) || !new_branch.starts_with("spacron/") {
+    if !is_valid_remote_branch_name(new_branch)
+        || (!new_branch.starts_with("spacron/") && !new_branch.starts_with("thread/"))
+    {
         return Err("Invalid branch name".to_string());
     }
 
