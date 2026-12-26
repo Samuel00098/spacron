@@ -223,6 +223,13 @@ function clearNativeNotifications(): void {
     try { n.close(); } catch { /* already gone */ }
   }
   liveNotifications.clear();
+  // Windows keeps dismissed banners and notifications from earlier processes.
+  // Electron only has handles for notifications created during this run.
+  if (process.platform === 'win32') {
+    void daemon?.invoke('notification_clear_history', { packaged: app.isPackaged }).catch((error) => {
+      console.warn('[notifications] Could not clear Windows notification history', error);
+    });
+  }
 }
 
 function showNativeNotification(title: string, body: string): void {
@@ -1016,6 +1023,8 @@ async function createMainWindow(): Promise<void> {
   win.once('ready-to-show', () => {
     win.maximize();
     win.show();
+    // A launch in the background may show the window without a focus event.
+    if (process.platform === 'win32' && !win.isFocused()) clearNativeNotifications();
   });
 
   win.on('resize', () => {

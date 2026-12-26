@@ -164,6 +164,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::remote_deploy::remote_download_server,
         crate::commands::http::fetch_agent_logo,
         crate::commands::notification::notification_show,
+        crate::commands::notification::notification_clear_history,
         crate::commands::open_with::workspace_open_with_app,
         crate::commands::launch::app_launch_paths,
         crate::commands::workspace::workspace_open_project,

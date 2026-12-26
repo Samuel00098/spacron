@@ -190,6 +190,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["N
 # docs/computer-use.md for why macOS and Linux come later.
 xcap = "0.9.8"
 windows = { version = "0.61", features = [
+    "UI_Notifications",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     # CredReadW/CredFree, for reading whether Antigravity has a credential
