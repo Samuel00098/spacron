@@ -2710,6 +2710,11 @@ export default function PreviewPanel() {
                       onTabNavigated={(tabId, url) => {
                         if (url && url !== tabs.find((tab) => tab.id === tabId)?.url) {
                           commitInternalNavigation(url, tabId);
+                          // The native page is already there, so the host won't
+                          // reload it; keeping the load target current is what
+                          // makes a remount (thread or project switch) reopen
+                          // this page instead of the one first typed.
+                          previewTabs.update((all) => all.map((t) => (t.id === tabId ? { ...t, loadUrl: url } : t)));
                         }
                       }}
                       onTabLoadingChange={(tabId, isLoadingNow, nav) => {
