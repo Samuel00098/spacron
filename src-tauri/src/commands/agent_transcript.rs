@@ -263,6 +263,11 @@ pub(super) fn antigravity_history_files(base: Option<PathBuf>) -> Vec<(String, O
     }).collect()
 }
 
+/// The folder one Antigravity chat belongs to; `base` is the `antigravity-cli` folder.
+pub(super) fn antigravity_chat_folder(base: &Path, id: &str) -> Option<String> {
+    extra::antigravity_workspaces(base).remove(id)
+}
+
 fn read_transcript(q: &TranscriptQuery) -> Result<TranscriptResult, String> {
     if q.account.as_deref().is_some_and(|a| a != "default") && account_base(q).is_none() {
         return Err("The session's account home is unavailable; restore that account before resuming".into());

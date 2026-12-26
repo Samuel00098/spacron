@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   CHAT_ROW_PREFIX,
   chatRecordRows,
+  continueAccounts,
   type ChatRecordLike,
   filterHistory,
   detectHistoryAgents,
@@ -230,5 +231,24 @@ describe('agent history', () => {
     expect(timeAgo(now - 2 * 86_400_000, now)).toBe('2d ago');
     expect(folderName('C:\\a\\b\\')).toBe('b');
     expect(folderName(null)).toBe('Unknown folder');
+  });
+});
+
+describe('continueAccounts', () => {
+  const accounts = [
+    { provider: 'antigravity', id: 'default', signedIn: true },
+    { provider: 'antigravity', id: 'work', signedIn: true },
+    { provider: 'antigravity', id: 'old', signedIn: false },
+    { provider: 'claude', id: 'other', signedIn: true },
+  ];
+  const chat = (folder: string) =>
+    row({ agent: 'antigravity', account: null, logPath: `C:\\u\\.gemini\\${folder}\\brain\\s1\\.system_generated\\logs\\transcript.jsonl` });
+
+  it('offers the other signed-in Antigravity accounts', () => {
+    expect(continueAccounts(chat('antigravity-cli'), accounts).map((a) => a.id)).toEqual(['work']);
+  });
+
+  it('leaves out chats of the Antigravity editor', () => {
+    expect(continueAccounts(chat('antigravity'), accounts)).toEqual([]);
   });
 });

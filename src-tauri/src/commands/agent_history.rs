@@ -138,44 +138,129 @@ fn copy_transcript(from_home: &Path, to_home: &Path, folder: &str, log_path: &Pa
         .ok_or("That file is not a chat of this account")?;
     let target = to_home.join(folder).join(relative);
     let bytes = fs::read(&source).map_err(unreadable)?;
-    match fs::read(&target) {
-        Ok(existing) if existing.starts_with(&bytes) => return Ok(()),
-        Ok(existing) if !bytes.starts_with(&existing) => {
-            return Err("That account already has a different version of this chat. Resume it from there instead.".into());
-        }
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("Could not check the other account: {e}")),
+    if !copy_is_needed(&bytes, &target)? {
+        return Ok(());
     }
     let parent = target.parent().ok_or("Invalid chat path")?;
     let failed = |e: std::io::Error| format!("Could not copy the chat: {e}");
     fs::create_dir_all(parent).map_err(failed)?;
     // Grok keeps a chat as a folder of files, with this transcript among them.
     if source.file_name().is_some_and(|name| name == GROK_TRANSCRIPT) {
-        copy_chat_folder(source.parent().ok_or("Invalid chat path")?, parent).map_err(failed)?;
+        copy_chat_folder(source.parent().ok_or("Invalid chat path")?, parent, GROK_TRANSCRIPT).map_err(failed)?;
     }
     // Last, so a copy that stopped halfway is tried again rather than trusted.
     fs::write(&target, &bytes).map_err(failed)
 }
 
+const DIFFERENT_VERSION: &str = "That account already has a different version of this chat. Resume it from there instead.";
+
+/// Whether the other account's transcript is missing or behind. An error when the two went different ways.
+fn copy_is_needed(source: &[u8], target: &Path) -> Result<bool, String> {
+    match fs::read(target) {
+        Ok(existing) if existing.starts_with(source) => Ok(false),
+        Ok(existing) if !source.starts_with(&existing) => Err(DIFFERENT_VERSION.into()),
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(format!("Could not check the other account: {e}")),
+    }
+}
+
+const ANTIGRAVITY_TRANSCRIPT: &str = "transcript.jsonl";
+
+/// The same for Antigravity, which resumes from `conversations/<id>.db` and keeps
+/// the chat's files and transcript in `brain/<id>`.
+fn copy_antigravity_chat(from_home: &Path, to_home: &Path, log_path: &Path) -> Result<(), String> {
+    let unreadable = |e: std::io::Error| format!("Could not read that chat: {e}");
+    let failed = |e: std::io::Error| format!("Could not copy the chat: {e}");
+    let (from, to) = (from_home.join("antigravity-cli"), to_home.join("antigravity-cli"));
+    let brain = fs::canonicalize(from.join("brain")).map_err(unreadable)?;
+    let source = fs::canonicalize(log_path).map_err(unreadable)?;
+    let log = Path::new(".system_generated").join("logs").join(ANTIGRAVITY_TRANSCRIPT);
+    let id = source
+        .strip_prefix(&brain)
+        .ok()
+        .and_then(|relative| relative.iter().next())
+        .filter(|id| brain.join(id).join(&log) == source)
+        .and_then(|id| id.to_str())
+        .ok_or("That file is not a chat of this account")?;
+    let target = to.join("brain").join(id).join(&log);
+    let bytes = fs::read(&source).map_err(unreadable)?;
+    if !copy_is_needed(&bytes, &target)? {
+        return Ok(());
+    }
+    copy_antigravity_database(
+        &from.join("conversations").join(format!("{id}.db")),
+        &to.join("conversations").join(format!("{id}.db")),
+    )?;
+    copy_chat_folder(&brain.join(id), &to.join("brain").join(id), ANTIGRAVITY_TRANSCRIPT).map_err(failed)?;
+    // The chat's project folder is listed outside the chat, so note it the way
+    // the CLI's own chats over ACP do; without it the chat has no project there.
+    let meta = to.join("conversations").join(format!("{id}.meta"));
+    if !meta.exists() {
+        if let Some(cwd) = super::agent_transcript::antigravity_chat_folder(&from, id) {
+            fs::write(&meta, serde_json::json!({ "cwd": cwd }).to_string()).map_err(failed)?;
+        }
+    }
+    // Last, as above.
+    fs::create_dir_all(target.parent().ok_or("Invalid chat path")?).map_err(failed)?;
+    fs::write(&target, &bytes).map_err(failed)
+}
+
+/// SQLite makes the copy, so messages still in the source's `-wal` file come along.
+fn copy_antigravity_database(source: &Path, target: &Path) -> Result<(), String> {
+    use rusqlite::{Connection, OpenFlags};
+    if !source.is_file() {
+        return Err("That chat has no saved conversation to copy".into());
+    }
+    let failed = |e: rusqlite::Error| format!("Could not copy the chat: {e}");
+    let io_failed = |e: std::io::Error| format!("Could not copy the chat: {e}");
+    let open = |path: &Path| -> Result<Connection, String> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(failed)?;
+        conn.busy_timeout(std::time::Duration::from_secs(3)).map_err(failed)?;
+        Ok(conn)
+    };
+    let steps = |conn: &Connection| conn.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, i64>(0)).map_err(failed);
+    let beside = |suffix: &str| target.with_extension(format!("db{suffix}"));
+    let conn = open(source)?;
+    if target.exists() {
+        if fs::metadata(beside("-wal")).is_ok_and(|m| m.len() > 0) {
+            return Err("This chat is open under that account. Close it there first.".into());
+        }
+        if steps(&open(target)?)? > steps(&conn)? {
+            return Err(DIFFERENT_VERSION.into());
+        }
+    }
+    fs::create_dir_all(target.parent().ok_or("Invalid chat path")?).map_err(io_failed)?;
+    let partial = beside("-copying");
+    let _ = fs::remove_file(&partial);
+    conn.execute("VACUUM INTO ?1", [partial.to_str().ok_or("Invalid chat path")?]).map_err(failed)?;
+    for stale in ["-wal", "-shm"] {
+        let _ = fs::remove_file(beside(stale));
+    }
+    fs::rename(&partial, target).map_err(|e| {
+        let _ = fs::remove_file(&partial);
+        io_failed(e)
+    })
+}
+
 const GROK_TRANSCRIPT: &str = "chat_history.jsonl";
 
-/// Everything beside a Grok transcript, except lock files and links.
-fn copy_chat_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Everything in a chat's folder except its transcript, lock files and links.
+fn copy_chat_folder(from: &Path, to: &Path, transcript: &str) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let (kind, name) = (entry.file_type()?, entry.file_name());
         if kind.is_dir() {
-            copy_chat_folder(&entry.path(), &to.join(&name))?;
-        } else if kind.is_file() && name != GROK_TRANSCRIPT && Path::new(&name).extension().is_none_or(|x| x != "lock") {
+            copy_chat_folder(&entry.path(), &to.join(&name), transcript)?;
+        } else if kind.is_file() && name != transcript && Path::new(&name).extension().is_none_or(|x| x != "lock") {
             fs::copy(entry.path(), to.join(&name))?;
         }
     }
     Ok(())
 }
 
-/// Make a past Claude Code, Codex or Grok session resumable under another account.
+/// Make a past Claude Code, Codex, Grok or Antigravity session resumable under another account.
 /// `None` for an account means the CLI's own home.
 #[spacron_rpc_macro::spacron_command]
 pub async fn agent_history_copy_to_account(
@@ -188,7 +273,8 @@ pub async fn agent_history_copy_to_account(
         "claude" => ("projects", "CLAUDE_CONFIG_DIR", ".claude"),
         "codex" => ("sessions", "CODEX_HOME", ".codex"),
         "grok" => ("sessions", "GROK_HOME", ".grok"),
-        _ => return Err("Only Claude Code, Codex and Grok chats can move between accounts".into()),
+        "antigravity" => ("", "GEMINI_HOME", ".gemini"),
+        _ => return Err("Only Claude Code, Codex, Grok and Antigravity chats can move between accounts".into()),
     };
     crate::rpc::runtime::spawn_blocking(move || {
         let homes = session_homes(&agent, env_dir(variable).or_else(|| home().map(|h| h.join(dot))));
@@ -199,7 +285,11 @@ pub async fn agent_history_copy_to_account(
                 .map(|(_, path)| path.as_path())
                 .ok_or("That account no longer exists")
         };
-        copy_transcript(home_of(&from_account)?, home_of(&to_account)?, folder, Path::new(&log_path))
+        let (from, to, log_path) = (home_of(&from_account)?, home_of(&to_account)?, Path::new(&log_path));
+        if agent == "antigravity" {
+            return copy_antigravity_chat(from, to, log_path);
+        }
+        copy_transcript(from, to, folder, log_path)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1062,5 +1152,57 @@ mod copy_transcript_tests {
         fs::write(&secret, "x").unwrap();
         assert!(copy_transcript(&from, &to, "projects", &secret).is_err());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn copies_an_antigravity_chat_with_its_database_and_no_login() {
+        let base = tempfile::tempdir().unwrap();
+        let (from, to) = (base.path().join("from"), base.path().join("to"));
+        let (cli, copied) = (from.join("antigravity-cli"), to.join("antigravity-cli"));
+        let logs = Path::new("brain").join("chat").join(".system_generated").join("logs");
+        let source = cli.join(&logs).join(ANTIGRAVITY_TRANSCRIPT);
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::create_dir_all(cli.join("conversations")).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        fs::write(cli.join("antigravity-oauth-token"), "secret").unwrap();
+        fs::write(cli.join("brain").join("chat").join("plan.md"), "plan").unwrap();
+        fs::write(cli.join("history.jsonl"), "{\"conversationId\":\"chat\",\"workspace\":\"/repo\"}\n").unwrap();
+        fs::write(&source, "one\n").unwrap();
+        // Left open, so the messages are still in the `-wal` file.
+        let db = rusqlite::Connection::open(cli.join("conversations").join("chat.db")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE steps(idx integer primary key); INSERT INTO steps VALUES (0);").unwrap();
+        let copy = || copy_antigravity_chat(&from, &to, &source);
+        let steps = || {
+            let conn = rusqlite::Connection::open(copied.join("conversations").join("chat.db")).unwrap();
+            conn.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, i64>(0)).unwrap()
+        };
+
+        copy().unwrap();
+        assert_eq!(steps(), 1);
+        assert_eq!(fs::read_to_string(copied.join(&logs).join(ANTIGRAVITY_TRANSCRIPT)).unwrap(), "one\n");
+        assert!(copied.join("brain").join("chat").join("plan.md").is_file());
+        assert!(!copied.join("antigravity-oauth-token").exists());
+        assert_eq!(super::super::agent_transcript::antigravity_chat_folder(&copied, "chat").as_deref(), Some("/repo"));
+
+        // Continued in the source: the copy catches up.
+        db.execute_batch("INSERT INTO steps VALUES (1);").unwrap();
+        fs::write(&source, "one\ntwo\n").unwrap();
+        copy().unwrap();
+        assert_eq!(steps(), 2);
+
+        // Continued in the target: left alone, and refused once the source moves on too.
+        let other = rusqlite::Connection::open(copied.join("conversations").join("chat.db")).unwrap();
+        other.execute_batch("INSERT INTO steps VALUES (2); INSERT INTO steps VALUES (3);").unwrap();
+        drop(other);
+        fs::write(copied.join(&logs).join(ANTIGRAVITY_TRANSCRIPT), "one\ntwo\nthree\n").unwrap();
+        copy().unwrap();
+        fs::write(&source, "one\ntwo\nother\n").unwrap();
+        assert!(copy().is_err());
+        // A longer database wins even when its transcript is gone.
+        fs::remove_file(copied.join(&logs).join(ANTIGRAVITY_TRANSCRIPT)).unwrap();
+        assert!(copy().is_err());
+        assert_eq!(steps(), 4);
+
+        assert!(copy_antigravity_chat(&from, &to, &cli.join("antigravity-oauth-token")).is_err());
     }
 }

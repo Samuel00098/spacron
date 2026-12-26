@@ -205,11 +205,13 @@ export async function loadAgentHistory(limit = 400): Promise<HistoryRow[]> {
 }
 
 /** Agents whose chats can be copied into another account. */
-const COPYABLE_AGENTS = new Set(['claude', 'codex', 'grok']);
+const COPYABLE_AGENTS = new Set(['claude', 'codex', 'grok', 'antigravity']);
 
 /** Signed-in accounts a session can be copied to and continued under. */
 export function continueAccounts<T extends { provider: string; id: string; signedIn: boolean }>(row: HistoryRow, accounts: readonly T[]): T[] {
   if (!COPYABLE_AGENTS.has(row.agent) || !row.logPath) return [];
+  // Chats of the Antigravity editor are stored apart; only the CLI's can move.
+  if (row.agent === 'antigravity' && !/[\\/]antigravity-cli[\\/]/.test(row.logPath)) return [];
   return accounts.filter((a) => a.provider === row.agent && a.signedIn && a.id !== (row.account ?? 'default'));
 }
 
