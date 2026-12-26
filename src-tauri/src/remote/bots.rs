@@ -1895,6 +1895,7 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
     // while the usage meter, which shows the selected account, still has room.
     let mut account_env = crate::commands::agent_accounts::usage_account_env(account_provider(&argv[0]), None).await;
     crate::commands::agent_accounts::add_account_secrets(&mut account_env);
+    crate::commands::agent_accounts::add_account_args(&mut argv, &account_env);
     let mut env: Vec<(&str, &str)> = vec![("SPACRON_BOT", bot.name.as_str()), ("MCP_TIMEOUT", "120000")];
     env.extend(account_env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     let program = program_name(&argv[0]);

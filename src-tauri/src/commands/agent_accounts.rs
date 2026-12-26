@@ -760,12 +760,52 @@ pub async fn usage_account_env(
                 dir.to_string_lossy().to_string(),
             );
             if spec.provider == "antigravity" {
+                // Without this `agy` reads the main login from the OS store,
+                // whatever folder it was given. The folder itself only moves
+                // with `--gemini_dir` (`add_account_args`, `antigravity-home.ts`).
+                env.insert("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".to_string(), "1".to_string());
+                share_antigravity_config();
                 env.insert("AGY_ACP_FORCE_FILE_STORAGE".to_string(), "1".to_string());
                 env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".to_string(), "1".to_string());
             }
         }
     }
     env
+}
+
+/// Add the launch arguments an account needs beside its environment.
+///
+/// Only Antigravity has any: `agy` ignores `GEMINI_HOME` and takes its data
+/// folder from `--gemini_dir` alone.
+pub(crate) fn add_account_args(argv: &mut Vec<String>, env: &HashMap<String, String>) {
+    if argv.is_empty() || !env.contains_key("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") {
+        return;
+    }
+    if let Some(home) = env.get("GEMINI_HOME") {
+        argv.insert(1, format!("--gemini_dir={home}"));
+    }
+}
+
+/// Give every managed Antigravity account the main home's MCP servers and
+/// hooks. `agy` reads both from its data folder, so without this an account
+/// would start with no Spacron tools and no end-of-turn signal. Best effort.
+pub(crate) fn share_antigravity_config() {
+    let (Some(home), Some(root)) = (home_dir(), managed_root()) else { return };
+    let Ok(accounts) = std::fs::read_dir(root.join("antigravity")) else { return };
+    let from = home.join(".gemini").join("config");
+    for account in accounts.flatten().filter(|entry| entry.path().is_dir()) {
+        copy_antigravity_config(&from, &account.path().join("config"));
+    }
+}
+
+fn copy_antigravity_config(from: &std::path::Path, to: &std::path::Path) {
+    for name in ["mcp_config.json", "hooks.json"] {
+        let Ok(content) = std::fs::read(from.join(name)) else { continue };
+        if std::fs::read(to.join(name)).is_ok_and(|current| current == content) {
+            continue;
+        }
+        let _ = std::fs::create_dir_all(to).and_then(|()| std::fs::write(to.join(name), &content));
+    }
 }
 
 fn now_secs() -> i64 {
@@ -1018,6 +1058,33 @@ mod tests {
         assert!(!escaped
             .values()
             .any(|value| value.contains("..")));
+    }
+
+    #[test]
+    fn an_antigravity_account_is_named_by_a_flag_before_everything_else() {
+        let mut argv = vec!["agy".to_string(), "--print".to_string(), "hi".to_string()];
+        add_account_args(&mut argv, &HashMap::new());
+        assert_eq!(argv.len(), 3, "the main login needs no flag");
+        let env = HashMap::from([
+            ("GEMINI_HOME".to_string(), "/accounts/a b".to_string()),
+            ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".to_string(), "1".to_string()),
+        ]);
+        add_account_args(&mut argv, &env);
+        assert_eq!(argv, ["agy", "--gemini_dir=/accounts/a b", "--print", "hi"]);
+    }
+
+    #[test]
+    fn an_antigravity_account_gets_the_tools_and_hooks_but_no_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("main"), dir.path().join("work"));
+        std::fs::create_dir_all(&from).unwrap();
+        for name in ["mcp_config.json", "hooks.json", "antigravity-oauth-token"] {
+            std::fs::write(from.join(name), name).unwrap();
+        }
+        copy_antigravity_config(&from, &to);
+        assert_eq!(std::fs::read_to_string(to.join("mcp_config.json")).unwrap(), "mcp_config.json");
+        assert!(to.join("hooks.json").is_file());
+        assert!(!to.join("antigravity-oauth-token").exists());
     }
 
     #[test]

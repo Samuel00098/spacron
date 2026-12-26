@@ -3138,8 +3138,17 @@ const ANTIGRAVITY_USER_AGENT: &str =
 ///
 /// Running `agy -p /usage` (Orca's route) is deliberately not used: on current
 /// `agy` builds `/usage` is sent to the model as a prompt and spends quota.
-async fn fetch_antigravity(client: &reqwest::Client, spec: &ProviderSpec) -> ProviderUsage {
-    let Some(login) = antigravity_credential_json() else {
+async fn fetch_antigravity(client: &reqwest::Client, spec: &ProviderSpec, account: Option<&str>) -> ProviderUsage {
+    use crate::commands::agent_accounts::{account_credential_path, selected_account, DEFAULT_ACCOUNT_ID};
+    let account = account.map(str::to_string).unwrap_or_else(|| selected_account("antigravity"));
+    // A managed account signs in to a file in its own folder; only the main
+    // login is in the OS store. Never answer for one with the other's numbers.
+    let login = if account == DEFAULT_ACCOUNT_ID {
+        antigravity_credential_json()
+    } else {
+        account_credential_path("antigravity", &account).and_then(|path| read_auth_json(&path).ok())
+    };
+    let Some(login) = login else {
         return ProviderUsage::blank(spec, UsageStatus::SignedOut);
     };
     let Some(token) = login["token"]["access_token"].as_str().filter(|t| !t.is_empty()) else {
@@ -3614,7 +3623,7 @@ async fn fetch_one(
         "codex" => fetch_codex(client, spec, account).await,
         "grok" => fetch_grok(client, spec).await,
         "gemini" => fetch_gemini(client, spec).await,
-        "antigravity" => fetch_antigravity(client, spec).await,
+        "antigravity" => fetch_antigravity(client, spec, account).await,
         "kimi" => fetch_kimi(client, spec).await,
         "amp" => fetch_amp(client, spec).await,
         "opencode" => fetch_opencode(client, spec).await,
@@ -3654,7 +3663,7 @@ mod web_provider_tests {
     fn live_antigravity_meter() {
         let spec = PROVIDERS.iter().find(|s| s.provider == "antigravity").unwrap();
         let client = reqwest::Client::builder().timeout(FETCH_TIMEOUT).build().unwrap();
-        let usage = crate::rpc::runtime::block_on(fetch_antigravity(&client, spec));
+        let usage = crate::rpc::runtime::block_on(fetch_antigravity(&client, spec, None));
         println!("status {:?} error {:?}", usage.status, usage.error);
         for w in &usage.windows {
             println!("  {} {:.1}% used, window {:?}, resets {:?}", w.label, w.used_percent, w.window_minutes, w.resets_at_iso);

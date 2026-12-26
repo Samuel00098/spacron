@@ -130,6 +130,12 @@ describe('runAgentSignIn', () => {
     });
   });
 
+  it('names the account folder on the command line for Antigravity, which reads no variable for it', async () => {
+    const extraEnv = { GEMINI_HOME: 'C:\\a b\\work', AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' };
+    await runAgentSignIn({ command: 'agy', name: 'Antigravity', cwd: '/work', projectId: 'p1', extraEnv });
+    expect(terminalMocks.writeToSession).toHaveBeenCalledWith(42, 'agy "--gemini_dir=C:\\a b\\work"\r');
+  });
+
   it('registers a one-shot watch on the sign-in session', async () => {
     await runAgentSignIn({ command: 'claude', name: 'Claude Code', cwd: '/work', projectId: 'p1' });
     expect(exitListeners).toHaveLength(1);

@@ -50,6 +50,7 @@ import { recordAgentSpawn, forgetAgentSpawn } from '$lib/stores/activityStats';
 import { agentSessionClosed } from '$lib/services/keep-awake';
 import { agentTurnStates, forgetAgentTurnState, noteAgentLaunched, noteAgentLineSubmitted, noteAgentPrompted } from './agentTurnState';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
+import { antigravityHome, antigravityHomeFlag } from '$lib/services/antigravity-home';
 import { agentPanelImages } from '$lib/stores/agentPanelImages';
 import { reclaimWorktree, type WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 import { forgetWorktree } from '$lib/services/orchestrator/worktree-reconciler';
@@ -553,6 +554,9 @@ const sessionOutputBuffers = new Map<number, SessionOutput>();
 const sessionOutputDecoders = new Map<number, TextDecoder>();
 const sessionInputBuffers = new Map<number, string>();
 const agentLaunchStartLengths = new Map<number, number>();
+/** Account folder of an Antigravity session. Its CLI takes the folder as a flag,
+ *  not from the environment, so each relaunch in the shell has to repeat it. */
+const sessionAntigravityHomes = new Map<number, string>();
 const MAX_SESSION_BUFFER_CHARS = 250000;
 
 // Maps a launched executable (the first real token of a command, basename
@@ -1574,6 +1578,8 @@ export async function createTerminalSession(
     pty = await ptyPromise;
     sessionGeometry.set(pty.id, { cols, rows });
     markSessionGrid(pty.id, cols, rows, 0);
+    const antigravityAccount = agentPreset === 'agy' ? antigravityHome(opts?.extraEnv) : null;
+    if (antigravityAccount) sessionAntigravityHomes.set(pty.id, antigravityAccount);
     // The token is already in the process's environment; this is what makes it
     // mean "session N" rather than "an agent this app started".
     if (agentChannel) void bindAgentChannel(agentChannel, pty.id);
@@ -2184,7 +2190,7 @@ export async function relaunchRestoredAgentSession(
     id,
     agentPreset,
     launchCommand,
-    `${launchCommand}${resume ? ` ${resume}` : ''}${launchArgs ? ` ${launchArgs}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${todoToolFlags(agentPreset)}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
+    `${launchCommand}${antigravityHomeFlag(sessionAntigravityHomes.get(id))}${resume ? ` ${resume}` : ''}${launchArgs ? ` ${launchArgs}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${todoToolFlags(agentPreset)}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
   );
 
   agentLaunchStartLengths.set(id, getSessionOutputLength(id));
@@ -2215,7 +2221,7 @@ export async function relaunchAgentInSession(id: number, agentPreset: string, ar
     id,
     agentPreset,
     launchCommand,
-    `${launchCommand}${args.trim() ? ` ${args.trim()}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${todoToolFlags(agentPreset)}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
+    `${launchCommand}${antigravityHomeFlag(sessionAntigravityHomes.get(id))}${args.trim() ? ` ${args.trim()}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${todoToolFlags(agentPreset)}${tokenSaverFlags(agentPreset)}${mcpFlags}`,
   );
   agentLaunchStartLengths.set(id, getSessionOutputLength(id));
   suppressAgentDetection.add(id);
@@ -3069,7 +3075,7 @@ export async function spawnAgentPreset(
     sessionId,
     command,
     launchCommand,
-    `${launchCommand}${launchArgs ? ` ${launchArgs}` : ''}${runtimeArgs ? ` ${runtimeArgs}` : ''}${platformLaunchFlags(command, undefined, get(agentCodexOwnServer))}${todoToolFlags(command)}${tokenSaverFlags(command)}${mcpFlags}${nativeSignalFlags}`,
+    `${launchCommand}${antigravityHomeFlag(sessionAntigravityHomes.get(sessionId))}${launchArgs ? ` ${launchArgs}` : ''}${runtimeArgs ? ` ${runtimeArgs}` : ''}${platformLaunchFlags(command, undefined, get(agentCodexOwnServer))}${todoToolFlags(command)}${tokenSaverFlags(command)}${mcpFlags}${nativeSignalFlags}`,
     nativeSignalFlags,
   );
 
@@ -3228,6 +3234,7 @@ export async function killSession(id: number, opts?: { preserveWorktree?: boolea
   sessionInputBuffers.delete(id);
   agentLaunchStartLengths.delete(id);
   terminalSessionProjects.delete(id);
+  sessionAntigravityHomes.delete(id);
   commandBlocks.update((map) => { const c = new Map(map); c.delete(id); return c; });
   _pendingBlockText.delete(id);
   // Images dropped on this session's agent panel are held as object URLs, which

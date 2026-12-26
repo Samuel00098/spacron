@@ -380,7 +380,9 @@ fn sync_antigravity_hook(enabled: bool) -> Option<()> {
     };
     let changed = merge_antigravity_hook(existing.as_deref(), command.as_deref()).ok()??;
     std::fs::create_dir_all(hooks_path.parent()?).ok()?;
-    write_atomically(&hooks_path, &changed).ok()
+    write_atomically(&hooks_path, &changed).ok()?;
+    super::agent_accounts::share_antigravity_config();
+    Some(())
 }
 
 /// Launch flags that make a CLI announce its own turn ends, or `None` when this

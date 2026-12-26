@@ -71,7 +71,11 @@ pub fn mcp_write_global_agent_config(agent: String, content: String) -> Result<(
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
     }
-    std::fs::write(&path, content).map_err(|e| format!("Could not write {}: {e}", path.display()))
+    std::fs::write(&path, content).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    if agent == "agy" {
+        super::agent_accounts::share_antigravity_config();
+    }
+    Ok(())
 }
 
 /// Record a project trust decision in the native store used by supported CLIs.

@@ -20,6 +20,7 @@ import {
 import { acpApprovalDecision } from '$lib/services/acp-approval-policy';
 import { chooseAntigravityAcpMode } from '$lib/services/acp-permission-modes';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
+import { antigravityHomeArgs } from '$lib/services/antigravity-home';
 import { get } from '$lib/stores/storeCompat';
 import { autoAllowsDesktopTool } from '$lib/services/desktop-tool-approval';
 import { chatAutoAnswerInline } from '$lib/stores/settings';
@@ -514,7 +515,7 @@ function resolveAcpLaunch(agent: string): (typeof ACP_LAUNCHES)[string] {
 export async function probeLocalAcpModels(agent: string, cwd: string): Promise<StructuredModel[]> {
   const launch = resolveAcpLaunch(agent);
   const env = await accountEnvFor(agent, null);
-  const session = await openAgentSession(launch.command, launch.args, cwd, { ...launch.env, ...env });
+  const session = await openAgentSession(launch.command, [...antigravityHomeArgs(launch.command, env), ...launch.args], cwd, { ...launch.env, ...env });
   try {
     const initialized = await withTimeout(initializeAcp(session, ACP_NO_CLIENT_TOOLS), 12_000, 'ACP model discovery could not initialize');
     const models = modelsFrom(initialized as unknown as Json);
@@ -648,7 +649,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       } catch {
         // Best-effort: agent still starts if MCP config sync is unavailable.
       }
-      const session = await openAgentSession(launch.command, launch.args, cwd, { ...mcpEnv, ...(launch.env ?? {}), ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+      const session = await openAgentSession(launch.command, [...antigravityHomeArgs(launch.command, accountEnv), ...launch.args], cwd, { ...mcpEnv, ...(launch.env ?? {}), ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
       openedSession = session;
       stderr = stderrTail(session);
       const tail = stderr;

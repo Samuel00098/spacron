@@ -14,6 +14,7 @@ import { refreshUsage, type DetectedAgent } from '$lib/stores/usage';
 import { requestRoomControl } from '$lib/stores/layoutControl';
 import { agentCmdOverrides, agentDefaultArgs, agentDefaultEnv } from '$lib/stores/settings';
 import { resolveAgentLaunchCommand } from './agent-permissions';
+import { antigravityHome, antigravityHomeFlag } from './antigravity-home';
 
 /**
  * Whether a row should offer the one-click sign-in affordance.
@@ -103,11 +104,12 @@ export async function runAgentSignIn(opts: {
   // Respect a user command override (custom binary), but deliberately no
   // permission-mode args/env — sign-in wants the bare CLI, not a skip-flags
   // launch.
+  const homeFlag = opts.command === 'agy' ? antigravityHomeFlag(antigravityHome(opts.extraEnv)) : '';
   const launchCommand = resolveAgentLaunchCommand(opts.command, {
     agentCmdOverrides: get(agentCmdOverrides),
     agentDefaultArgs: get(agentDefaultArgs),
     agentDefaultEnv: get(agentDefaultEnv),
-  });
+  }) + homeFlag;
   const launchLine = opts.args ? `${launchCommand} ${opts.args}` : launchCommand;
 
   const restoreDetection = suppressSessionAgentDetection(sessionId);
