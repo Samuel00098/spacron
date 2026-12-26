@@ -116,14 +116,17 @@
 .ah-btn-primary { background: var(--accent); color: var(--on-accent, #ffffff); box-shadow: none !important; }
 .ah-btn-primary:hover:not(:disabled) { background: var(--accent); opacity: 0.9; }
 
-.ah-detail { padding: 2px 10px 12px 34px; display: flex; flex-direction: column; gap: 8px; }
-.ah-detail dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; color: var(--text-secondary); font-size: 11px; }
-.ah-detail dt { color: var(--text-muted); }
-.ah-detail dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ah-prompt-label { color: var(--text-muted); font-size: 10.5px; }
-.ah-prompt p { margin: 2px 0 0; max-height: 7.5em; overflow-y: auto; white-space: pre-wrap; color: var(--text-secondary); }
+/* An open session reads top to bottom: what was asked, the facts, what to do next, then copying. */
+.ah-detail { margin: 0 8px 0 34px; padding: 10px 0; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--border-subtle); }
+.ah-field-label { display: block; margin-bottom: 2px; color: var(--text-muted); font-size: 10.5px; font-weight: 400; }
+.ah-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+.ah-field-wide { grid-column: 1 / -1; }
+.ah-fields dd { margin: 0; color: var(--text-secondary); font-size: 11.5px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.ah-prompt p { margin: 0; max-height: 7.5em; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); font-size: 12px; line-height: 1.45; }
 .ah-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.ah-copy-actions { gap: 2px 14px; }
+.ah-detail-actions .ah-btn { max-width: 100%; }
+.ah-btn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ah-copy-actions { gap: 2px 14px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
 .ah-copy-btn { padding: 2px 0; border: none; background: transparent; color: var(--text-muted); font-size: 11px; cursor: pointer; }
 .ah-copy-btn:hover, .ah-copy-btn:focus-visible { color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; }
 .ah-outside { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #e0a030 12%, transparent); color: var(--text-secondary); font-size: 11px; }

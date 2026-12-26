@@ -412,20 +412,20 @@ export default function AgentHistoryTab() {
         </button>
         {expanded && (
           <div className="ah-detail">
-            <dl>
-              <dt>Folder</dt><dd title={row.cwd ?? ''}>{row.cwd ?? 'Unknown'}</dd>
-              {row.branch && (<><dt>Branch</dt><dd>{row.branch}</dd></>)}
-              {row.model && (<><dt>Model</dt><dd>{row.model}</dd></>)}
-              {accountText && (<><dt>Account</dt><dd title={row.account ?? accountText}>{accountText}</dd></>)}
-              <dt>Messages</dt><dd>{row.messageCount > 0 ? row.messageCount : 'unknown'}</dd>
-              <dt>Created</dt><dd>{new Date(row.createdMs).toLocaleString()}</dd>
-            </dl>
             {row.firstPrompt && (
               <div className="ah-prompt">
-                <span className="ah-prompt-label">First prompt</span>
+                <span className="ah-field-label">First prompt</span>
                 <p>{row.firstPrompt}</p>
               </div>
             )}
+            <dl className="ah-fields">
+              <div className="ah-field-wide"><dt className="ah-field-label">Folder</dt><dd>{row.cwd ?? 'Unknown'}</dd></div>
+              {row.branch && <div><dt className="ah-field-label">Branch</dt><dd>{row.branch}</dd></div>}
+              {row.model && <div><dt className="ah-field-label">Model</dt><dd>{row.model}</dd></div>}
+              <div><dt className="ah-field-label">Messages</dt><dd>{row.messageCount > 0 ? row.messageCount : 'Unknown'}</dd></div>
+              <div><dt className="ah-field-label">Created</dt><dd>{new Date(row.createdMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</dd></div>
+              <div className="ah-field-wide"><dt className="ah-field-label">Account</dt><dd title={row.account ?? accountText}>{accountText}</dd></div>
+            </dl>
             {target.issue && <div className="ah-outside" role="note">{target.issue}</div>}
             <div className="ah-detail-actions">
               <button
@@ -436,23 +436,19 @@ export default function AgentHistoryTab() {
               >
                 Resume in chat
               </button>
+              {target.owner && target.provider && target.transcriptAgent && agent?.installed && others.map((account) => (
+                <button
+                  key={account.id}
+                  type="button"
+                  className="ah-btn"
+                  disabled={busy !== null}
+                  onClick={() => void resume(row, account)}
+                  title={`Copy the conversation to ${account.label} and open it in chat`}
+                >
+                  <span className="ah-btn-text">Continue in {account.id === 'default' ? `default account (${account.label})` : account.label}</span>
+                </button>
+              ))}
             </div>
-            {others.length > 0 && target.owner && target.provider && target.transcriptAgent && agent?.installed && (
-              <div className="ah-detail-actions">
-                {others.map((account) => (
-                  <button
-                    key={account.id}
-                    type="button"
-                    className="ah-btn"
-                    disabled={busy !== null}
-                    onClick={() => void resume(row, account)}
-                    title="Copy the conversation to this account and open it in chat"
-                  >
-                    Continue in {account.id === 'default' ? `default account (${account.label})` : account.label}
-                  </button>
-                ))}
-              </div>
-            )}
             <div className="ah-detail-actions ah-copy-actions">
               <button type="button" className="ah-copy-btn" onClick={() => copy(row.id, 'session ID')}>Copy session ID</button>
               {knownAccount && accountRecorded && <button type="button" className="ah-copy-btn" onClick={() => copy(knownAccount, 'account')}>Copy account</button>}
