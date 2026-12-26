@@ -51,7 +51,7 @@ import {
   isInside,
   matchesNativeHistoryRow,
   rowTitle,
-  sessionAccountLabel,
+  sessionAccount,
   timeAgo,
   type HistoryAgent,
   type HistoryGroup,
@@ -267,8 +267,8 @@ export default function AgentHistoryTab() {
     return sidebarProjects.flatMap((p) => p.roots);
   }, [scope, project, worktrees, sidebarProjects]);
   const shown = useMemo(
-    () => filterHistory(rows ?? [], { scope, roots, agents: selectedAgents, query, hideEmpty: prefs.hideEmpty, sort: prefs.sort }),
-    [rows, prefs, scope, roots, query, selectedAgents],
+    () => filterHistory(rows ?? [], { scope, roots, agents: selectedAgents, query, hideEmpty: prefs.hideEmpty, sort: prefs.sort }, accounts.accounts),
+    [rows, prefs, scope, roots, query, selectedAgents, accounts.accounts],
   );
   const groups = useMemo(
     () => groupHistory(shown, prefs.group, projectList, accounts.accounts),
@@ -404,11 +404,10 @@ export default function AgentHistoryTab() {
     const key = rowKey(row);
     const expanded = open === key;
     const agent = agentOptions.find((a) => a.id === row.agent);
-    const knownAccount = sessionAccountLabel(row, accounts.accounts);
-    const accountText = knownAccount ?? 'Account not recorded';
-    const accountRecorded = Boolean(knownAccount) && !knownAccount!.endsWith('(account not recorded)');
+    const account = sessionAccount(row, accounts.accounts);
+    const accountText = account?.display ?? 'Account not recorded';
     // The row leaves out what its group heading already says and what was never recorded; the details keep all of it.
-    const meta = [folderName(row.cwd), row.branch, row.model, accountRecorded ? knownAccount : null]
+    const meta = [folderName(row.cwd), row.branch, row.model, account?.recorded ? account.label : null]
       .filter((part) => part && part !== groupLabel);
     if (row.messageCount > 0) meta.push(`${row.messageCount} msgs`);
     const target = resumeTarget(row);
@@ -484,7 +483,7 @@ export default function AgentHistoryTab() {
             </div>
             <div className="ah-detail-actions ah-copy-actions">
               <button type="button" className="ah-copy-btn" onClick={() => copy(row.id, 'session ID')}>Copy session ID</button>
-              {knownAccount && accountRecorded && <button type="button" className="ah-copy-btn" onClick={() => copy(knownAccount, 'account')}>Copy account</button>}
+              {account && <button type="button" className="ah-copy-btn" onClick={() => copy(account.label, 'account')}>Copy account</button>}
               {row.logPath && <button type="button" className="ah-copy-btn" onClick={() => copy(row.logPath!, 'log path')}>Copy log path</button>}
               {row.firstPrompt && <button type="button" className="ah-copy-btn" onClick={() => copy(row.firstPrompt, 'first prompt')}>Copy first prompt</button>}
             </div>

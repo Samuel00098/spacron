@@ -139,6 +139,23 @@ describe('agent history', () => {
     expect(filterHistory(rows, { ...base, query: 'personal-acct' }).map((r) => r.id)).toEqual(['b']);
   });
 
+  it('hides automatic sidebar titles but keeps ordinary title requests', () => {
+    const intro = 'Write a short sidebar title for a chat that starts with the message below: 2 to 4 words,';
+    const real = row({ firstPrompt: intro + ' please.' });
+    const generated = row({ firstPrompt: intro + ' in sentence case. Reply with exactly one line in the form TITLE: <title>\n\nMessage:\nhello' });
+    expect(filterHistory([generated, real], base)).toEqual([real]);
+  });
+
+  it.each(['antigravity', 'codex', 'claude', 'grok'])('distinguishes current and recorded %s logins', agent => {
+    const session = row({ agent, accountLabel: 'Default profile (account not recorded)', accountLabelRecorded: false });
+    const current = { provider: agent, id: 'default', label: 'now@example.com', signedIn: true };
+    expect(sessionAccountLabel(session, [current])).toBe('now@example.com (current profile)');
+    expect(sessionAccountLabel(session, [{ ...current, signedIn: false }])).toBeNull();
+    expect(sessionAccountLabel(session, [{ ...current, id: 'work' }])).toBeNull();
+    expect(sessionAccountLabel({ ...session, accountLabel: 'then@example.com', accountLabelRecorded: true }, [current])).toBe('then@example.com');
+    expect(filterHistory([session], { ...base, agents: [agent], query: 'now@example.com' }, [current])).toEqual([session]);
+  });
+
   it('sorts by last updated or created', () => {
     const rows = [row({ id: 'a', createdMs: 1, updatedMs: 9 }), row({ id: 'b', createdMs: 5, updatedMs: 3 })];
     expect(filterHistory(rows, base).map((r) => r.id)).toEqual(['a', 'b']);
@@ -158,8 +175,7 @@ describe('agent history', () => {
     const byAccount = groupHistory(rows, 'account');
     expect(byAccount.map((g) => [g.label, g.rows.map((r) => r.id)])).toEqual([
       ['user@gmail.com', ['a']],
-      ['work-acct', ['b']],
-      ['No account', ['c']],
+      ['Account not recorded', ['b', 'c']],
     ]);
 
     const projects = [{ name: 'proj', roots: ['C:/p'] }];
@@ -180,18 +196,18 @@ describe('agent history', () => {
     expect(sessionAccountLabel(row({ agent: 'claude', accountLabel: 'direct@domain.com' }), accounts)).toBe('direct@domain.com');
 
     // Claude default account looked up from store
-    expect(sessionAccountLabel(row({ agent: 'claude', account: null, accountLabel: 'Default account' }), accounts)).toBe('claude-user@gmail.com');
+    expect(sessionAccountLabel(row({ agent: 'claude', account: null, accountLabel: 'Default account' }), accounts)).toBe('claude-user@gmail.com (current profile)');
 
     // Codex managed account looked up from store
-    expect(sessionAccountLabel(row({ agent: 'codex', account: 'work' }), accounts)).toBe('codex-work@corp.com');
+    expect(sessionAccountLabel(row({ agent: 'codex', account: 'work' }), accounts)).toBe('codex-work@corp.com (current profile)');
 
-    // Codex fallback to account id when not in known accounts
-    expect(sessionAccountLabel(row({ agent: 'codex', account: 'custom-id' }), [])).toBe('custom-id');
+    // A profile id alone is not a login
+    expect(sessionAccountLabel(row({ agent: 'codex', account: 'custom-id' }), [])).toBeNull();
 
     // Explicit owner metadata is preserved for any current or future provider.
     expect(sessionAccountLabel(row({ agent: 'opencode', account: 'some-acct', accountLabel: 'some-acct' }), accounts)).toBe('some-acct');
     expect(sessionAccountLabel(row({ agent: 'future-agent', accountLabel: 'old@company.com' }), accounts)).toBe('old@company.com');
-    expect(sessionAccountLabel(row({ agent: 'claude', account: null, accountLabel: null }), accounts)).toBeNull();
+    expect(sessionAccountLabel(row({ agent: 'claude', account: null, accountLabel: null }), accounts)).toBe('claude-user@gmail.com (current profile)');
   });
 
   it('builds the resume command each CLI uses', () => {

@@ -250,40 +250,22 @@ export function isInside(path: string | null, roots: readonly string[]): boolean
   });
 }
 
-/**
- * Best human-facing label for the account that ran this session.
- * Works for every provider. A missing owner stays unknown; the active login is not evidence.
- */
-export function sessionAccountLabel(
-  row: HistoryRow,
-  knownAccounts?: readonly { provider: string; id: string; label: string }[],
-): string | null {
-  // 1. Backend-resolved label (e.g. email)
-  if (row.accountLabel && row.accountLabel.trim()) {
-    const trimmed = row.accountLabel.trim();
-    if (trimmed !== 'Default account') return trimmed;
-  }
+type HistoryAccounts = readonly { provider: string; id: string; label: string; signedIn?: boolean }[];
 
-  // 2. Lookup in known frontend accounts
-  if (knownAccounts && knownAccounts.length > 0 && (row.account || row.accountLabel)) {
-    const targetId = row.account ?? 'default';
-    const match = knownAccounts.find((a) => a.provider === row.agent && a.id === targetId);
-    if (match?.label && match.label.trim() && match.label.trim() !== 'Default account') {
-      return match.label.trim();
-    }
+// A profile can change hands. Keep its current login out of persisted ownership and resume checks.
+export function sessionAccount(row: HistoryRow, accounts: HistoryAccounts = []) {
+  const saved = row.accountLabel?.trim();
+  if (saved && saved !== 'Default account' && !saved.endsWith('(account not recorded)') && !saved.endsWith('(profile)') && row.accountLabelRecorded !== false) {
+    return { label: saved, display: saved, recorded: true };
   }
+  const profile = accounts.find(a => a.provider === row.agent && a.id === (row.account ?? 'default'));
+  const label = profile?.label.trim();
+  if (!label || profile?.signedIn === false || label === 'Default account') return null;
+  return { label, display: label + ' (current profile)', recorded: false };
+}
 
-  // 3. Fallback to row.account if it's an email or slug
-  if (row.account && row.account.trim()) {
-    return row.account.trim();
-  }
-
-  // 4. If row.accountLabel was "Default account" and we have no email, return "Default account"
-  if (row.accountLabel && row.accountLabel.trim()) {
-    return row.accountLabel.trim();
-  }
-
-  return null;
+export function sessionAccountLabel(row: HistoryRow, accounts?: HistoryAccounts): string | null {
+  return sessionAccount(row, accounts)?.display ?? null;
 }
 
 /** One line to name a session by: the CLI's own title, else what was asked. */
@@ -299,9 +281,13 @@ export function folderName(path: string | null): string {
   return parts[parts.length - 1] || path;
 }
 
-export function filterHistory(rows: readonly HistoryRow[], filter: HistoryFilter): HistoryRow[] {
+export function filterHistory(rows: readonly HistoryRow[], filter: HistoryFilter, accounts?: HistoryAccounts): HistoryRow[] {
   const q = filter.query.trim().toLowerCase();
   const out = rows.filter((row) => {
+    // Match the automatic title request from session-store, including its output instructions.
+    const prompt = row.firstPrompt.trimStart();
+    if (prompt.startsWith('Write a short sidebar title for a chat that starts with the message below: 2 to 4 words,')
+      && prompt.includes('Reply with exactly one line in the form TITLE: <title>')) return false;
     if (!filter.agents.includes(row.agent)) return false;
     if (filter.hideEmpty && row.messageCount === 0) return false;
     if (filter.scope !== 'all' && !isInside(row.cwd, filter.roots)) return false;
@@ -313,7 +299,7 @@ export function filterHistory(rows: readonly HistoryRow[], filter: HistoryFilter
       row.branch,
       row.model,
       row.account,
-      row.accountLabel,
+      sessionAccountLabel(row, accounts),
       row.id,
     ].some((field) => field?.toLowerCase().includes(q));
   });
@@ -350,7 +336,7 @@ export function groupHistory(
     } else if (group === 'account') {
       const acct = sessionAccountLabel(row, knownAccounts);
       key = acct ? `account:${acct}` : 'account:none';
-      label = acct ?? 'No account';
+      label = acct ?? 'Account not recorded';
     } else if (group === 'project') {
       // A Spacron project when the folder belongs to one; otherwise the folder itself,
       // so "All" reads as one group per project or folder rather than an "Other" heap.
