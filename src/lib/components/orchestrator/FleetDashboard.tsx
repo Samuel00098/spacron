@@ -266,13 +266,15 @@ export function formatElapsed(ms: number): string {
 type FleetView = 'live' | 'history';
 
 function FleetHeader({ view, pill }: { view: FleetView; pill?: React.ReactNode }) {
+  // Session history draws its own header, because that is where its controls live.
+  if (view === 'history') return null;
   return (
     <header className="fleet-head">
       <div className="fleet-head-left">
         <span className="fleet-icon" aria-hidden="true" />
-        <span className="fleet-title">{view === 'history' ? 'Session history' : 'Sessions'}</span>
+        <span className="fleet-title">Sessions</span>
       </div>
-      {view === 'live' && pill}
+      {pill}
     </header>
   );
 }

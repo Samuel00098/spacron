@@ -3,7 +3,7 @@
  * CLI's own transcripts (Orca's "Agent Session History"). It lists, resumes and
  * hands over; it never edits or deletes the CLI's files.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { activeProject, projects as projectsStore, recentWorkspaces } from '$lib/stores/workspace';
 import { allProjectSettings, isProjectHidden, projectConfigFor } from '$lib/stores/projectSettings';
@@ -100,6 +100,13 @@ function copy(text: string, what: string) {
 const Check = () => (
   <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
     <path d="m2.5 6.2 2.3 2.3 4.7-5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/** The panel's line icons, all drawn on the same 24px grid. */
+const Icon = ({ size = 14, className, children }: { size?: number; className?: string; children: ReactNode }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+    {children}
   </svg>
 );
 
@@ -269,6 +276,8 @@ export default function AgentHistoryTab() {
   const searching = query.trim().length > 0;
   const isCollapsed = (key: string) => !searching && collapsed.has(key);
 
+  const allCollapsed = groups.length > 0 && groups.every((g) => isCollapsed(g.key));
+
   function toggleGroup(key: string) {
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -377,51 +386,30 @@ export default function AgentHistoryTab() {
     setPrefs({ excludedAgents: prefs.excludedAgents.includes(id) ? prefs.excludedAgents.filter((a) => a !== id) : [...prefs.excludedAgents, id] });
   }
 
-  function renderRow(row: HistoryRow) {
+  function renderRow(row: HistoryRow, groupLabel: string) {
     const key = rowKey(row);
     const expanded = open === key;
     const agent = agentOptions.find((a) => a.id === row.agent);
     const knownAccount = sessionAccountLabel(row, accounts.accounts);
     const accountText = knownAccount ?? 'Account not recorded';
+    const accountRecorded = Boolean(knownAccount) && !knownAccount!.endsWith('(account not recorded)');
+    // The row leaves out what its group heading already says and what was never recorded; the details keep all of it.
+    const meta = [folderName(row.cwd), row.branch, row.model, accountRecorded ? knownAccount : null]
+      .filter((part) => part && part !== groupLabel);
+    if (row.messageCount > 0) meta.push(`${row.messageCount} msgs`);
     const target = resumeTarget(row);
     const others = continueAccounts(row, accounts.accounts);
     return (
       <li key={key} className={`ah-row${expanded ? ' is-open' : ''}`}>
-        <div className="ah-row-main">
-          <button type="button" className="ah-row-toggle" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : key)}>
-            <HistoryBrand command={agent?.command ?? row.agent} name={agent?.label ?? row.agent} />
-            <span className="ah-row-text">
-              <span className="ah-row-title">{rowTitle(row)}</span>
-              <span className="ah-row-meta">
-                {[folderName(row.cwd), row.branch, row.model, accountText, row.messageCount > 0 ? `${row.messageCount} msgs` : null].filter(Boolean).join(' · ')}
-              </span>
-            </span>
-            <span className="ah-row-time" title={new Date(row.updatedMs).toLocaleString()}>{timeAgo(row.updatedMs)}</span>
-          </button>
-          <button
-            type="button"
-            className="ah-btn ah-btn-sm"
-            aria-expanded={expanded}
-            onClick={() => setOpen(expanded ? null : key)}
-            title={expanded ? 'Hide details' : 'Show details'}
-          >
-            <svg
-              className={`ah-chevron${expanded ? ' open' : ''}`}
-              width="8"
-              height="8"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <polyline points="9 6 15 12 9 18" />
-            </svg>
-            <span>{expanded ? 'Hide details' : 'Show details'}</span>
-          </button>
-        </div>
+        <button type="button" className="ah-row-toggle" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : key)}>
+          <HistoryBrand command={agent?.command ?? row.agent} name={agent?.label ?? row.agent} />
+          <span className="ah-row-text">
+            <span className="ah-row-title">{rowTitle(row)}</span>
+            {meta.length > 0 && <span className="ah-row-meta">{meta.join(' · ')}</span>}
+          </span>
+          <span className="ah-row-time" title={new Date(row.updatedMs).toLocaleString()}>{timeAgo(row.updatedMs)}</span>
+          <Icon size={12} className={`ah-chevron${expanded ? ' open' : ''}`}><polyline points="9 6 15 12 9 18" /></Icon>
+        </button>
         {expanded && (
           <div className="ah-detail">
             <dl>
@@ -442,7 +430,7 @@ export default function AgentHistoryTab() {
             <div className="ah-detail-actions">
               <button
                 type="button"
-                className="ah-btn"
+                className="ah-btn ah-btn-primary"
                 disabled={busy !== null || Boolean(target.issue)}
                 onClick={() => void resume(row)}
               >
@@ -465,11 +453,11 @@ export default function AgentHistoryTab() {
                 ))}
               </div>
             )}
-            <div className="ah-detail-actions">
-              <button type="button" className="ah-btn" onClick={() => copy(row.id, 'session ID')}>Copy session ID</button>
-              {knownAccount && !knownAccount.endsWith('(account not recorded)') && <button type="button" className="ah-btn" onClick={() => copy(knownAccount, 'account')}>Copy account</button>}
-              {row.logPath && <button type="button" className="ah-btn" onClick={() => copy(row.logPath!, 'log path')}>Copy log path</button>}
-              {row.firstPrompt && <button type="button" className="ah-btn" onClick={() => copy(row.firstPrompt, 'first prompt')}>Copy first prompt</button>}
+            <div className="ah-detail-actions ah-copy-actions">
+              <button type="button" className="ah-copy-btn" onClick={() => copy(row.id, 'session ID')}>Copy session ID</button>
+              {knownAccount && accountRecorded && <button type="button" className="ah-copy-btn" onClick={() => copy(knownAccount, 'account')}>Copy account</button>}
+              {row.logPath && <button type="button" className="ah-copy-btn" onClick={() => copy(row.logPath!, 'log path')}>Copy log path</button>}
+              {row.firstPrompt && <button type="button" className="ah-copy-btn" onClick={() => copy(row.firstPrompt, 'first prompt')}>Copy first prompt</button>}
             </div>
           </div>
         )}
@@ -481,19 +469,37 @@ export default function AgentHistoryTab() {
   const allSelected = selectedAgents.length === agentOptions.length;
   return (
     <div className="ah-root">
-      <div className="ah-toolbar">
-        <input
-          className="ah-search"
-          type="search"
-          placeholder="Search sessions"
-          aria-label="Search sessions"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+      <header className="ah-head">
+        <Icon size={16} className="ah-head-icon"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></Icon>
+        <span className="ah-title">Session history</span>
+        <button
+          type="button"
+          className="ah-icon-btn"
+          onClick={() => setAllGroups(!allCollapsed)}
+          disabled={!groups.length || searching}
+          title={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
+          aria-label={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
+        >
+          <Icon>{allCollapsed
+            ? <><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></>
+            : <><path d="m7 20 5-5 5 5" /><path d="m7 4 5 5 5-5" /></>}
+          </Icon>
+        </button>
+        <button
+          type="button"
+          className={`ah-icon-btn${prefs.hideEmpty ? ' on' : ''}`}
+          aria-pressed={prefs.hideEmpty}
+          onClick={() => setPrefs({ hideEmpty: !prefs.hideEmpty })}
+          title={prefs.hideEmpty ? 'Empty sessions are hidden. Click to show them.' : 'Hide empty sessions'}
+          aria-label="Hide empty sessions"
+        >
+          <Icon>
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
+            {prefs.hideEmpty && <path d="m4 4 16 16" />}
+          </Icon>
+        </button>
         <button type="button" className="ah-icon-btn" onClick={() => { void refreshDetection(); void refresh(true); }} disabled={loading} title="Refresh session history" aria-label="Refresh session history">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={loading ? 'ah-spin' : ''}>
-            <path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 4v5h-5" />
-          </svg>
+          <Icon className={loading ? 'ah-spin' : ''}><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 4v5h-5" /></Icon>
         </button>
         <div className="ah-menu-wrap" ref={menuRef}>
           <button type="button" className={`ah-icon-btn${menuOpen ? ' on' : ''}`} onClick={() => setMenuOpen((v) => !v)} title="View options" aria-label="View options" aria-expanded={menuOpen} aria-haspopup="menu">
@@ -534,31 +540,21 @@ export default function AgentHistoryTab() {
                   <span>{label}</span>
                 </button>
               ))}
-              <div className="ah-menu-sep" />
-              <button type="button" role="menuitem" className="ah-menu-item" onClick={() => setAllGroups(true)}>
-                <span className="ah-menu-tick" />
-                <span>Collapse all groups</span>
-              </button>
-              <button type="button" role="menuitem" className="ah-menu-item" onClick={() => setAllGroups(false)}>
-                <span className="ah-menu-tick" />
-                <span>Expand all groups</span>
-              </button>
-              <div className="ah-menu-sep" />
-              <button type="button" role="menuitemcheckbox" aria-checked={prefs.hideEmpty} className="ah-menu-item" onClick={() => setPrefs({ hideEmpty: !prefs.hideEmpty })}>
-                <span className="ah-menu-tick">{prefs.hideEmpty && <Check />}</span>
-                <span>Hide empty sessions</span>
-              </button>
             </div>
           )}
         </div>
-      </div>
+      </header>
       <div className="ah-filters">
+        <label className="ah-search">
+          <Icon><circle cx="11" cy="11" r="7" /><path d="m20 20-3.8-3.8" /></Icon>
+          <input type="search" placeholder="Search sessions" aria-label="Search sessions" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
         <div className="ah-seg" role="group" aria-label="Scope">
           <button type="button" className={scope === 'project' ? 'on' : ''} onClick={() => setPrefs({ scope: 'project' })} disabled={!project} title="Only the project on screen">Current</button>
           <button type="button" className={scope === 'projects' ? 'on' : ''} onClick={() => setPrefs({ scope: 'projects', group: 'project' })} disabled={!sidebarProjects.length} title="Every project in the sidebar">Projects</button>
           <button type="button" className={scope === 'all' ? 'on' : ''} onClick={() => setPrefs({ scope: 'all', group: 'project' })} title="Every folder on this computer">All</button>
         </div>
-        <span className="ah-count" title="Filtered sessions out of all loaded sessions. Scope, agents, search, and Hide empty sessions affect this count.">{rows ? `${shown.length} of ${total} sessions` : ''}</span>
+        <span className="ah-count" title="Filtered sessions out of all loaded sessions. Scope, agents, search, and Hide empty sessions affect this count.">{rows ? `${shown.length} of ${total}` : ''}</span>
       </div>
 
       <div className="ah-list">
@@ -578,7 +574,7 @@ export default function AgentHistoryTab() {
                 <span className="ah-group-count">{group.rows.length}</span>
               </button>
             </h3>
-            {!isCollapsed(group.key) && <ul className="ah-rows">{group.rows.map(renderRow)}</ul>}
+            {!isCollapsed(group.key) && <ul className="ah-rows">{group.rows.map((row) => renderRow(row, group.label))}</ul>}
           </section>
         ))}
       </div>
