@@ -318,8 +318,12 @@ export default function StructuredAgentModelPicker({
   const selectedModels = effectiveAgent === activeAgent ? activeModels
     : probedModels[effectiveAgent] ?? resolveStructuredAgentModels(effectiveAgent, null);
   const effectiveSelectedId = effectiveAgent === 'claude' ? claudeCatalogId(selectedModels, effectiveModel) : effectiveModel;
-  const activeModelObj = activeModels.find((m) => m.id === selectedId)
-    ?? (activeModel ? null : activeModels.find((m) => m.isDefault) ?? null);
+  // "default" means no model was picked, so the trigger names the model that
+  // default resolves to rather than falling back to the agent's own name.
+  const unpicked = !activeModel || activeModel === 'default';
+  const activeModelObj = activeModels.find((m) => m.id === selectedId && m.id !== 'default')
+    ?? (unpicked ? activeModels.find((m) => m.isDefault && m.id !== 'default') ?? null : null)
+    ?? activeModels.find((m) => m.id === selectedId) ?? null;
   const effectiveModelObj = selectedModels.find((m) => m.id === effectiveSelectedId)
     ?? (effectiveModel ? null : selectedModels.find((m) => m.isDefault) ?? null);
   const triggerModelLabel = activeModelObj && activeModelObj.id !== 'default'
