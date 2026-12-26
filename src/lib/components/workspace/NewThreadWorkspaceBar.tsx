@@ -5,6 +5,12 @@ import { listChatTrees, useChatWorkspace, type ChatTree } from './chatWorkspace'
 import { branchInfo, refreshBranches } from '$lib/stores/gitBranch';
 import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
 
+const baseIcon = (shape: React.ReactNode) => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shape}</svg>
+);
+const LOCAL_ICON = baseIcon(<><rect x="4" y="5" width="16" height="11" rx="2" /><path d="M2 20h20" /></>);
+const REMOTE_ICON = baseIcon(<path d="M17.5 19a4.5 4.5 0 0 0 .4-9A6.5 6.5 0 0 0 5.4 11.6 3.8 3.8 0 0 0 6 19Z" />);
+
 /**
  * The strip under the composer of an empty project thread: where the work will
  * happen. "Current checkout" opens the workspace menu (create a new worktree),
@@ -100,11 +106,12 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
         <Dropdown
           value={newWorktreeBase ? 'remote' : 'local'}
           options={[
-            { value: 'local', label: `From local ${localName}`, sublabel: 'Your commits on this computer' },
-            { value: 'remote', label: `From remote ${remoteRef}`, sublabel: 'Latest version, downloaded when you send' },
+            { value: 'local', label: `From local ${localName}`, sublabel: 'Uses the commits on this computer', icon: LOCAL_ICON },
+            { value: 'remote', label: `From remote ${remoteRef}`, sublabel: 'Downloads the latest version when you send', icon: REMOTE_ICON },
           ]}
           onChange={(value) => onNewWorktreeBaseChange(value === 'remote' ? remoteRef : null)}
           ariaLabel="Start the new worktree from"
+          menuClassName="worktree-base-menu"
           boundarySelector=".chat-mode-panel"
           disableTooltips
         />
