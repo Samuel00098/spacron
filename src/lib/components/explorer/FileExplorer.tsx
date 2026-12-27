@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -24,7 +24,7 @@ import {
   loadingProjectRoots,
   projectRootNodes,
   renamingPath,
-  selectedPaths,
+  selectedExplorerTargets,
   startCreate,
   startRename,
 } from '$lib/stores/explorer';
@@ -157,6 +157,16 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
   const createValue = useStore(creatingValue);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
 
+  const rootChildren = effectiveRoot ? rootNodesByPath.get(effectiveRoot) ?? [] : [];
+  const rootLoading = effectiveRoot ? loadingRoots.has(effectiveRoot) : false;
+  const [filterQuery, setFilterQuery] = useState('');
+  const rootLabel = effectiveRoot ? effectiveRoot.split(/[\\/]/).filter(Boolean).pop() ?? 'Files' : 'Files';
+  const visibleChildren = useMemo(
+    () => filterTreeNodes(rootChildren, filterQuery),
+    [rootChildren, filterQuery],
+  );
+
+
   function handleContextAction(action: string) {
     const { path, isDir } = menu;
     hideContextMenu();
@@ -172,8 +182,8 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
         startRename(path);
         break;
       case 'delete': {
-        const targets = Array.from(get(selectedPaths));
-        const list = targets.length > 0 ? targets : path ? [path] : [];
+        const targets = selectedExplorerTargets(visibleChildren);
+        const list = targets.includes(path) ? targets : [];
         if (list.length === 0) break;
         const label = list.length === 1
           ? `${isDir ? 'folder' : 'file'} "${list[0].split(/[\\/]/).pop()}"`
@@ -210,6 +220,13 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
   function refreshExplorer() {
     if (effectiveRoot) void loadRootDirectory(effectiveRoot);
   }
+
+  useLayoutEffect(() => {
+    // Inline operations and the context menu belong to the previous tree.
+    cancelCreate();
+    cancelRename();
+    hideContextMenu();
+  }, [effectiveRoot]);
 
   const rootNodesRef = useRef(rootNodesByPath);
   rootNodesRef.current = rootNodesByPath;
@@ -294,7 +311,7 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
         if (!target || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
         if (!target.closest('.file-explorer')) return;
         if (get(renamingPath) || get(creatingPath) !== null) return;
-        const targets = Array.from(get(selectedPaths));
+        const targets = selectedExplorerTargets(visibleChildren);
         if (targets.length === 0) return;
         event.preventDefault();
         const label = targets.length === 1 ? `"${targets[0].split(/[\\/]/).pop()}"` : `${targets.length} items`;
@@ -325,16 +342,7 @@ export default function FileExplorer({ rootOverride = null, noProject = false }:
       window.removeEventListener('keydown', handleKeydown);
       window.removeEventListener('mousedown', handleMouseDown);
     };
-  }, []);
-
-  const rootChildren = effectiveRoot ? rootNodesByPath.get(effectiveRoot) ?? [] : [];
-  const rootLoading = effectiveRoot ? loadingRoots.has(effectiveRoot) : false;
-  const [filterQuery, setFilterQuery] = useState('');
-  const rootLabel = effectiveRoot ? effectiveRoot.split(/[\\/]/).filter(Boolean).pop() ?? 'Files' : 'Files';
-  const visibleChildren = useMemo(
-    () => filterTreeNodes(rootChildren, filterQuery),
-    [rootChildren, filterQuery],
-  );
+  }, [visibleChildren]);
 
   return (
     <div className="file-explorer">

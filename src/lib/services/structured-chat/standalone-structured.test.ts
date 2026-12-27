@@ -336,7 +336,7 @@ describe('standalone-structured', () => {
     expect(h.claude.send).toHaveBeenCalledWith(paneId, 'Hello');
   });
 
-  it('keeps a pinned chat when more than fifty newer ones exist', () => {
+  it('keeps pinned and unpinned standalone history beyond the first fifty chats', () => {
     const old = createStandaloneStructuredRecord({ provider: 'claude', pinned: true, createdAt: 1, updatedAt: 1 });
     for (let i = 0; i < 55; i += 1) createStandaloneStructuredRecord({ provider: 'claude' });
     const stored = new Map<string, string>();
@@ -344,7 +344,7 @@ describe('standalone-structured', () => {
     flushSessionStore();
     vi.unstubAllGlobals();
     const saved = JSON.parse(stored.get('spacron_structured_sessions') ?? '{}');
-    expect(Object.keys(saved)).toHaveLength(50);
+    expect(Object.keys(saved)).toHaveLength(56);
     expect(saved[old.id]).toBeTruthy();
   });
 

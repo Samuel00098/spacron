@@ -70,13 +70,12 @@ export const creatingValue = syncWritable<string>('creatingValue', '');
  * lines up on Windows too.
  */
 export function getCreateTarget(rootPathOverride?: string | null): string {
-  const root = rootPathOverride || get(activeProject)?.root_path || '';
+  const root = rootPathOverride === undefined ? get(activeProject)?.root_path : rootPathOverride;
   if (!root) return '';
   const selected = get(selectedPath);
   const all = get(selectedPaths);
   if (selected !== null && all.size === 1 && all.has(selected)) {
-    const projectRoot = findProjectRootForPath(selected) ?? root;
-    const nodes = get(projectRootNodes).get(projectRoot) ?? [];
+    const nodes = get(projectRootNodes).get(root) ?? [];
     const node = findNodeByPath(nodes, selected);
     if (node) {
       if (node.entry.is_dir) return node.entry.path;
@@ -240,20 +239,26 @@ function flattenVisible(nodes: FileNode[], out: string[]) {
 }
 
 /** Visible tree rows in render order — the basis for range selection. */
-function getVisibleOrder(): string[] {
-  const project = get(activeProject);
-  const root = (project ? getViewedWorktree(project.id)?.path : null) ?? project?.root_path;
+function getVisibleOrder(root: string | null): string[] {
   if (!root) return [];
   const out: string[] = [];
   flattenVisible(get(projectRootNodes).get(root) ?? [], out);
   return out;
 }
 
+// A selection can outlive its explorer. Never delete hidden or foreign rows.
+export function selectedExplorerTargets(visibleNodes: FileNode[]): string[] {
+  const selected = get(selectedPaths);
+  const rows: string[] = [];
+  flattenVisible(visibleNodes, rows);
+  return rows.filter((path) => selected.has(path));
+}
+
 /** Select every visible row between the anchor and `path` (Shift+click). */
 export function selectRangeTo(path: string) {
   const anchor = selectionAnchor ?? get(selectedPath);
   if (!anchor) { selectSingle(path); return; }
-  const order = getVisibleOrder();
+  const order = getVisibleOrder(findProjectRootForPath(path));
   const a = order.indexOf(anchor);
   const b = order.indexOf(path);
   if (a === -1 || b === -1) { selectSingle(path); return; }

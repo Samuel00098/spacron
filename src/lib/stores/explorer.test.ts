@@ -16,6 +16,8 @@ vi.mock('$lib/stores/notification', () => ({ showToast: vi.fn() }));
 
 import {
   getCreateTarget,
+  selectedExplorerTargets,
+  selectRangeTo,
   projectRootNodes,
   selectedPath,
   selectedPaths,
@@ -52,6 +54,34 @@ beforeEach(() => {
   projectRootNodes.set(new Map());
   selectedPaths.set(new Set());
   selectedPath.set(null);
+});
+
+describe('explorer root changes', () => {
+  it('ignores the previous project folder when creating and never falls back from a rootless chat', () => {
+    setTree();
+    select('/proj/src');
+    expect(getCreateTarget('/standalone')).toBe('/standalone');
+    expect(getCreateTarget(null)).toBe('');
+  });
+
+  it('limits delete and range selection to rows in the displayed chat tree', () => {
+    setTree();
+    projectRootNodes.update((roots) => new Map(roots).set('/chat', [
+      node('/chat/a'), node('/chat/b'), node('/chat/c'),
+    ]));
+    const chat = get(projectRootNodes).get('/chat')!;
+    select('/proj/src');
+    expect(selectedExplorerTargets(chat)).toEqual([]);
+    expect(selectedExplorerTargets([])).toEqual([]);
+    selectedPaths.set(new Set(['/proj/src', '/chat/a']));
+    expect(selectedExplorerTargets(chat)).toEqual(['/chat/a']);
+    select('/chat/a');
+    selectRangeTo('/chat/c');
+    expect(selectedExplorerTargets(chat)).toEqual(['/chat/a', '/chat/b', '/chat/c']);
+    expect(selectedExplorerTargets(chat.slice(1))).toEqual(['/chat/b', '/chat/c']);
+    expect(selectedExplorerTargets(get(projectRootNodes).get('/proj')!)).toEqual([]);
+    expect(getCreateTarget('/proj')).toBe('/proj');
+  });
 });
 
 describe('getCreateTarget', () => {

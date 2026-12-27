@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   dispatchBugReport: vi.fn(),
 }));
 
-vi.mock('$lib/platform/bridge', () => ({ getElectronBridge: () => null }));
+vi.mock('$lib/platform/bridge', () => ({ getElectronBridge: () => null, isElectronRuntime: () => false }));
 vi.mock('$lib/services/bug-report-dispatch', () => ({
   dispatchBugReport: mocks.dispatchBugReport,
 }));
