@@ -142,33 +142,42 @@ export default function ArenaJudge({ run }: { run: ArenaRun }) {
         <footer><button onClick={() => { update({ verdict: '' }); refresh(); }}>Prepare another review</button></footer>
       </> : <>
         <section>
-          <strong>Choose a judge</strong>
-          <div className="judge-options">
-            {!agents.length && <small>No supported agents installed.</small>}
-            {agents.map(a => <button key={a.command} disabled={pending} aria-pressed={command === a.command}
-              onClick={() => choose(a.command)}>
-              <AgentBrandMark command={a.command} name={a.name} className="bots-agent-mark" />{a.name}
-            </button>)}
+          <div className="judge-field">
+            <strong>Choose a judge</strong>
+            <div className="judge-options">
+              {!agents.length && <small>No supported agents installed.</small>}
+              {agents.map(a => <button key={a.command} disabled={pending} aria-pressed={command === a.command}
+                onClick={() => choose(a.command)}>
+                <AgentBrandMark command={a.command} name={a.name} className="bots-agent-mark" />{a.name}
+              </button>)}
+            </div>
           </div>
-          <strong>Model</strong>
-          {!command ? <small>Select an agent to see its models.</small> :
-            !agent ? <small>Agent unavailable. Choose another judge.</small> :
-            !models ? <small role="status">Loading models...</small> :
-            <div className="judge-models">
-              {models.length > 6 && <input type="search" placeholder="Search models" aria-label="Search models" value={filter} onChange={e => update({ filter: e.target.value })} />}
-              <div role="group" aria-label="Judge model">
-                {[{ id: '', label: 'Agent default' }, ...choices].map(m =>
-                  <button disabled={pending} key={m.id} title={m.id} aria-pressed={selectedModel === m.id}
-                    onClick={() => update({ selectedModel: m.id })}>{m.label || m.id}</button>)}
-              </div>
-              {!models.length && <>
-                <small>No models reported. Enter an ID supported by the agent or leave it blank for its default.</small>
-                <input aria-label="Model ID" placeholder="Model ID (optional)" maxLength={256} disabled={pending}
-                  value={selectedModel} onChange={e => update({ selectedModel: e.target.value.trim() })} />
-              </>}
-              {filter && !choices.length && <small>No matching models.</small>}
-            </div>}
-          {busy && <p role="status">Wait for all competitors to finish, then refresh submissions.</p>}
+          <div className="judge-field">
+            <strong>Model</strong>
+            {!command ? <small>Select an agent to see its models.</small> :
+              !agent ? <small>Agent unavailable. Choose another judge.</small> :
+              !models ? <small role="status">Loading models...</small> :
+              <div className="judge-models">
+                {models.length > 6 && <input type="search" placeholder="Search models" aria-label="Search models" value={filter} onChange={e => update({ filter: e.target.value })} />}
+                <div role="group" aria-label="Judge model">
+                  {[{ id: '', label: 'Agent default' }, ...choices].map(m =>
+                    <button disabled={pending} key={m.id} title={m.id} aria-pressed={selectedModel === m.id}
+                      onClick={() => update({ selectedModel: m.id })}>{m.label || m.id}</button>)}
+                </div>
+                {!models.length && <>
+                  <small>No models reported. Enter an ID supported by the agent or leave it blank for its default.</small>
+                  <input aria-label="Model ID" placeholder="Model ID (optional)" maxLength={256} disabled={pending}
+                    value={selectedModel} onChange={e => update({ selectedModel: e.target.value.trim() })} />
+                </>}
+                {filter && !choices.length && <small>No matching models.</small>}
+              </div>}
+          </div>
+          {busy && <p className="judge-waiting" role="status">
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" /><path d="M10 5v5l3 2" />
+            </svg>
+            Wait for all competitors to finish, then refresh submissions.
+          </p>}
           {review && <details className="judge-review"><summary>Review submissions &middot; {review.submissions.length} entries</summary>
             <b>Task</b><div className="judge-prose">{review.task}</div>
             {review.submissions.map(item => <details key={item.competitor}>
@@ -176,7 +185,7 @@ export default function ArenaJudge({ run }: { run: ArenaRun }) {
               {item.reply && <div className="judge-prose">{item.reply}</div>}{item.changes.map((change, i) => <pre key={i}>{change}</pre>)}
             </details>)}
           </details>}
-          <small>The judge compares replies and recorded code changes. Live previews and test runs are excluded. Usage may incur charges.</small>
+          <small className="judge-note">The judge compares replies and recorded code changes. Live previews and test runs are excluded. Usage may incur charges.</small>
           {error && <p role="alert">{error}</p>}
         </section>
         <footer>
