@@ -3,6 +3,7 @@ import { latestVersion } from '@/lib/releases';
 import { getAgentBrand } from '@/lib/agentBrands';
 import BlindMatch, { type Competitor } from './BlindMatch';
 import DownloadButton from './DownloadButton';
+import WorkspaceDemo, { type Chat } from './WorkspaceDemo';
 
 const agentCards = [
   { name: 'Claude Code', cmd: 'claude' },
@@ -58,11 +59,41 @@ const competitors: Competitor[] = [
   },
 ];
 
+// Made-up project for the hero preview; the page says so under it.
+const chats: Chat[] = [
+  {
+    agent: 'Claude Code', icon: <AgentIcon command="claude" name="Claude Code" />, title: 'Add gift cards to checkout', branch: 'gift-cards worktree',
+    ask: 'Let people pay with a gift card at checkout. Keep card payments as they are.',
+    reply: 'Gift cards now work at checkout. If the balance is too low, the rest goes on the card. I added tests for both cases.',
+    files: [['src/checkout/total.ts', 8, 1], ['src/checkout/GiftCard.tsx', 64, 0], ['tests/checkout.test.ts', 38, 0]],
+    panel: { kind: 'diff', tab: 'Changes: total.ts', rows: [
+      [' ', 'export function amountDue('], [' ', '  cart: Cart,'], ['+', '  giftCard?: GiftCard,'], [' ', ') {'],
+      ['-', '  return subtotal(cart);'], ['+', '  const total = subtotal(cart);'], ['+', '  const credit = Math.min('],
+      ['+', '    giftCard?.balance ?? 0,'], ['+', '    total,'], ['+', '  );'], ['+', '  return total - credit;'], [' ', '}'],
+    ] },
+  },
+  {
+    agent: 'Codex', icon: <AgentIcon command="codex" name="Codex" />, title: 'Fix the flaky login test', branch: 'login-test worktree',
+    ask: 'The login test fails about one time in ten. Find out why and fix it.',
+    reply: 'The test checked the page before the session was saved. It now waits for the session. I ran it 50 times with no failures.',
+    files: [['tests/login.test.ts', 6, 3], ['src/auth/session.ts', 4, 1]],
+    panel: { kind: 'terminal', tab: 'Terminal', lines: [
+      '$ npm test -- login --repeat 50', '', '✓ signs in with email', '✓ keeps the session', '✓ signs out', '', 'Runs    50 passed', 'Failed  0', '', '$ _',
+    ] },
+  },
+  {
+    agent: 'Gemini', icon: <AgentIcon command="gemini" name="Gemini" />, title: 'Redesign the menu page', branch: 'menu-page worktree',
+    ask: 'Make the menu page warmer and easier to read on a phone.',
+    reply: 'The new menu is open in the browser beside this chat. Prices line up, the text is larger and ordering is one tap away.',
+    files: [['src/menu/Menu.tsx', 41, 27], ['src/menu/menu.css', 58, 33]],
+    panel: { kind: 'browser', tab: 'Browser: localhost:3000/menu' },
+  },
+];
+
 const steps = [
-  { title: 'Say it once', body: 'Type or dictate one task. Choose the agents, the models and how hard each should think.' },
-  { title: 'Let them loose', body: 'Each one works in its own folder or Git worktree, with its own browser. Nobody copies.' },
-  { title: 'Judge the work, not the name', body: 'Open every result side by side. Names stay hidden until you reveal them.' },
-  { title: 'Rank them', body: 'Weigh the time, the cost and the result. Want a second opinion? Ask an AI judge. Your ranking still stands.' },
+  { title: 'Open a project', body: 'Point Spacron at any folder. Your agents, files, terminal and browser all open around it.' },
+  { title: 'Hand out the work', body: 'Give each agent its own task and let them run at the same time. Type it or say it.' },
+  { title: 'Check it and keep it', body: 'Read the changes, try the result in the built-in browser, then merge what you like.' },
 ];
 
 const extras = [
@@ -112,10 +143,10 @@ export default async function HomePage() {
   return (
     <div className="home">
       <section className="home-hero">
-        <h1>Make your coding agents compete.</h1>
+        <h1>All your agents.<br />One workspace.</h1>
         <p className="home-lead">
-          Give Claude Code, Codex, Gemini and the rest the same job. Spacron runs them side by side on your computer, and
-          you keep the best one.
+          Run Claude Code, Codex, Gemini and 30+ more side by side on your computer, with the editor, terminal and
+          browser they need in the same window.
         </p>
         <div>
           <div className="home-actions">
@@ -124,36 +155,26 @@ export default async function HomePage() {
           </div>
           <p className="home-os">Free and open source. Bring the subscriptions you already pay for.</p>
         </div>
-        <BlindMatch prompt={PROMPT} competitors={competitors} />
+        <WorkspaceDemo project="harbor-coffee" chats={chats} />
       </section>
 
-      <section className="home-section" id="arena">
+      <section className="home-section">
         <div className="home-head">
-          <h2>That was a real match. Here is how it went.</h2>
-          <p>It ran in Agent Arena, built into Spacron. One prompt in, three finished websites out.</p>
+          <h2>From idea to merged without switching windows</h2>
         </div>
-        <div className="arena">
-          <img
-            src="/screens/arena-chats.webp"
-            width={1536}
-            height={962}
-            loading="lazy"
-            alt="Agent Arena in Spacron: three agent chats side by side, each with its time, expected cost and token count"
-          />
-          <ol className="arena-steps">
-            {steps.map((step) => (
-              <li key={step.title}>
-                <h3>{step.title}</h3>
-                <p>{step.body}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
+        <ol className="home-steps">
+          {steps.map((step) => (
+            <li key={step.title}>
+              <h3>{step.title}</h3>
+              <p>{step.body}</p>
+            </li>
+          ))}
+        </ol>
       </section>
 
       <section className="home-section" id="agents">
         <div className="home-head">
-          <h2>Pick your fighters</h2>
+          <h2>Bring the agents you already use</h2>
           <p>35+ coding agents, signed in with your own accounts. No markup, no lock-in.</p>
         </div>
         <ul className="home-agents">
@@ -222,10 +243,21 @@ export default async function HomePage() {
         </dl>
       </section>
 
+      <section className="home-section" id="arena">
+        <div className="home-head">
+          <h2>Can&apos;t choose an agent? Let them compete.</h2>
+          <p>
+            Agent Arena gives several agents the same task and hides their names while you judge. Here is a real run to
+            try.
+          </p>
+        </div>
+        <BlindMatch prompt={PROMPT} competitors={competitors} />
+      </section>
+
       <section className="home-final">
         <span className="home-final-mark" aria-hidden="true" />
-        <h2>Stop guessing which agent is best.</h2>
-        <p>Give them your next task and find out.</p>
+        <h2>Put your agents to work.</h2>
+        <p>Open a project and hand out the first task.</p>
         <div className="home-actions">
           <DownloadButton />
           <Link href="/changelog" className="home-link">What&apos;s new{version && ` in v${version}`}</Link>
