@@ -5,11 +5,39 @@ import { HolidaySnow, HolidaySnowToggle, PanelSnow, holidaySnowEnabled, isHolida
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   holidaySnowEnabled.set(true);
 });
 
 describe('HolidaySnow', () => {
+  it('paints settled snow only on the full-width canvas across the sidebars and chat', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 23));
+    const painted = new Set<HTMLCanvasElement>();
+    const canvasPrototype: { getContext(type: '2d'): CanvasRenderingContext2D | null } = HTMLCanvasElement.prototype;
+    vi.spyOn(canvasPrototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+      return {
+        setTransform() {}, clearRect() {}, beginPath() {}, arc() {}, fill() {},
+        moveTo() {}, lineTo() {}, closePath() {},
+        createLinearGradient: () => {
+          painted.add(this);
+          return { addColorStop() {} };
+        },
+      } as unknown as CanvasRenderingContext2D;
+    });
+    const view = render(
+      <div className="rooms-content-horizontal">
+        <aside><PanelSnow /></aside>
+        <main><HolidaySnow /></main>
+        <aside><PanelSnow /></aside>
+        <HolidaySnow driftOnly />
+      </div>,
+    );
+    vi.advanceTimersByTime(2000);
+    expect([...painted]).toEqual([view.container.querySelector('.workspace-snow-drift')]);
+  });
+
   it('activates only during the Dec 20 – Jan 2 holiday window', () => {
     expect(isHolidaySnowSeason(new Date(2026, 11, 19))).toBe(false);
     expect(isHolidaySnowSeason(new Date(2026, 11, 20))).toBe(true);

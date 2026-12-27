@@ -23,7 +23,7 @@ import { splitOf, terminalSplits as terminalSplitsStore } from '$lib/components/
 import TerminalPane from '$lib/components/terminal/TerminalPane.tsx';
 import FloatingPromptBar from '$lib/components/terminal/FloatingPromptBar.tsx';
 import { type ToolMenuGroup } from '$lib/components/layout/ToolsMenu.tsx';
-import { PanelSnow } from '$lib/components/shared/HolidaySnow';
+import { HolidaySnow, PanelSnow } from '$lib/components/shared/HolidaySnow';
 import AgentQuickAdd, { type LauncherItem } from '$lib/components/shared/AgentQuickAdd';
 import EmptyStage from '$lib/components/workspace/EmptyStage';
 import { openProjectOnBlankThread } from '$lib/stores/defaultChat';
@@ -5067,6 +5067,7 @@ export default function AppShell() {
                 </main>
 
                 {renderRightUtilityPanel()}
+                <HolidaySnow driftOnly />
               </div>
 
               {activeOverlayTool && (() => {

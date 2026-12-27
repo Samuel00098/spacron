@@ -56,7 +56,7 @@ function dotRgb(): string {
 let snow = new WindowSnow();
 let activeCanvases = 0;
 
-export function HolidaySnow() {
+export function HolidaySnow({ driftOnly = false }: { driftOnly?: boolean } = {}) {
   const enabled = useStore(holidaySnowEnabled);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const active = isHolidaySnowSeason() && enabled;
@@ -83,8 +83,10 @@ export function HolidaySnow() {
     let flakes: Flake[] = [];
     activeCanvases++;
     const { pile } = snow;
-    // Terminal snow overlays text, so keep it translucent at the same height.
-    const alpha = canvas.closest('.pane-snow') ? 0.2 : 0.32;
+    // Within the workspace only the shared foreground canvas paints settled
+    // snow. A local canvas can end above the footer or behind an opaque chat.
+    const localFlakes = !driftOnly && !!canvas.closest('.rooms-content-horizontal');
+    const alpha = driftOnly ? 0.28 : canvas.closest('.pane-snow') ? 0.2 : 0.32;
     let rafId: number | null = null;
     let lastTime = 0;
 
@@ -99,20 +101,20 @@ export function HolidaySnow() {
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx!.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-      flakes = seedFlakes(width, height);
+      if (!driftOnly) flakes = seedFlakes(width, height);
     };
 
     const draw = (dt: number, nowSec: number) => {
       if (!width || !height) return;
       ctx!.clearRect(0, 0, width, height);
       const rgb = dotRgb();
-      const left = canvas.getBoundingClientRect().left;
-      pile.draw(ctx!, height, rgb, alpha, left);
+      const left = localFlakes ? 0 : canvas.getBoundingClientRect().left;
+      if (!localFlakes) pile.draw(ctx!, height, rgb, alpha, left);
       for (const f of flakes) {
         if (dt > 0) {
           f.y += f.vy * dt;
           f.x += (f.vx + Math.sin(nowSec * 0.65 + f.phase) * f.sway * 0.25) * dt;
-          if (f.y + f.r > height - pile.heightAt(left + f.x)) {
+          if (f.y + f.r > height - (localFlakes ? 0 : pile.heightAt(left + f.x))) {
             f.y = -f.r;
             f.x = Math.random() * width;
           }
@@ -140,7 +142,7 @@ export function HolidaySnow() {
       }
       const dt = lastTime ? Math.min(0.08, (now - lastTime) / 1000) : 0;
       lastTime = now;
-      snow.advance(now, window.innerWidth);
+      if (!localFlakes) snow.advance(now, window.innerWidth);
       draw(dt, now / 1000);
       rafId = requestAnimationFrame(tick);
     };
@@ -185,9 +187,10 @@ export function HolidaySnow() {
       document.removeEventListener('visibilitychange', onVisibility);
       motionQuery?.removeEventListener?.('change', onMotionChange);
     };
-  }, [active]);
+  }, [active, driftOnly]);
 
   if (!active) return null;
+  if (driftOnly) return <canvas ref={canvasRef} className="workspace-snow-drift" aria-hidden="true" />;
   return <canvas ref={canvasRef} className="holiday-snow-canvas" aria-hidden="true" />;
 }
 
