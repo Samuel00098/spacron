@@ -35,7 +35,7 @@ export const revalidate = 300;
 
 export const viewport: Viewport = {
   colorScheme: 'light',
-  themeColor: '#1b45f0',
+  themeColor: '#1c37b5',
 };
 
 // Inside Spacron's Preview the app's theme wins over the OS one: the preview

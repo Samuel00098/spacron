@@ -2,7 +2,7 @@
    sections below it, ink for the app window and dark panels. */
 
 :root {
-  --cobalt: #1b45f0;
+  --cobalt: #1c37b5;
   --ink: #0b0d12;
   --paper: #eef1f5;
   --text: var(--ink);
@@ -397,8 +397,7 @@ a:focus-visible {
 .shot p { margin-top: 0.7rem; max-width: 32em; color: var(--text-secondary); }
 .shot img { display: block; height: auto; }
 .shot-bots img { width: calc(100% - 2.25rem); margin-left: 2.25rem; border-radius: 12px 0 0 0; }
-.shot-phone { grid-column: 2; grid-row: 1 / span 2; background: var(--cobalt); color: #fff; }
-.shot-phone p { color: #dbe3ff; }
+.shot-phone { grid-column: 2; grid-row: 1 / span 2; background: #cbd5f3; }
 /* The image is cropped above the app's tab bar, so the panel cuts it off. */
 .shot-phone img { flex: 1; width: min(78%, 330px); min-height: 0; max-height: 640px; margin: 0 auto; object-fit: cover; object-position: top; border: 8px solid var(--ink); border-bottom: 0; border-radius: 38px 38px 0 0; }
 .shot-picker { flex-direction: row; align-items: center; background: var(--ink); color: #fff; }
@@ -429,7 +428,7 @@ a:focus-visible {
   width: min(46vw, 640px);
   aspect-ratio: 1;
   transform: translateY(-50%);
-  background: #1237cf;
+  background: #162d98;
   -webkit-mask: url('/icon.png') center / contain no-repeat;
   mask: url('/icon.png') center / contain no-repeat;
 }
