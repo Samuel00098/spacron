@@ -250,7 +250,7 @@ const styles = (t: Theme) => StyleSheet.create({
   empty: { padding: 20, gap: 8, alignItems: 'center' },
   title: { color: t.text, fontSize: 15, fontWeight: '600', letterSpacing: -0.1 },
   muted: { color: t.textSecondary, fontSize: 12.5 },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: t.active, flexShrink: 0, maxWidth: '38%' },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, backgroundColor: t.active, flexShrink: 0, maxWidth: '38%' },
   quietStatus: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
   quietStatusText: { color: t.textMuted, fontSize: 12, fontWeight: '500' },
   dot: { width: 6, height: 6, borderRadius: 3 },

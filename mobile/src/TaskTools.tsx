@@ -1508,7 +1508,7 @@ export default function TaskTools({
 }
 
 const createStyles = (t: Theme) => {
-  const glassBg = t.isDark ? 'rgba(22,22,27,0.92)' : 'rgba(255,255,255,0.93)';
+  const glassBg = t.isDark ? '#16161B' : '#FFFFFF';
   const glassBorder = t.borderStrong;
   return StyleSheet.create({
     flex1: { flex: 1, minWidth: 0 },
@@ -1638,9 +1638,9 @@ const createStyles = (t: Theme) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 999,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 4,
       backgroundColor: t.card,
       borderWidth: 1,
       borderColor: t.border,
@@ -1687,9 +1687,9 @@ const createStyles = (t: Theme) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 999,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 4,
     },
     statusText: { fontSize: 11.5, fontWeight: '600', textTransform: 'capitalize' },
     timeText: { color: t.textMuted, fontSize: 12 },
@@ -1704,9 +1704,9 @@ const createStyles = (t: Theme) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 999,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 4,
       backgroundColor: t.raised,
       borderWidth: 1,
       borderColor: t.border,
@@ -1777,9 +1777,9 @@ const createStyles = (t: Theme) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: 999,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 4,
       backgroundColor: t.card,
       borderWidth: 1,
       borderColor: t.border,

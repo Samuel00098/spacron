@@ -2332,7 +2332,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                   <Text numberOfLines={1} style={s.quietStatusText}>{item.status.replace(/[_-]/g, ' ')}</Text>
                 </View>
               ) : (
-                <View style={[s.badge, { backgroundColor: toneTint[itemTone] }]}>
+                <View style={[s.badge, s.statusTag, { backgroundColor: toneTint[itemTone] }]}>
                   <View style={[s.dot, { backgroundColor: toneColor[itemTone] }]} />
                   <Text numberOfLines={1} style={[s.badgeText, { color: toneColor[itemTone] }]}>{item.status.replace(/[_-]/g, ' ')}</Text>
                 </View>
@@ -2806,7 +2806,7 @@ function Sep({ s }: { s: ReturnType<typeof createStyles> }) {
 
 function createStyles(t: Theme) {
   const isDark = t.isDark;
-  const glassBg = isDark ? 'rgba(22,22,27,0.92)' : 'rgba(255,255,255,0.93)';
+  const glassBg = isDark ? '#16161B' : '#FFFFFF';
   const glassBorder = t.borderStrong;
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: t.bg, width: '100%', maxWidth: 960, alignSelf: 'center' },
@@ -2890,6 +2890,8 @@ function createStyles(t: Theme) {
     quietStatusText: { color: t.textMuted, fontSize: 12, fontWeight: '500', textTransform: 'capitalize' },
     metaLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
     metaDot: { color: t.textMuted, fontSize: 12 },
+    /** Read-only status: the desktop's compact rectangle. Tappable badges stay rounded. */
+    statusTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
     connectionBadge: { alignSelf: 'center', maxWidth: '46%', minHeight: 36, paddingHorizontal: 11, backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
     tile: { width: 38, height: 38, borderRadius: 11, flexShrink: 0, backgroundColor: t.raised, alignItems: 'center', justifyContent: 'center' },
     itemTitle: { color: t.text, fontSize: 15.5, fontWeight: '600', letterSpacing: -0.15 },

@@ -1720,7 +1720,7 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
       </Pressable>;
     })}
   </View>;
-  const modelLabel = judgeModels?.find(m => m.id === judgeModel)?.label || judgeModel || 'Agent default';
+  const modelLabel = judgeModels?.find(m => m.id === judgeModel)?.label || judgeModel;
   return <>
     {tabs(false)}
     <Modal visible={open} animationType="slide" supportedOrientations={['portrait', 'landscape']} onRequestClose={() => setOpen(false)}>
@@ -1758,7 +1758,7 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
             </> : <>
               {!!verdict && <View style={[s.card, { padding: 14, gap: 10 }]}>
                 <Text style={s.itemTitle}>Judge verdict</Text>
-                <Text style={s.muted}>{judgeCommand} / {modelLabel}</Text>
+                <Text style={s.muted}>{modelLabel ? `${judgeCommand} / ${modelLabel}` : judgeCommand}</Text>
                 <PagedText text={verdict} t={t} verdict />
               </View>}
               <Text style={s.muted}>{running ? 'Judging is available when all competitors finish.' :
@@ -1794,14 +1794,14 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
                     {!judgeModels ? <ActivityIndicator style={{ padding: 14 }} color={t.text} /> :
                       !judgeModels.length ? <TextInput accessibilityLabel="Judge model ID" autoCapitalize="none" autoCorrect={false}
                         value={judgeModel} onChangeText={value => setJudgeModel(value.trim())} maxLength={256} editable={!pending}
-                        placeholder="Agent default or enter model ID" placeholderTextColor={t.textMuted} style={[s.title, { padding: 14 }]} /> :
+                        placeholder="Model ID (optional)" placeholderTextColor={t.textMuted} style={[s.title, { padding: 14 }]} /> :
                       <>
                         <Pressable accessibilityRole="button" accessibilityState={{ expanded: showModels }} style={s.line}
                           onPress={() => setShowModels(!showModels)}>
-                          <Text style={[s.title, s.rowCopy]}>{modelLabel}</Text>
+                          <Text style={[s.title, s.rowCopy, !modelLabel && { color: t.textSecondary }]}>{modelLabel || 'Choose a model (optional)'}</Text>
                           <Ionicons name={showModels ? 'chevron-up' : 'chevron-down'} size={18} color={t.textSecondary} />
                         </Pressable>
-                        {showModels && [{ id: '', label: 'Agent default' }, ...judgeModels].map(m =>
+                        {showModels && judgeModels.map(m =>
                           <Pressable key={m.id} disabled={pending} accessibilityRole="button" accessibilityState={{ selected: judgeModel === m.id }}
                             style={s.line} onPress={() => { setJudgeModel(m.id); setShowModels(false); }}>
                             <Sep theme={t} />
@@ -2513,16 +2513,16 @@ function createStyles(t: Theme) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      paddingHorizontal: 9,
-      paddingVertical: 5,
-      borderRadius: 999,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 4,
       backgroundColor: t.raised,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: t.border,
     },
     compMiniText: { color: t.text, fontSize: 12, fontWeight: '600' },
     compMiniTime: { color: t.textMuted, fontSize: 11.5 },
-    badge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: 9, paddingVertical: 3.5, borderRadius: 999 },
+    badge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
     badgeText: { fontSize: 12, fontWeight: '600' },
     quietStatus: { flexDirection: 'row', alignItems: 'center', gap: 5 },
     quietStatusText: { color: t.textMuted, fontSize: 12, fontWeight: '500' },
@@ -2605,9 +2605,9 @@ function createStyles(t: Theme) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: 999,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 4,
       backgroundColor: t.raised,
     },
     metricText: { color: t.textSecondary, fontSize: 11.5, fontWeight: '600' },

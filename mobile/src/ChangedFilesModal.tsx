@@ -288,7 +288,7 @@ const styles = (t: Theme) => StyleSheet.create({
   fileName: { color: t.text, fontSize: 14.5, fontWeight: '600', flexShrink: 1 },
   filePath: { color: t.textSecondary, fontSize: 12, fontFamily: MONO },
   fileRight: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
-  kindBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
+  kindBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   kindBadgeText: { fontSize: 11, fontWeight: '600' },
   diffWrap: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
   diffToolbar: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 10, paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },

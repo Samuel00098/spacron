@@ -301,6 +301,6 @@ const s = StyleSheet.create({
   optionText: { fontSize: 12, fontWeight: '600' },
   inactiveRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
   inactiveName: { fontSize: 15, fontWeight: '500' },
-  statusPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, flexShrink: 0, maxWidth: '45%' },
+  statusPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, flexShrink: 0, maxWidth: '45%' },
   statusText: { fontSize: 11, fontWeight: '600' },
 });
