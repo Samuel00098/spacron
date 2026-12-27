@@ -810,10 +810,16 @@ fn connector_rules<'a>(bot: &BoxBot, keys: &'a [String]) -> ConnectorRules<'a> {
 /// so whatever is not allowed up front is auto-denied and the run ends with no
 /// output. `--settings` holds for this run only and leaves the user's own
 /// settings.json alone. Rules are `mcp(<server>/<tool>)`, `*` for every tool.
+///
+/// The bot reaches Spacron's own tools through its per-run entry
+/// (`AGY_SPACRON_KEY`). The user's global `spacron-mcp` entry is always denied:
+/// calls through it are not known to be a bot's, so they would use the user's
+/// browser tabs and skip the bot's browser and computer-use settings.
 fn agy_permission_flags(bot: &BoxBot, keys: &[String]) -> Vec<String> {
     let rules = connector_rules(bot, keys);
     let mut flags: Vec<String> = Vec::new();
     let mut permissions = serde_json::Map::new();
+    let named = |key: &str| if key == SPACRON_TOOLS_KEY { super::bot_mcp::AGY_SPACRON_KEY.to_string() } else { key.to_string() };
     match bot.access {
         Access::Full => flags.push("--dangerously-skip-permissions".into()),
         Access::Research | Access::Folder => {
@@ -821,20 +827,17 @@ fn agy_permission_flags(bot: &BoxBot, keys: &[String]) -> Vec<String> {
                 flags.extend(["--mode".into(), "accept-edits".into()]);
             }
             let mut allow: Vec<String> = rules.allow.iter()
-                .map(|(key, tool)| format!("mcp({key}/{})", tool.unwrap_or("*")))
+                .map(|(key, tool)| format!("mcp({}/{})", named(key), tool.unwrap_or("*")))
                 .collect();
             // Every limited bot may read the web, as a Claude bot may.
             allow.push("read_url(*)".into());
             permissions.insert("allow".into(), json!(allow));
         }
     }
-    if !rules.deny.is_empty() {
-        let deny: Vec<String> = rules.deny.iter().map(|(key, tool)| format!("mcp({key}/{tool})")).collect();
-        permissions.insert("deny".into(), json!(deny));
-    }
-    if !permissions.is_empty() {
-        flags.extend(["--settings".into(), json!({ "permissions": permissions }).to_string()]);
-    }
+    let mut deny = vec![format!("mcp({SPACRON_TOOLS_KEY}/*)")];
+    deny.extend(rules.deny.iter().map(|(key, tool)| format!("mcp({}/{tool})", named(key))));
+    permissions.insert("deny".into(), json!(deny));
+    flags.extend(["--settings".into(), json!({ "permissions": permissions }).to_string()]);
     flags
 }
 
@@ -2470,8 +2473,9 @@ mod tests {
         let allow = rules(&research, "allow");
         assert!(allow.contains(&"mcp(spacron-linear/*)".to_string()) && allow.contains(&"mcp(spacron-box/list_agents)".to_string()));
         assert!(!allow.iter().any(|r| r == "mcp(spacron-box/*)" || r.ends_with("/spawn_agent)")), "limited bots cannot start agents");
-        assert!(rules(&research, "deny").contains(&"mcp(spacron-mcp/desktop_click)".to_string()));
-        assert!(rules(&research, "deny").contains(&"mcp(spacron-mcp/browser_navigate)".to_string()));
+        assert!(rules(&research, "deny").contains(&"mcp(spacron-bot/desktop_click)".to_string()));
+        assert!(rules(&research, "deny").contains(&"mcp(spacron-bot/browser_navigate)".to_string()));
+        assert!(allow.contains(&"mcp(spacron-bot/*)".to_string()) && !allow.iter().any(|r| r.starts_with("mcp(spacron-mcp/")));
         assert!(!research.iter().any(|a| a == "--mode" || a == "--dangerously-skip-permissions"));
         assert_eq!(research[research.len() - 2..], ["--print".to_string(), "p".to_string()]);
 
@@ -2482,7 +2486,10 @@ mod tests {
         b.computer_use = true;
         b.browser = true;
         let full = run(&b);
-        assert!(full.contains(&"--dangerously-skip-permissions".to_string()) && !full.contains(&"--settings".to_string()));
+        assert!(full.contains(&"--dangerously-skip-permissions".to_string()));
+        assert_eq!(rules(&full, "deny"), ["mcp(spacron-mcp/*)"], "the untagged global server would drive the user's own browser");
+        let none = bot_command(&b, "p", None).unwrap();
+        assert_eq!(rules(&none, "deny"), ["mcp(spacron-mcp/*)"], "also when the bot has no connectors");
     }
 
     #[test]

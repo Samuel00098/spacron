@@ -91,7 +91,7 @@ import './Bots.css';
 /** `selectedBotId` value that opens the editor for a new bot. */
 export const NEW_BOT = '__new__';
 
-/** Agents with no per-project MCP file: kept in step with `GLOBAL_ONLY` in `remote/bot_mcp.rs`. */
+/** Agents that also load every connector in their global MCP file, whatever the bot picks. */
 const GLOBAL_MCP_ONLY = new Set(['agy', 'droid']);
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

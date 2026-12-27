@@ -35,6 +35,9 @@ enum Style {
     Untyped,
     /// Devin: the transport is named `transport`, not `type`.
     Devin,
+    /// Antigravity: a bare `serverUrl`. Spacron's own server is also renamed;
+    /// see [`AGY_SPACRON_KEY`].
+    Antigravity,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +75,7 @@ const DIALECTS: &[Dialect] = &[
     json(&["kiro-cli"], ".kiro/settings/mcp.json", "mcpServers", Style::Untyped),
     json(&["amp"], ".amp/settings.json", "amp.mcpServers", Style::Untyped),
     json(&["devin"], ".devin/config.local.json", "mcpServers", Style::Devin),
+    json(&["agy"], ".agents/mcp_config.json", "mcpServers", Style::Antigravity),
     // pi ignores a project's MCP file until the project is trusted; `--approve`
     // trusts it for this run only.
     Dialect { exes: &["pi"], file: ".pi/mcp.json", section: "mcpServers", style: Style::Untyped, kind: Kind::Json, flags: &["--approve"] },
@@ -83,12 +87,18 @@ const DIALECTS: &[Dialect] = &[
 /// For an agent with no row: the project `.mcp.json` several CLIs share.
 const FALLBACK: Dialect = json(&[], ".mcp.json", "mcpServers", Style::Standard);
 
-/// Agents that only read a global config file (`~/.factory/mcp.json`,
-/// `~/.gemini/config/mcp_config.json`). Writing a project file would do nothing,
+/// What Spacron's own server is called in an Antigravity bot's file. `agy` also
+/// loads the user's global file, and on a shared name the global entry wins. That
+/// entry does not say which bot is calling, so its `browser_*` calls drive the
+/// user's own browser tabs. The bot's entry therefore has its own name, and
+/// `agy_permission_flags` denies the global one.
+pub(crate) const AGY_SPACRON_KEY: &str = "spacron-bot";
+
+/// Agents that only read a global config file (`~/.factory/mcp.json`). Writing a project file would do nothing,
 /// and a per-run edit of the user's global file is not ours to make: the desktop
 /// keeps those in sync with Settings > MCP, so they get every connector there,
 /// not the bot's picks.
-const GLOBAL_ONLY: &[&str] = &["droid", "agy"];
+const GLOBAL_ONLY: &[&str] = &["droid"];
 
 /// Agents whose connectors `bots.rs` already passes on the command line.
 const HANDLED_ON_THE_COMMAND_LINE: &[&str] = &["claude", "codex"];
@@ -235,6 +245,7 @@ fn entry(key: &str, server: &Value, style: Style) -> Option<Value> {
             Value::Object(m)
         }
         Style::Untyped => json!({ "url": url }),
+        Style::Antigravity => json!({ "serverUrl": url }),
         Style::Devin => json!({ "url": url, "transport": if http { "http" } else { "sse" } }),
     };
     if let Some(headers) = headers {
@@ -285,7 +296,8 @@ fn merged(existing: Option<&str>, dialect: &Dialect, servers: &Map<String, Value
     let mut section = root.get(dialect.section).and_then(Value::as_object).cloned().unwrap_or_default();
     for (key, server) in servers {
         if let Some(e) = entry(key, server, dialect.style) {
-            section.insert(key.clone(), e);
+            let renamed = dialect.style == Style::Antigravity && key == SPACRON_TOOLS_KEY;
+            section.insert(if renamed { AGY_SPACRON_KEY.to_string() } else { key.clone() }, e);
         }
     }
     root[dialect.section] = Value::Object(section);
@@ -456,10 +468,24 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_gets_spacrons_server_under_a_name_the_global_file_does_not_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = run_file(dir.path());
+        let guard = apply(dir.path(), "agy.exe", Some(&run)).unwrap().guard;
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(".agents/mcp_config.json")).unwrap()).unwrap();
+        let servers = &v["mcpServers"];
+        assert_eq!(servers["spacron-bot"], json!({ "serverUrl": "http://127.0.0.1:9/mcp?token=t" }));
+        assert!(servers.get("spacron-mcp").is_none(), "the global entry of that name would win");
+        assert_eq!(servers["gmail"], json!({ "serverUrl": "https://x/mcp", "headers": { "A": "b" } }));
+        assert_eq!(servers["files"]["command"], "npx");
+        guard.restore();
+        assert!(!dir.path().join(".agents").exists());
+    }
+
+    #[test]
     fn agents_that_only_read_global_config_get_no_project_file() {
         let dir = tempfile::tempdir().unwrap();
         let run = run_file(dir.path());
-        assert!(apply(dir.path(), "agy", Some(&run)).is_none());
         assert!(apply(dir.path(), "droid", Some(&run)).is_none());
     }
 }
