@@ -17,9 +17,9 @@ describe('token saver', () => {
   });
 
   it('keeps the guardrails, turn reporting and project guidelines word for word', () => {
-    for (const n of [1, 2, 3, 4, 5, 11]) expect(rule(short, n)).toBe(rule(full, n));
+    for (const n of [1, 2, 3, 4, 5, 12]) expect(rule(short, n)).toBe(rule(full, n));
     expect(short).toContain('SPACRON-TURN-DONE');
-    for (let n = 1; n <= 11; n++) expect(rule(short, n)).toBeDefined();
+    for (let n = 1; n <= 12; n++) expect(rule(short, n)).toBeDefined();
   });
 
   it('adds the habits to the pasted charter only when on', () => {

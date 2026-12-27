@@ -369,7 +369,7 @@ export interface BriefOptions {
   checkoutAware?: boolean;
   /**
    * Repository-scoped guidelines, rules, and brief configured in Project Settings.
-   * Injected into the standing rules file as rule #11.
+   * Injected into the standing rules file as rule #12.
    */
   customInstructions?: string;
   /** Token saver: the same guardrails in fewer words, plus frugal habits. */
@@ -443,11 +443,14 @@ export function buildStandingBriefBody(opts?: BriefOptions): string {
     // Some CLIs keep the documents they write in their own storage (Antigravity:
     // ~/.gemini/antigravity-cli/brain/<conversation>/), outside the project.
     '10. **Where files go** — Save every file you make for the user (documents, reports, plans, comparisons, code, images, exports) inside the project folder you were started in, and name its path in your answer. Never leave one only in storage that belongs to your tool (an artifacts, brain, scratch or session folder under the home or temp folder): if your tool puts it there, also write a copy into the project. If the project has no obvious place for it, use `docs/`. Throwaway working files and the inline visuals of rule 8 stay where they belong.',
+    // An emulator started from a shell opens its own window outside the app;
+    // `emulator_boot` runs it headless, streamed into Spacron's emulator pane.
+    '11. **Mobile emulator** — When you need an Android emulator or iOS simulator, use the one inside Spacron, so the user can watch it in the app. Drive it with the Spacron MCP `emulator_*` tools: `emulator_list` to find a device, `emulator_boot` to start it, then `emulator_screenshot`, `emulator_tap` and the rest. Never start a separate emulator yourself: no `emulator -avd`, no Android Studio, no `simctl boot`, and boot Spacron\'s before any command that opens its own when none is running (`expo run:android`, `expo start --android`). Once it runs, `adb` from your shell is fine for what those tools cannot do, such as installing a build. If you do not have the tools, ask the user to start the emulator in Spacron and wait.',
   ];
 
   if (opts?.saveTokens) {
     // Rules 1-5 are guardrails and the turn report the app depends on, so they
-    // stay word for word. 6-10 are the long ones; the numbers are kept because
+    // stay word for word. 6-11 are the long ones; the numbers are kept because
     // other text refers to them.
     const first = rules.findIndex((rule) => rule.startsWith('6. '));
     rules.splice(
@@ -458,13 +461,14 @@ export function buildStandingBriefBody(opts?: BriefOptions): string {
       '8. **Inline visuals** — When a chart, diagram, checklist or interactive example makes the answer clearer and `$SPACRON_CHAT_VISUALS_DIR` is set: use `html_preview` then `html_render` (with `visuals_dir`) if you have them; otherwise write one self-contained `.html` file under 512 KB there, with no network requests. Design for a 300px-wide phone and large screens. Use the theme, clear type and no nested card shell. Stack diagrams on narrow screens, wrap whole chips, leave the top right clear for expand, and use 44px tap targets. Use native checkboxes, ranges or selects in stable order and update summaries on input and change. For built-in styles use data-spacron on containers: grid with step children for diagrams, chips for tokens, or checklist with progress and labeled checkboxes. Keep dependencies inline for mobile. Put `::spacron-visual{file="<name>.html" title="<title>"}` on its own line.',
       '9. **About the user** — If `$SPACRON_ABOUT_YOU_FILE` is set, read it once. It is private: never copy it anywhere.',
       '10. **Where files go** — Save files made for the user inside the project folder (`docs/` if nowhere fits) and name the path.',
+      '11. **Mobile emulator** — Need an Android emulator or iOS simulator? Use Spacron\'s own through the Spacron MCP `emulator_*` tools (`emulator_list`, then `emulator_boot`), so the user can watch it in the app. Never start a separate one (`emulator -avd`, Android Studio, `simctl boot`, or `expo run:android` with none running). `adb` is fine for what the tools cannot do, such as installing a build. No tools? Ask the user to start it in Spacron.',
       `**Save tokens** — ${TOKEN_SAVER_RULE}`,
     );
   }
 
   if (opts?.customInstructions?.trim()) {
     rules.push(
-      `11. **Project guidelines & instructions** — Always adhere to these repository-specific requirements:\n${opts.customInstructions.trim()}`
+      `12. **Project guidelines & instructions** — Always adhere to these repository-specific requirements:\n${opts.customInstructions.trim()}`
     );
   }
 

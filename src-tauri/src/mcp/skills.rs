@@ -30,7 +30,7 @@ const SKILLS: &[Skill] = &[
     Skill {
         id: "emulator-use",
         description: "Inspect and test an emulator through Spacron MCP.",
-        instructions: "Use emulator_list to identify the intended emulator and emulator_boot only when startup is in scope. Use emulator_screenshot before acting and after tap, swipe, key, or text input. Read emulator_logcat for errors. Shut down the emulator only if the user asked or it was started for this task and is no longer needed.",
+        instructions: "Always use the emulator inside Spacron through these tools, so the user can watch it in the app; never start a separate one from a shell or Android Studio. Use emulator_list to identify the intended emulator and emulator_boot only when startup is in scope. Use emulator_screenshot before acting and after tap, swipe, key, or text input. Read emulator_logcat for errors. Shut down the emulator only if the user asked or it was started for this task and is no longer needed.",
     },
     Skill {
         id: "plugin-creator",

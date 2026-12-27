@@ -280,6 +280,14 @@ describe('buildStandingBriefBody', () => {
     expect(body).toMatch(/only fires in CI or packaging/i);
     expect(body).toMatch(/comment next to the code would carry it, write that comment instead/i);
   });
+
+  it('sends agents to the emulator inside Spacron in every variant', () => {
+    for (const opts of [{}, { isolated: true }, { checkoutAware: true }, { saveTokens: true }]) {
+      const rule = buildStandingBriefBody(opts).split('\n').find((line) => line.startsWith('11. **Mobile emulator**'));
+      expect(rule).toContain('emulator_boot');
+      expect(rule).toMatch(/never start a separate/i);
+    }
+  });
 });
 
 describe('ensureProjectBrief', () => {
@@ -339,7 +347,7 @@ describe('the standing brief tells agents how to be heard', () => {
     const numbers = [...buildStandingBriefBody().matchAll(/^(\d+)\. \*\*/gm)].map((m) =>
       Number(m[1]),
     );
-    expect(numbers).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(numbers).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it('points agents at the About you file without ever carrying its text', () => {
