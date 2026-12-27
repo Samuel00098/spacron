@@ -2,7 +2,7 @@ import PreviewTranslation from './PreviewTranslation';
 import { previewLimit, replacesEntry } from '$lib/services/preview-limits';
 import { registerPreviewBrowser } from '$lib/services/preview-browser-control';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { get } from '$lib/stores/storeCompat';
+import { get, writable } from '$lib/stores/storeCompat';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { useAgentBrowserAddress } from '$lib/react/useAgentBrowserAddress';
@@ -416,10 +416,11 @@ export default function PreviewPanel() {
   const [showPreviewThemeMenu, setShowPreviewThemeMenu] = useState(false);
   const [showBrowserToolsMenu, setShowBrowserToolsMenu] = useState(false);
   const [showTranslation, setShowTranslation] = useState(false);
-  const [previewThemeMode, setPreviewThemeMode] = useProjectPanelState<PreviewThemeMode>('preview.themeMode', browserThemeModeValue);
-  useEffect(() => {
-    setPreviewThemeMode(browserThemeModeValue);
-  }, [browserThemeModeValue]);
+  // The same live browser spans projects. Never send it a previous project's
+  // cached color scheme, even for the first frame after restoring the sidebar.
+  const pageTheme = useMemo(() => writable<PreviewThemeMode>(browserThemeModeValue), [browserThemeModeValue]);
+  const previewThemeMode = useStore(pageTheme);
+  const setPreviewThemeMode = pageTheme.set;
 
   // Responsive/device mode. The viewport is a plain rectangle of an exact
   // CSS-pixel size (what every browser's responsive mode does) — the page sees a

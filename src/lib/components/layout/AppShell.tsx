@@ -766,7 +766,8 @@ export default function AppShell() {
     }, 1200);
     return () => window.clearTimeout(timer);
   }, []);
-  useEffect(() => {
+  // Resolve the overlay and its sidebar layout together before the first chat paint.
+  useLayoutEffect(() => {
     if (standaloneLayerOpen && (get(botsOpen) || get(arenaOpen))) closeBots();
   }, [standaloneLayerOpen]);
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);

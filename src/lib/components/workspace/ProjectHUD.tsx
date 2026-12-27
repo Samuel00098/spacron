@@ -913,17 +913,16 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
 
   /** The user opened a project: it lands on a blank thread. */
   async function handleOpen(wsId: string, path: string) {
-    closeBots();
-    await openProjectOnBlankThread(() => activateProject(wsId, path));
+    // Keep Arena covering the previous workspace until its replacement is selected.
+    if (await openProjectOnBlankThread(() => activateProject(wsId, path))) closeBots();
   }
 
   /** Go to a project for something already in it (an agent, a saved thread). */
   async function goToProject(wsId: string, path: string) {
-    closeBots();
     closeStandaloneChat();
     showProjectChat();
     noteProjectOpened();
-    await activateProject(wsId, path);
+    if (await activateProject(wsId, path)) closeBots();
   }
 
   /** Activate the sidebar target before showing its chat or tool. */
@@ -957,11 +956,11 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   }
 
   async function openListChat(project: ProjectItem, projectId: string, recordId: string) {
-    closeBots();
     noteProjectChatShown(projectId);
     try {
       if (!(await activateProject(project.workspaceId, project.path))) return;
       showProjectListChat(projectId, recordId);
+      closeBots();
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error');
     }
@@ -1191,6 +1190,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       const record = createProjectListChat(target.id, target.root_path);
       noteProjectChatShown(target.id);
       showProjectListChat(target.id, record.id);
+      closeBots();
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error');
     }

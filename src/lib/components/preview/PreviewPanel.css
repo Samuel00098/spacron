@@ -891,6 +891,16 @@
   color: var(--text-primary);
 }
 
+.preview-panel[data-preview-theme-mode='light'] .preview-frame-stack {
+  color-scheme: light;
+  background: #fff;
+}
+
+.preview-panel[data-preview-theme-mode='dark'] .preview-frame-stack {
+  color-scheme: dark;
+  background: #121212;
+}
+
 .preview-panel .preview-frame-stack {
   position: relative;
   width: 100%;
