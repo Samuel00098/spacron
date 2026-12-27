@@ -28,7 +28,19 @@
       #title { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       [data-phase='ask'] #title, [data-phase='done'] #title { padding-left: 2px; }
       #hint { margin-right: auto; }
-      .beta { flex: none; align-self: center; display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--muted); color: var(--muted); font-size: 10px; font-weight: 600; line-height: 1.2; letter-spacing: .04em; text-transform: uppercase; }
+      .beta {
+        flex: none;
+        align-self: center;
+        display: inline-flex;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--fg) 7%, transparent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 15%, transparent);
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 500;
+        line-height: 1.35;
+      }
       /* A voice call is a strip of one steady length; what is said goes beside it. */
       :is([data-phase='live'], [data-phase='listening'], [data-phase='transcribing'], [data-phase='working']) #row { width: 380px; }
       :is([data-phase='listening'], [data-phase='transcribing'], [data-phase='working']) #title { flex: 0 1 auto; min-width: 0; max-width: none; }
