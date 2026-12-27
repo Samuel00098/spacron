@@ -91,8 +91,16 @@ import './Bots.css';
 /** `selectedBotId` value that opens the editor for a new bot. */
 export const NEW_BOT = '__new__';
 
-/** Agents that also load every connector in their global MCP file, whatever the bot picks. */
-const GLOBAL_MCP_ONLY = new Set(['agy', 'droid']);
+/** Agents with no per-run MCP file: kept in step with `GLOBAL_ONLY` in `remote/bot_mcp.rs`. */
+const GLOBAL_MCP_ONLY = new Set(['droid']);
+
+/**
+ * Whether the bot can use connectors it was not given. Antigravity gets the
+ * bot's picks but also loads its global MCP file; a limited run is refused
+ * anything not picked, so only full access reaches the rest.
+ */
+const usesUnpickedConnectors = (program: string, access: BotAccess) =>
+  GLOBAL_MCP_ONLY.has(program) || (program === 'agy' && access === 'full');
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const SCHEDULES: { value: BotSchedule; label: string }[] = [
@@ -617,7 +625,7 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
     setVoiceOverModel('');
     setAccess(t.access); setAvatar(suggestBotAvatar(t.avatar)); setBrowser(t.browser ?? false); setBuilder(t.canCreateBots ?? false); setComputer(t.computerUse ?? false); setVoiceOver(false); setVoiceOverProvider(undefined); setImageProvider(undefined); setVideoProvider(undefined); setKeys(templateKeys(t, host));
   }
-  const canGenerateVoiceOver = access !== 'research' && !GLOBAL_MCP_ONLY.has(program);
+  const canGenerateVoiceOver = access !== 'research' && !GLOBAL_MCP_ONLY.has(program) && program !== 'agy';
   const voiceOverEnabled = host === LOCAL_HOST && canGenerateVoiceOver && voiceOver;
   const selectedAgent = agents.find((a) => a.command === agent);
   const selectedAgentName = selectedAgent?.name ?? (agent ? agentProgram(agent) : 'No agent');
@@ -843,7 +851,9 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                   </div>
                   <ConnectorPicker host={host} value={keys} onChange={setKeys} />
                   {missing.length > 0 && <p className="bots-helper bots-warn">This template works best with {missing.join(', ')}. Add it in Settings &gt; Connections{host === LOCAL_HOST ? '' : ', then share the sign-in with this box in Settings > Automations & bots'}.</p>}
-                  {GLOBAL_MCP_ONLY.has(program) && <p className="bots-helper bots-warn">This agent can use all globally configured connectors even when none are selected here.</p>}
+                  {usesUnpickedConnectors(program, access) && <p className="bots-helper bots-warn">{program === 'agy'
+                    ? 'With full access, this bot can also use every connector in Antigravity’s own settings, selected here or not.'
+                    : 'This agent can use all globally configured connectors even when none are selected here.'}</p>}
                 </div>
                 <div className="bots-subsection">
                   <span className="bots-field-label">Abilities</span>
@@ -857,6 +867,8 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                           <span className="bots-option-title">Generate voice-overs</span>
                           <span className="bots-option-desc">{GLOBAL_MCP_ONLY.has(program)
                             ? 'This agent does not load per-bot tools.'
+                            : program === 'agy'
+                            ? 'Not available for Antigravity bots yet.'
                             : access === 'research'
                             ? 'Choose an access level that lets the bot write audio files.'
                             : 'Choose a voice in chat, request a playable sample, or let the bot pick for your script.'}</span>
@@ -2141,7 +2153,7 @@ function BotAbout({ bot, runs, homeRoot, active, onEdit }: { bot: Bot; runs: Bot
               {isElectronRuntime() && bot.boxId === LOCAL_HOST && <BotWebhook key={bot.id} bot={bot} />}
               <div className="bots-connectors-about">
                 <span className="bots-path-label">Connectors</span>
-                {GLOBAL_MCP_ONLY.has(agentProgram(bot.agent))
+                {usesUnpickedConnectors(agentProgram(bot.agent), bot.access)
                   ? <p className="bots-helper bots-warn">All globally configured connectors</p>
                   : connectors.length > 0
                   ? <div className="bots-connector-pills">{connectors.map((name) => <span key={name} className="bots-connector-pill">{name}</span>)}</div>
