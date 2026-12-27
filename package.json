@@ -121,6 +121,12 @@
     },
     "dmg-builder": {
       "semver": "^7.8.6"
+    },
+    "electron-chrome-web-store": {
+      "adm-zip": "0.6.1"
+    },
+    "jsdom": {
+      "parse5": "8.1.1"
     }
   }
 }
