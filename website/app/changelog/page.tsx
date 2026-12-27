@@ -13,22 +13,24 @@ export default async function ChangelogPage() {
   };
 
   return (
-    <section className="changelog-page">
-      <h1>Changelog</h1>
-      <p className="subtitle">All notable changes to Spacron.</p>
-      <div className="changelog-content">
+    <>
+      <header className="page-head">
+        <h1>Changelog</h1>
+        <p>All notable changes to Spacron.</p>
+      </header>
+      <div className="releases">
         {entries.map((entry) => (
-          <article key={entry.version}>
-            <h2 id={`v${entry.version}`}>
-              <a href={`#v${entry.version}`}>v{entry.version}</a>
-              <span style={{ fontWeight: 400, fontSize: '0.85rem', color: 'var(--text-muted)', marginLeft: '0.75rem' }}>
-                {entry.date}
-              </span>
-            </h2>
-            <div dangerouslySetInnerHTML={renderBody(entry.body)} />
+          <article className="release" id={`v${entry.version}`} key={entry.version}>
+            <div className="release-head">
+              <h2>
+                <a href={`#v${entry.version}`}>v{entry.version}</a>
+              </h2>
+              <time>{entry.date}</time>
+            </div>
+            <div className="prose" dangerouslySetInnerHTML={renderBody(entry.body)} />
           </article>
         ))}
       </div>
-    </section>
+    </>
   );
 }

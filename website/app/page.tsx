@@ -1,11 +1,7 @@
 import Link from 'next/link';
-import { Schibsted_Grotesk } from 'next/font/google';
 import { latestVersion } from '@/lib/releases';
 import { getAgentBrand } from '@/lib/agentBrands';
 import WorkspaceShowcase from './WorkspaceShowcase';
-import './home.css';
-
-const display = Schibsted_Grotesk({ subsets: ['latin'], variable: '--font-display' });
 
 const agentCards = [
   { name: 'Claude Code', cmd: 'claude' },
@@ -100,7 +96,7 @@ export default async function HomePage() {
   const version = await latestVersion();
 
   return (
-    <div className={`home ${display.variable}`}>
+    <div className="home">
       <section className="home-hero">
         <h1>One workspace. <br />Every coding agent.</h1>
         <p className="home-lead">

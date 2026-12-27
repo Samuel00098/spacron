@@ -67,7 +67,7 @@ short enough that it says what the note is *about*, never what it says.
 - [background-wallpapers](background-wallpapers.md) — adding a wallpaper pair; dimming is two scrims, not `backgroundOpacity`; how a custom image turns panels to glass
 - [website-logo-sync](website-logo-sync.md) — website/public copies the app icon and website/lib copies agentBrands; re-stamp both when the app side changes
 - [pricing-license-model](pricing-license-model.md) — $49 one-time license; Lemon Squeezy checkout + key-gated downloads wired (env vars pending); app-side activation not built yet
-- [website-motion-layer](website-motion-layer.md) — the html.js pre-paint gate behind the site's scroll reveals, and why every data-reveal page must mount ScrollFX
+- [website-motion-layer](website-motion-layer.md) — scroll reveals were removed on purpose; the site is light only, and why not-found.tsx must stay
 - [website-em-dash-convention](website-em-dash-convention.md) — no em dashes in visible copy: `·` for separators, `:` / `,` / `.` for prose breaks
 - [resource-monitor-removed](resource-monitor-removed.md) — the CPU/RAM chip and its Rust side are deleted; `sysinfo` stays
 - [embedded-command-sentinel](embedded-command-sentinel.md) — completion sentinel is on a fresh line, per-run token, shell-dialect aware; interactive runs are unwrapped

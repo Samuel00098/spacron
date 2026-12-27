@@ -1,12 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { latestVersion } from '@/lib/releases';
-import { Inter, Atkinson_Hyperlegible } from 'next/font/google';
-import ScrollFX from './ScrollFX';
+import { Inter, Schibsted_Grotesk } from 'next/font/google';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
-const atkinson = Atkinson_Hyperlegible({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-atkinson' });
+const display = Schibsted_Grotesk({ subsets: ['latin'], variable: '--font-display' });
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.spacron.app'),
@@ -35,13 +34,9 @@ export const metadata: Metadata = {
 export const revalidate = 300;
 
 export const viewport: Viewport = {
-  colorScheme: 'dark',
-  themeColor: '#0a0a0a',
+  colorScheme: 'light',
+  themeColor: '#1b45f0',
 };
-
-// Pre-paint class hook so entrance animations never flash hidden text when JS
-// is off or slow: paint visible by default, hide only once we know JS will run.
-const jsHook = `document.documentElement.classList.add('js');`;
 
 // Inside Spacron's Preview the app's theme wins over the OS one: the preview
 // bridge sets data-spacron-preview-theme and fires spacron-preview-theme-change
@@ -62,11 +57,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // The desktop preview bridge intentionally decorates these root nodes with
   // its selected theme before React hydrates the preview document.
   return (
-    <html lang="en" className={`${inter.variable} ${atkinson.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${display.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning>
       <body suppressHydrationWarning>
-        <script dangerouslySetInnerHTML={{ __html: jsHook }} />
         <script dangerouslySetInnerHTML={{ __html: faviconThemeHook }} />
-        <ScrollFX />
         <div className="banner">
           Spacron{version && ` ${version}`} · Free and open source.{' '}
           <a href="https://github.com/Samuel00098/spacron">View on GitHub &rarr;</a>

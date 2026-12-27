@@ -4,10 +4,12 @@ export const metadata: Metadata = { title: 'Privacy policy · Spacron' };
 
 export default function PrivacyPage() {
   return (
-    <section className="changelog-page">
-      <h1>Privacy policy</h1>
-      <p className="subtitle">For the Spacron phone and desktop apps. Last updated December 12, 2026.</p>
-      <div className="changelog-content">
+    <>
+      <header className="page-head">
+        <h1>Privacy policy</h1>
+        <p>For the Spacron phone and desktop apps. Last updated December 12, 2026.</p>
+      </header>
+      <div className="prose legal">
         <h2>The short version</h2>
         <p>
           Spacron is published by Samuel Solesi. The phone app needs no account, shows no ads and contains no analytics.
@@ -66,6 +68,6 @@ export default function PrivacyPage() {
           anything private.
         </p>
       </div>
-    </section>
+    </>
   );
 }

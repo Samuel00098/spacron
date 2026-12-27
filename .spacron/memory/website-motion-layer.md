@@ -1,23 +1,11 @@
-# Website motion layer: the html.js gate and the ScrollFX mount rule
+# Website motion layer: removed in the cobalt redesign
 
-`website/app/globals.css` hides `[data-reveal]` elements (opacity 0) **only under
-`html.js`**. The `js` class is stamped by a tiny inline script in
-`website/app/layout.tsx` before first paint, so entrance animations never flash
-hidden content when JS is off — if you move that script below the fold or make
-it async, the site will render blank for some users.
+The scroll reveal engine (`ScrollFX.tsx`, `data-reveal`, the `html.js` gate, card
+tilt) was removed on purpose in December 2026. The site has no scroll
+animations: do not add `data-reveal` attributes, nothing reads them.
 
-Traps:
-
-- **Every page that uses `data-reveal` must be under a layout that mounts
-  `website/app/ScrollFX.tsx`** (it is today via the root layout). Without it the
-  elements never get `.is-in` and stay invisible.
-- The ScrollFX stagger pass skips children that already have an inline
-  `--reveal-delay`, so hand-tuned hero sequencing survives; don't "simplify"
-  that check away.
-- `prefers-reduced-motion` force-shows everything; keep new animated elements
-  inside that media query's reset list.
-- 3D depth layer (end of `globals.css`): card tilt uses `.is-tilting.is-tilting`
-  to outrank the reveal transform; the hero perspective grid needs `.page-clip`
-  or the page pans sideways; hero `line-height` must stay taller than the chips
-  or their extrusions collide.
+- The site is light only (`colorScheme: 'light'`). Next's built-in 404 follows
+  the visitor's OS theme and turns the whole page black, so keep
+  `website/app/not-found.tsx`.
+- Full-bleed bands use `--bleed` and need `.page-clip`, or the page pans sideways.
 - Related: [[website-logo-sync]].

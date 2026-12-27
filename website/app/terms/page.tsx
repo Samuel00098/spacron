@@ -4,10 +4,12 @@ export const metadata: Metadata = { title: 'Terms of use · Spacron' };
 
 export default function TermsPage() {
   return (
-    <section className="changelog-page">
-      <h1>Terms of use</h1>
-      <p className="subtitle">For the Spacron phone and desktop apps. Last updated December 12, 2026.</p>
-      <div className="changelog-content">
+    <>
+      <header className="page-head">
+        <h1>Terms of use</h1>
+        <p>For the Spacron phone and desktop apps. Last updated December 12, 2026.</p>
+      </header>
+      <div className="prose legal">
         <h2>Using Spacron</h2>
         <p>
           Spacron is published by Samuel Solesi under the{' '}
@@ -43,6 +45,6 @@ export default function TermsPage() {
           <a href="https://github.com/Samuel00098/spacron-releases/issues">GitHub</a>. Issues are public.
         </p>
       </div>
-    </section>
+    </>
   );
 }
