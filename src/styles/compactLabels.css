@@ -31,8 +31,16 @@
     letter-spacing: normal !important;
   }
 
-  .global-tooltip, .usage-meter-reset {
+  .global-tooltip {
     font-size: max(11px, calc(var(--ui-font-size, 14px) * .84)) !important;
+  }
+
+  .usage-meter-reset {
+    font-size: max(15px, var(--ui-font-size, 14px)) !important;
+    font-weight: 750 !important;
+  }
+
+  .global-tooltip, .usage-meter-reset {
     border-radius: 4px !important;
     padding: 3px 6px !important;
   }
