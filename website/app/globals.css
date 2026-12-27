@@ -152,7 +152,7 @@ a:focus-visible {
 }
 .home-lead { max-width: 34em; font-size: 1.25rem; line-height: 1.5; }
 .home-hero .home-actions { margin-top: 0; }
-.home-os { margin-top: 1.25rem; font-size: 0.9375rem; color: #dbe3ff; }
+.home-os { text-wrap: balance; margin-top: 1.25rem; font-size: 0.9375rem; color: #dbe3ff; }
 
 .home-actions {
   display: flex;
@@ -179,14 +179,79 @@ a:focus-visible {
 }
 .home-link:hover { text-decoration-thickness: 2px; }
 
-.home-window {
-  grid-column: 1 / -1;
-  overflow: hidden;
-  border-radius: 14px;
-  background: #0a0a0a;
-  box-shadow: 0 40px 80px -30px rgba(11, 13, 18, 0.55);
+/* ── Blind match ── */
+.match { grid-column: 1 / -1; }
+.match-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 1rem 4rem;
+  align-items: end;
+  margin-bottom: 1.5rem;
 }
-.home-window video { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.match-prompt { max-width: 44em; color: #dbe3ff; line-height: 1.5; }
+.match-prompt span { display: block; color: #fff; font-weight: 650; }
+.match-status { font-family: var(--font-heading); font-size: 1.375rem; font-weight: 700; line-height: 1.25; min-height: 2.5em; display: flex; align-items: flex-end; }
+.match-lanes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+  list-style: none;
+}
+.match-lanes li { transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s; animation: lane-up 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.match-lanes li:nth-child(2) { animation-delay: 0.08s; }
+.match-lanes li:nth-child(3) { animation-delay: 0.16s; }
+@keyframes lane-up { from { transform: translateY(5rem); opacity: 0; } }
+.match-lanes li.is-pick { transform: translateY(-0.75rem); }
+.match-lanes li.is-out button > img { opacity: 0.45; }
+.match-lanes button {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ink);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 30px 60px -28px rgba(11, 13, 18, 0.6);
+}
+.match-lanes .is-pick button { outline: 4px solid #fff; box-shadow: 0 0 0 8px var(--ink); }
+.match-lanes button:focus-visible { outline: 4px solid #fff; box-shadow: 0 0 0 8px var(--ink); }
+.match-lanes button > img { display: block; width: 100%; height: auto; transition: opacity 0.35s; }
+.match-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 1rem;
+  min-height: 5.75rem;
+  padding: 1rem 1.25rem;
+}
+.match-who { display: flex; align-items: center; gap: 0.7rem; }
+.match-who .agent-icon { --text: #fff; display: inline-flex; flex: none; width: 24px; height: 24px; }
+.match-who .agent-icon > * { width: 100%; height: 100%; }
+.match-score { color: #c3c9d6; font-variant-numeric: tabular-nums; }
+.match-choose { padding: 0.55rem 1rem; border-radius: 8px; background: #fff; color: var(--ink); font-weight: 650; transition: background 0.15s; }
+.match-lanes button:hover .match-choose { background: #c9d5ff; }
+
+/* ── The match, step by step ── */
+.arena { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 4rem; align-items: center; }
+/* The window runs off the left edge of the page. */
+.arena > img { display: block; width: calc(100% + 6rem); margin-left: -6rem; height: auto; border-radius: 14px; box-shadow: 0 40px 80px -36px rgba(11, 13, 18, 0.6); }
+.arena-steps { counter-reset: step; list-style: none; }
+.arena-steps li { counter-increment: step; position: relative; padding: 0 0 2rem 3.25rem; }
+.arena-steps li:last-child { padding-bottom: 0; }
+.arena-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -0.1rem;
+  color: var(--cobalt);
+  font: 800 2.25rem/1 var(--font-heading);
+}
+.arena-steps h3, .shot h3 { font-size: 1.375rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; }
+.arena-steps p { margin-top: 0.4rem; color: var(--text-secondary); }
 
 /* ── Agents ── */
 .home-section { padding-top: clamp(5rem, 10vw, 9rem); scroll-margin-top: -2rem; }
@@ -250,22 +315,30 @@ a:focus-visible {
 .tree-dots { fill: #fff; }
 .tree-labels { fill: #dfe3ec; font: 500 16px var(--font-sans); }
 
-.home-features {
+.shots {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 3.5rem 3rem;
-  margin-top: 4.5rem;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  margin-top: 1.25rem;
 }
-.home-features > div { grid-column: span 2; }
-.home-features > div:nth-child(-n + 2) { grid-column: span 3; }
-.home-features dt {
-  font-size: 1.375rem;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-}
-.home-features > div:nth-child(-n + 2) dt { font-size: 1.875rem; letter-spacing: -0.025em; }
-.home-features dd { margin-top: 0.7rem; max-width: 34em; color: var(--text-secondary); }
+.shot { display: flex; flex-direction: column; justify-content: space-between; gap: 2.25rem; overflow: hidden; border-radius: 14px; background: #dfe5ee; }
+.shot > div { padding: 2.25rem 2.25rem 0; }
+.shot h3 { font-size: clamp(1.5rem, 2.4vw, 2rem); letter-spacing: -0.025em; }
+.shot p { margin-top: 0.7rem; max-width: 32em; color: var(--text-secondary); }
+.shot img { display: block; height: auto; }
+.shot-bots img { width: calc(100% - 2.25rem); margin-left: 2.25rem; border-radius: 12px 0 0 0; }
+.shot-phone { grid-column: 2; grid-row: 1 / span 2; background: var(--cobalt); color: #fff; }
+.shot-phone p { color: #dbe3ff; }
+/* The image is cropped above the app's tab bar, so the panel cuts it off. */
+.shot-phone img { flex: 1; width: min(78%, 330px); min-height: 0; max-height: 640px; margin: 0 auto; object-fit: cover; object-position: top; border: 8px solid var(--ink); border-bottom: 0; border-radius: 38px 38px 0 0; }
+.shot-picker { flex-direction: row; align-items: center; background: var(--ink); color: #fff; }
+.shot-picker > div { flex: 1; padding: 2.25rem 0 2.25rem 2.25rem; }
+.shot-picker p { color: #b9c0cf; }
+.shot-picker img { width: 58%; }
+
+.home-features { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.5rem; margin-top: 4.5rem; }
+.home-features dt { font-size: 1.1875rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+.home-features dd { margin-top: 0.5rem; color: var(--text-secondary); }
 
 /* ── Closing ── */
 .home-final {
@@ -397,10 +470,13 @@ a:focus-visible {
   .release { grid-template-columns: minmax(0, 1fr); }
   .release-head { position: static; }
   .home-hero { gap: 2rem; }
-  .home-window { margin-top: 1rem; }
+  .match-bar, .arena, .shots { grid-template-columns: minmax(0, 1fr); }
+  .match-status { min-height: 0; }
+  .arena { gap: 2.5rem; }
+  .arena > img { width: 100%; margin-left: 0; }
+  .shot-phone { grid-column: auto; grid-row: auto; }
   .home-agents { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-features { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem 2rem; }
-  .home-features > div:nth-child(n) { grid-column: span 1; }
 }
 @media (max-width: 768px) {
   .container { padding: 0 1.25rem; }
@@ -413,11 +489,20 @@ a:focus-visible {
   .home-agents code { display: none; }
   .home-agents { column-gap: 1.25rem; }
   .home-features { grid-template-columns: minmax(0, 1fr); }
-  .home-features > div:nth-child(-n + 2) dt { font-size: 1.375rem; }
+  /* Zoom in on one agent: the full window is unreadable this small. */
+  .arena > img { aspect-ratio: 4 / 5; object-fit: cover; object-position: right top; }
+  .shot > div { padding: 1.5rem 1.5rem 0; }
+  .shot-bots img { width: 190%; max-width: none; margin-left: 1.5rem; }
+  .shot-picker { flex-direction: column; align-items: stretch; }
+  .shot-picker img { width: 100%; }
+  /* Swipe between entries; the next one always peeks in. */
+  .match-lanes { grid-template-columns: repeat(3, 78%); gap: 0.9rem; margin: 0 -1.25rem; padding: 1rem 1.25rem 2rem; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 1.25rem; }
+  .match-lanes li { scroll-snap-align: start; }
   .tree-labels { font-size: 21px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  .match-lanes li { animation: none; transition: none; }
 }
 @media (forced-colors: active) {
   .nav-brand-mark { background: CanvasText; }

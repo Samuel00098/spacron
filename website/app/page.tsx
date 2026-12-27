@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { latestVersion } from '@/lib/releases';
 import { getAgentBrand } from '@/lib/agentBrands';
-import WorkspaceShowcase from './WorkspaceShowcase';
+import BlindMatch, { type Competitor } from './BlindMatch';
+import DownloadButton from './DownloadButton';
 
 const agentCards = [
   { name: 'Claude Code', cmd: 'claude' },
@@ -35,27 +36,40 @@ function AgentIcon({ command, name, className = '' }: { command: string; name: s
   );
 }
 
-const features = [
+// Figures are the ones Agent Arena recorded for this run (docs/workspace-preview.jpg).
+const PROMPT =
+  'Yeah, so I want you to build a website for a car detailing business. Please make it look good, look nice, and just make it very, very good. Thank you.';
+
+const competitors: Competitor[] = [
   {
-    title: 'Multi-agent chats',
-    body: 'Run Claude Code, Codex, Cursor, Gemini, and 35+ CLIs in one place. Spin up side chats, track background commands, and switch accounts or agents mid-flow.',
+    agent: 'Antigravity', model: 'gemini-4-neon', time: '21:35', cost: '$2.02', site: 'Optical clarity, preserved down to the micron.',
+    verdict: 'You picked gemini-4-neon. Lovely taste, and the priciest of the three.',
+    icon: <AgentIcon command="agy" name="Antigravity" />,
   },
   {
-    title: 'Editor, terminal & browser',
-    body: 'Edit code, run commands, and preview your app in real Chromium without leaving the window. Closing to the tray keeps everything running.',
+    agent: 'Antigravity', model: 'gemini-4-helium', time: '23:23', cost: '$1.19', site: 'Surface craft, engineered to reflect.',
+    verdict: 'You picked gemini-4-helium. Slowest to finish, cheapest to run.',
+    icon: <AgentIcon command="agy" name="Antigravity" />,
   },
   {
-    title: 'Dash & scheduled bots',
-    body: 'Let Dash (beta) operate your desktop by voice or chat with payment safeguards, and automate recurring PR digests, triage, and checks with bots.',
+    agent: 'Codex', model: 'gpt-6.3-astra', time: '9:46', cost: '$1.64', site: 'Your car. Perfected.',
+    verdict: 'You picked gpt-6.3-astra. Done in less than half the time of the others.',
+    icon: <AgentIcon command="codex" name="Codex" />,
   },
-  {
-    title: 'Servers & phone companion',
-    body: 'Link your own machines over Tailscale or SSH, move chats across servers, and pair your phone with a QR code to monitor and reply on the go.',
-  },
-  {
-    title: 'Local-first & open source',
-    body: 'Built on a fast local Rust daemon with live voice and dictation. Your code, accounts, and keys stay on your machine.',
-  },
+];
+
+const steps = [
+  { title: 'Say it once', body: 'Type or dictate one task. Choose the agents, the models and how hard each should think.' },
+  { title: 'Let them loose', body: 'Each one works in its own folder or Git worktree, with its own browser. Nobody copies.' },
+  { title: 'Judge the work, not the name', body: 'Open every result side by side. Names stay hidden until you reveal them.' },
+  { title: 'Rank them', body: 'Weigh the time, the cost and the result. Want a second opinion? Ask an AI judge. Your ranking still stands.' },
+];
+
+const extras = [
+  { title: 'Editor, terminal and browser', body: 'Edit code, run commands and preview your app in real Chromium without leaving the window.' },
+  { title: 'Dash, in beta', body: 'Ask by voice or chat and Dash works your desktop for you, with safeguards around payments.' },
+  { title: 'Your other machines', body: 'Link servers over Tailscale or SSH and move chats between them.' },
+  { title: 'Local and open source', body: 'Spacron runs on your machine, with the accounts you already have. Read every line on GitHub.' },
 ];
 
 /** Three agents leave main on their own branches: two merge back, one is dropped. */
@@ -98,25 +112,49 @@ export default async function HomePage() {
   return (
     <div className="home">
       <section className="home-hero">
-        <h1>One workspace. <br />Every coding agent.</h1>
+        <h1>Make your coding agents compete.</h1>
         <p className="home-lead">
-          Run your coding agents, code, terminal, and browser in one fast desktop app. Bring the subscriptions you
-          already pay for and keep everything local.
+          Give Claude Code, Codex, Gemini and the rest the same job. Spacron runs them side by side on your computer, and
+          you keep the best one.
         </p>
         <div>
           <div className="home-actions">
-            <Link href="/download" className="home-btn">Download Spacron</Link>
-            <a href="#features" className="home-link">See features</a>
+            <DownloadButton />
+            <Link href="/download" className="home-link">All platforms</Link>
           </div>
-          <p className="home-os">Free for Windows, macOS and Linux, with a mobile companion.</p>
+          <p className="home-os">Free and open source. Bring the subscriptions you already pay for.</p>
         </div>
-        <WorkspaceShowcase />
+        <BlindMatch prompt={PROMPT} competitors={competitors} />
+      </section>
+
+      <section className="home-section" id="arena">
+        <div className="home-head">
+          <h2>That was a real match. Here is how it went.</h2>
+          <p>It ran in Agent Arena, built into Spacron. One prompt in, three finished websites out.</p>
+        </div>
+        <div className="arena">
+          <img
+            src="/screens/arena-chats.webp"
+            width={1536}
+            height={962}
+            loading="lazy"
+            alt="Agent Arena in Spacron: three agent chats side by side, each with its time, expected cost and token count"
+          />
+          <ol className="arena-steps">
+            {steps.map((step) => (
+              <li key={step.title}>
+                <h3>{step.title}</h3>
+                <p>{step.body}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
       </section>
 
       <section className="home-section" id="agents">
         <div className="home-head">
-          <h2>Works with the agents you already use</h2>
-          <p>Sign in with your own accounts. No extra markup, no lock-in.</p>
+          <h2>Pick your fighters</h2>
+          <p>35+ coding agents, signed in with your own accounts. No markup, no lock-in.</p>
         </div>
         <ul className="home-agents">
           {agentCards.map((a) => (
@@ -132,17 +170,50 @@ export default async function HomePage() {
       <section className="home-section" id="features">
         <div className="home-git">
           <div>
-            <h2>Every agent gets its own branch</h2>
+            <h2>Let them loose. Keep main clean.</h2>
             <p>
-              Keep agent changes on isolated worktrees, review diffs and source control in one unified Changes panel, and
-              merge or discard safely.
+              Agents can work on their own Git branches. Read the diff, merge what you like, and bin the rest without a
+              trace in your code.
             </p>
           </div>
           <WorktreeDiagram />
         </div>
 
+        <div className="shots">
+          <article className="shot shot-bots">
+            <div>
+              <h3>Bots that clock in before you do</h3>
+              <p>Put pull request digests, issue triage and error checks on a schedule. Start from a template or describe your own.</p>
+            </div>
+            <img
+              src="/screens/bots.webp" width={1140} height={385} loading="lazy"
+              alt="Spacron bot templates, including a pull request digest on weekdays at 09:00 and an error monitor every day at 09:00"
+            />
+          </article>
+          <article className="shot shot-phone">
+            <div>
+              <h3>Leave your desk. They keep working.</h3>
+              <p>Scan a code to pair your phone, then reply to agents and see how much of each plan is left.</p>
+            </div>
+            <img
+              src="/screens/phone.webp" width={720} height={1451} loading="lazy"
+              alt="Spacron on a phone with sample data, showing how much of the Codex and Claude Code limits has been used"
+            />
+          </article>
+          <article className="shot shot-picker">
+            <div>
+              <h3>Hit a limit? Swap agents.</h3>
+              <p>Change the agent, model or reasoning level from the message box and carry on.</p>
+            </div>
+            <img
+              src="/screens/picker.webp" width={520} height={330} loading="lazy"
+              alt="The Spacron model picker, listing Claude Code, Antigravity, Codex, OpenCode, Cursor and Grok"
+            />
+          </article>
+        </div>
+
         <dl className="home-features">
-          {features.map((item) => (
+          {extras.map((item) => (
             <div key={item.title}>
               <dt>{item.title}</dt>
               <dd>{item.body}</dd>
@@ -153,10 +224,10 @@ export default async function HomePage() {
 
       <section className="home-final">
         <span className="home-final-mark" aria-hidden="true" />
-        <h2>Ready to build locally?</h2>
-        <p>Download Spacron and connect the coding agents you already use.</p>
+        <h2>Stop guessing which agent is best.</h2>
+        <p>Give them your next task and find out.</p>
         <div className="home-actions">
-          <Link href="/download" className="home-btn">Download Spacron</Link>
+          <DownloadButton />
           <Link href="/changelog" className="home-link">What&apos;s new{version && ` in v${version}`}</Link>
         </div>
       </section>
