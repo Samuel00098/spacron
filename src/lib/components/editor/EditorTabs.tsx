@@ -98,6 +98,9 @@ export default function EditorTabs() {
       {files.map((file) => {
         const fileState = cache.get(file);
         if (!fileState) return null;
+        const name = getFileName(file);
+        const dot = name.lastIndexOf('.');
+        const split = dot > 0 && name.length - dot <= 10 ? dot : name.length;
         return (
           <button
             key={file}
@@ -106,7 +109,10 @@ export default function EditorTabs() {
             title={file}
           >
             <TabIcon language={fileState.language} kind={fileState.kind} />
-            <span className="tab-label">{getFileName(file)}</span>
+            <span className="tab-label">
+              <span className="tab-stem">{name.slice(0, split)}</span>
+              {split < name.length && <span className="tab-extension">{name.slice(split)}</span>}
+            </span>
             {fileState.isDirty && <span className="tab-dirty-indicator"></span>}
             <span
               className="tab-close-btn"

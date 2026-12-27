@@ -20,6 +20,7 @@ import { automationSnapshot, subscribeAutomations, startAutomationScheduler, sav
 import { backendInvoke } from '$lib/services/backend';
 import { nextOccurrence, type Schedule } from '$lib/services/automations/schedule';
 import './Automations.css';
+import SectionTabs from '../shared/SectionTabs';
 
 function Clock({ size = 18 }: { size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>;
@@ -149,25 +150,22 @@ export function AutomationDialog({ close }: { close: () => void }) {
     <div className="automation-overlay" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
       <div className="automation-dialog" ref={ref} role="dialog" aria-modal="true" aria-labelledby="automation-title">
         <header className="automation-header">
-          <span className="automation-header-icon"><Clock size={21}/></span>
-          <div className="automation-header-copy">
-            <h2 id="automation-title">Automations</h2>
-            <p>Put repeatable work on a schedule.</p>
-          </div>
+          <h2 id="automation-title">Automations</h2>
           <button type="button" className="automation-close" onClick={close} aria-label="Close automations">
             <CloseIcon size={16}/>
           </button>
         </header>
 
         <div className="automation-nav">
-          <div role="tablist" aria-label="Automation views">
-            <button type="button" role="tab" aria-selected={tab === 'saved'} onClick={() => { reset(); setTab('saved'); }}>
-              Automations <span>{automations.length}</span>
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'history'} onClick={() => { reset(); setTab('history'); }}>
-              Run history <span>{runs.length}</span>
-            </button>
-          </div>
+          <SectionTabs<'saved' | 'history'>
+            label="Automation views"
+            value={tab}
+            onChange={(id) => { reset(); setTab(id); }}
+            items={[
+              { id: 'saved', label: <>Automations <span>{automations.length}</span></> },
+              { id: 'history', label: <>Run history <span>{runs.length}</span></> },
+            ]}
+          />
           {!editor && tab === 'saved' && (
             <button type="button" className="automation-primary" onClick={newAutomation}>+ New automation</button>
           )}
@@ -399,12 +397,10 @@ export function AutomationDialog({ close }: { close: () => void }) {
           ) : tab === 'saved' ? (
             !automations.length ? (
               <div className="automation-empty">
-                <div className="automation-empty-icon"><Clock size={28}/></div>
-                <h3>A little less on your to-do list</h3>
-                <p>Schedule reviews, daily summaries, or routine checks.<br/>Pick an agent, give it instructions, and choose when.</p>
-                <button type="button" className="automation-primary" onClick={newAutomation}>+ Create your first automation</button>
+                <h3>No automations yet</h3>
+                <p>Schedule an agent to review code, run checks, or write a summary.</p>
                 <div className="automation-templates">
-                  <h4>Or start from a template</h4>
+                  <h4>Start from a template</h4>
                   <div className="automation-template-grid">
                     {templates.map(t => (
                       <button key={t.id} type="button" className="automation-template" onClick={() => startFromTemplate(t)}>

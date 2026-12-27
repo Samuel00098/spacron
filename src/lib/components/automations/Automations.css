@@ -13,16 +13,17 @@
 }
 
 .automation-dialog {
-  width: min(980px, 100%);
-  max-height: min(820px, 90vh);
+  width: min(1144px, 100%);
+  height: min(850px, 100%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   color: var(--text-primary);
-  background: var(--surface-menu, var(--bg-secondary));
-  border-radius: 16px;
+  background: var(--major-panel-surface, var(--app-surface));
+  font-family: var(--font-sans);
+  border-radius: 18px;
   box-shadow: var(--surface-outline), 0 24px 64px rgba(0, 0, 0, 0.45) !important;
-  font-size: 13px;
+  font-size: var(--ui-font-size, 14px);
 }
 
 .automation-dialog h2,
@@ -58,16 +59,11 @@
 .automation-header {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 22px 28px 18px;
+  justify-content: space-between;
+  padding: 22px 32px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
 }
 
-.automation-header-copy {
-  min-width: 0;
-  flex: 1;
-}
-
-.automation-header-icon,
 .automation-empty-icon,
 .automation-item-icon {
   display: flex;
@@ -79,21 +75,10 @@
   box-shadow: var(--surface-outline) !important;
 }
 
-.automation-header-icon {
-  width: 44px;
-  height: 44px;
-}
-
 .automation-header h2 {
-  font-size: 18px !important;
-  font-weight: 600 !important;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}
-
-.automation-header p {
-  margin-top: 4px;
-  color: var(--text-muted);
+  font-size: 20px !important;
+  font-weight: 650 !important;
+  line-height: 1.25;
 }
 
 .automation-dialog .automation-close {
@@ -119,39 +104,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 28px 14px;
-  box-shadow: 0 1px 0 var(--border);
+  flex-wrap: wrap;
+  padding: 24px 32px 0;
 }
 
-.automation-nav [role="tablist"] {
-  display: inline-flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
-  box-shadow: var(--surface-outline) !important;
-}
-
-.automation-nav [role="tab"] {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  color: var(--text-muted);
-  box-shadow: none !important;
-  padding: 6px 12px;
-  border-radius: 7px;
-  font-weight: 500;
-}
-.automation-nav [role="tab"]:hover {
-  color: var(--text-primary);
-  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
-}
-.automation-nav [role="tab"][aria-selected="true"] {
-  color: var(--text-primary);
-  background: color-mix(in srgb, var(--text-primary) 9%, var(--app-surface));
-  box-shadow: var(--surface-outline) !important;
-}
 .automation-nav [role="tab"] span {
   display: inline-flex;
   align-items: center;
@@ -199,10 +155,10 @@
 /* Body */
 .automation-body {
   flex: 1;
-  min-height: 280px;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: none;
-  padding: 22px 28px 28px;
+  padding: 28px 32px;
 }
 
 /* Status & metadata chips */
@@ -684,6 +640,13 @@
   padding: 20px 12px;
 }
 
+.automation-empty:has(.automation-templates) {
+  align-items: stretch;
+  text-align: left;
+  gap: 6px;
+  padding: 0;
+}
+
 .automation-empty-icon {
   width: 60px;
   height: 60px;
@@ -703,7 +666,6 @@
 
 .automation-templates {
   width: 100%;
-  max-width: 760px;
   margin-top: 18px;
   padding-top: 20px;
   border-top: 1px solid var(--border);
@@ -715,13 +677,41 @@
   color: var(--text-muted);
   font-size: 12px !important;
   font-weight: 600 !important;
-  text-align: center;
 }
 
 .automation-template-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  box-shadow: var(--surface-outline);
+}
+
+.automation-template-grid .automation-template + .automation-template {
+  box-shadow: inset 0 1px var(--border) !important;
+}
+
+.automation-dialog .automation-template-grid .automation-template {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.automation-dialog .automation-template-grid .automation-template:not(:hover) {
+  background: transparent;
+}
+
+.automation-dialog .automation-template-grid .automation-template:first-child {
+  box-shadow: none !important;
+}
+
+.automation-template-grid .automation-template:focus-visible {
+  outline-offset: -3px;
 }
 
 .automation-dialog .automation-template {
