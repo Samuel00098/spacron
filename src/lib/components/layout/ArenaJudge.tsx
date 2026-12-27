@@ -160,7 +160,7 @@ export default function ArenaJudge({ run }: { run: ArenaRun }) {
               <div className="judge-models">
                 {models.length > 6 && <input type="search" placeholder="Search models" aria-label="Search models" value={filter} onChange={e => update({ filter: e.target.value })} />}
                 <div role="group" aria-label="Judge model">
-                  {[{ id: '', label: 'Agent default' }, ...choices].map(m =>
+                  {choices.map(m =>
                     <button disabled={pending} key={m.id} title={m.id} aria-pressed={selectedModel === m.id}
                       onClick={() => update({ selectedModel: m.id })}>{m.label || m.id}</button>)}
                 </div>

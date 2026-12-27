@@ -84,7 +84,8 @@ it('switches agents and submits only the chosen model in restricted mode', async
   fireEvent.click(await screen.findByText('claude model'));
   fireEvent.click(screen.getByText('Codex'));
   const model = await screen.findByText('codex model');
-  expect(screen.getByText('Agent default').getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByText('Agent default')).toBeNull();
+  expect(model.getAttribute('aria-pressed')).toBe('false');
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(model);
   fireEvent.click(screen.getByText('Judge this match'));
