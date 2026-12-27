@@ -386,13 +386,14 @@ a:focus-visible {
 .shot p { margin-top: 0.7rem; max-width: 32em; color: var(--text-secondary); }
 .shot img { display: block; height: auto; }
 .shot-bots img { width: calc(100% - 2.25rem); margin-left: 2.25rem; border: solid var(--line); border-width: 1px 0 0 1px; border-radius: 12px 0 0 0; }
-.shot-phone { grid-column: 2; grid-row: 1 / span 2; }
-/* The image is cropped above the app's tab bar, so the panel cuts it off. */
-.shot-phone img { flex: 1; width: min(78%, 330px); min-height: 0; max-height: 640px; margin: 0 auto; object-fit: cover; object-position: top; border: 8px solid #2c2e35; border-bottom: 0; border-radius: 38px 38px 0 0; }
+.shot-phone { grid-column: 1 / -1; flex-direction: row; align-items: center; }
+.shot-phone > div:first-child { flex: 1; padding-bottom: 2.25rem; }
+/* The images are cropped above the app's tab bar, so the panel cuts them off. */
+.shot-phone > .phones { display: flex; gap: 1.5rem; flex: none; width: min(58%, 700px); padding: 2.25rem 2.25rem 0 0; }
+.phones img { flex: 1; min-width: 0; aspect-ratio: 720 / 1120; object-fit: cover; object-position: top; border: 8px solid #2c2e35; border-bottom: 0; border-radius: 38px 38px 0 0; }
 /* Matches the screenshot's own background, so its edges disappear. */
-.shot-picker { flex-direction: row; align-items: center; border: 1px solid var(--line); background: #101010; }
-.shot-picker > div { flex: 1; padding: 2.25rem 0 2.25rem 2.25rem; }
-.shot-picker img { width: 58%; }
+.shot-picker { border: 1px solid var(--line); background: #101010; }
+.shot-picker img { width: 100%; }
 
 .home-features { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.5rem; margin-top: 4.5rem; }
 .home-features dt { font-size: 1.1875rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
@@ -536,7 +537,12 @@ a:focus-visible {
   .demo-side > p, .demo-bots { display: none; }
   .demo-chats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
   .demo-panel { min-height: 420px; }
-  .shot-phone { grid-column: auto; grid-row: auto; }
+  .shot-picker { flex-direction: row; align-items: center; }
+  .shot-picker > div { flex: 1; padding: 2.25rem 0 2.25rem 2.25rem; }
+  .shot-picker img { width: 58%; }
+  .shot-phone { flex-direction: column; align-items: stretch; }
+  .shot-phone > div:first-child { padding-bottom: 0; }
+  .shot-phone > .phones { width: 100%; max-width: 700px; margin: 0 auto; padding: 0 2.25rem; }
   .home-agents { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-features { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem 2rem; }
 }
@@ -556,6 +562,8 @@ a:focus-visible {
   .shot > div { padding: 1.5rem 1.5rem 0; }
   .shot-bots img { width: 190%; max-width: none; margin-left: 1.5rem; }
   .shot-picker { flex-direction: column; align-items: stretch; }
+  /* The second phone runs off the edge, so the first stays readable. */
+  .shot-phone > .phones { width: 150%; max-width: none; gap: 1rem; margin: 0; padding: 0 1.5rem; }
   .shot-picker img { width: 100%; }
   /* Swipe between entries; the next one always peeks in. */
   .match-lanes { grid-template-columns: repeat(3, 78%); gap: 0.9rem; margin: 0 -1.25rem; padding: 1rem 1.25rem 2rem; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 1.25rem; }

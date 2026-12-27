@@ -211,16 +211,6 @@ export default async function HomePage() {
               alt="Spacron bot templates, including a pull request digest on weekdays at 09:00 and an error monitor every day at 09:00"
             />
           </article>
-          <article className="shot shot-phone">
-            <div>
-              <h3>Leave your desk. They keep working.</h3>
-              <p>Scan a code to pair your phone, then reply to agents and see how much of each plan is left.</p>
-            </div>
-            <img
-              src="/screens/phone.webp" width={720} height={1412} loading="lazy"
-              alt="Spacron on a phone, showing how much of each plan is left for Claude Code, Antigravity, Codex and Cursor"
-            />
-          </article>
           <article className="shot shot-picker">
             <div>
               <h3>Hit a limit? Swap agents.</h3>
@@ -230,6 +220,22 @@ export default async function HomePage() {
               src="/screens/picker.webp" width={520} height={330} loading="lazy"
               alt="The Spacron model picker, listing Claude Code, Antigravity, Codex, OpenCode, Cursor and Grok"
             />
+          </article>
+          <article className="shot shot-phone">
+            <div>
+              <h3>Leave your desk. They keep working.</h3>
+              <p>Scan a code to pair your phone. See which chats are still working, reply to agents and check how much of each plan is left.</p>
+            </div>
+            <div className="phones">
+              <img
+                src="/screens/phone-chats.webp" width={720} height={1164} loading="lazy"
+                alt="The Chats screen of Spacron on a phone, listing recent chats with their project and agent, one of them still working"
+              />
+              <img
+                src="/screens/phone.webp" width={720} height={1412} loading="lazy"
+                alt="The Usage screen of Spacron on a phone, showing how much of each plan is left for Claude Code, Antigravity, Codex and Cursor"
+              />
+            </div>
           </article>
         </div>
 
