@@ -1,70 +1,37 @@
 # Android companion quickstart
 
-The Spacron Android companion pairs with your desktop Spacron workspace over your local network (or Tailscale) so you can follow agent conversations, answer prompts, view Agent Arena runs, and receive completion alerts from your phone.
+Use Spacron desktop and the Android companion on the same Wi-Fi network. Keep the computer awake and Spacron open. You need a camera to scan the code. Pairing requires no paid account. For a first test, use a desktop workspace with a disposable conversation and no private files.
 
-> **Looking for the original design doc?** The historical implementation plan remains untouched at [docs/mobile-companion-app.md](mobile-companion-app.md). This page is the end-user setup guide for the current app.
+## Install and pair
 
-## Prerequisites
+1. On Android, open the [official release](https://github.com/Samuel00098/spacron-releases/releases/latest) and download **spacron-mobile.apk** under **Assets**. Open the APK. If Android requires permission to install from that browser or file manager, grant it for installation and turn it off again afterward.
+2. Launch **Spacron**, review **Before you start**, then tap **Agree and continue**. Notification permission is optional for pairing. To explore without pairing, choose **Try without a computer**.
+3. On the desktop, open **Settings → Environments & access → Sharing & access**. The Android app may still call this **Settings → Phone**. You can also search desktop settings for **Allow phones to connect**.
+4. Turn on **Allow phones to connect**. Wait for **Listening** and a port number. Under **Pair a phone**, enter a name, then click **Show pairing code**. Keep the QR code private. Anyone who scans it could gain access to your workspace.
+5. On the phone, tap **Settings**, scroll down to **CONNECTION**, then tap **Connect a computer**. Allow camera access when prompted. If Android already asked during startup, the scanner may open directly. Scan the desktop code.
+6. Under **CONNECTION**, check **Paired as** and wait for **Status** to show **online**. Check that the phone appears under **Authorized devices** in desktop **Environments & access**.
 
-- **Spacron desktop** installed and running on Windows, macOS, or Linux (Phone link runs inside the desktop Electron app; it is not available in a browser-only dev preview).
-- **Android phone or tablet** with a camera (to scan the pairing QR code) and permission to install APKs from your browser or file manager.
-- **Shared network:** Your phone and computer must be on the same Wi-Fi/LAN, or connected to the same Tailscale tailnet.
-- **No Spacron account required:** Pairing uses a one-time QR code with a per-device token and a pinned self-signed TLS certificate (`SHA-256` fingerprint).
+## Read a conversation
 
-## 1. Install the Android companion APK
+Tap **Chats**, then tap the filter at the top. Select **All chats**, **No project**, or a project name. Tap an existing conversation and check that its latest message matches the desktop. If the list is empty, clear the search and switch back to **All chats**.
 
-1. Open the [latest Spacron release](https://github.com/Samuel00098/spacron-releases/releases/latest) on your Android device (or transfer the file from your computer).
-2. Download `spacron-mobile.apk` from the release assets.
-3. Open the downloaded APK and approve **Install unknown apps** if Android prompts you.
-4. Launch **Spacron** on your phone. On first run, read **Before you start** and tap **Agree and continue**.
+<img src="android-companion-chats.png" alt="Connected Android Chats screen showing the All chats filter and a disposable No Project thread" width="260" />
 
-*(Optional: Before pairing with a computer, you can tap **Try without a computer** under **Settings → CONNECTION** to explore the built-in sample workspace.)*
+For alerts, open **Settings → NOTIFICATIONS** on Android. Enable notifications and use **Send test notification**. On desktop, select **Alerts** beside the phone under **Authorized devices** to review alert types and quiet hours.
 
-## 2. Pair with Spacron desktop
+## Disconnect
 
-### On your computer
-
-1. Open **Settings** (`Ctrl+,` on Windows/Linux or `Cmd+,` on macOS) and select **Phone** (under **Connections**).
-2. Turn on **Allow phones to connect**. Spacron starts an encrypted listener (default TCP port `47821`) and displays the reachable host addresses under **Status**.
-3. Under **Pair a phone**, enter a **Phone name** (for example `My phone`) and click **Show pairing code**.
-
-Treat the QR code like a password — it carries a one-time device token for that phone only. If you have an active remote workspace configured, Spacron also pairs the phone with your remote server so it can still read chats while your laptop is off. To message, stop and approve agents on the server too, turn on control for that phone under **Settings → Phone → Remote server phones** (Tailscale or an encrypted connection only).
-
-### On your Android device
-
-1. Open the **Settings** tab at the bottom of the app.
-2. Under **CONNECTION**, tap **Connect a computer**.
-3. Tap **Allow camera** if prompted, then scan the QR code displayed on your computer.
-4. Once scanned, the **CONNECTION** card shows **Paired as**, **Status**, **Address**, and the pinned **Certificate** fingerprint, and the status badge in the top-right header switches to online.
-
-## 3. Open a conversation and manage alerts
-
-- **Open an existing conversation:** Tap the **Chats** tab. Use the section picker at the top to switch between **Standalone chats**, **All projects**, and **Agent Arena**. Tap any thread to read streamed replies, view changed files, answer agent questions, or send a follow-up message.
-- **Start a new chat:** While connected (`online`), tap **+** in the **Chats** header (or pick a project under **All projects**).
-- **Other tabs:** Use **Bots** for scheduled/outside-project bots, **Tasks** for project tasks and files, **Auto** for automation runs, and **Usage** for provider usage summaries.
-- **Configure alerts:**
-  - On the phone, open **Settings → NOTIFICATIONS** to enable **Push notifications**, toggle **Finished**, **Needs input**, and **Failed** alerts, or tap **Send test notification**.
-  - On the desktop, open **Settings → Phone → Paired phones** to toggle per-device alert types or configure **Quiet hours**.
-
-## 4. Unpair or revoke a phone
-
-- **From the phone:** Open **Settings → CONNECTION** and tap **Unpair this phone**. This stops background alerts and clears the saved pairing credentials from the device.
-- **From the desktop (recommended if the phone is offline or lost):** Open **Settings → Phone → Paired phones** and click **Revoke** next to the phone. If the phone was also paired with a remote server, revoke it under **Remote server phones** as well.
+On the phone, tap **Settings → CONNECTION → Unpair this phone** to clear its saved connection. On the desktop, open **Settings → Environments & access → Authorized devices** and click **Revoke** beside that phone. You can revoke access even if the phone is lost or offline. Revoke any separate remote server pairing as well.
 
 ## Troubleshooting
 
-| Symptom | Likely cause | What to check |
-| --- | --- | --- |
-| Status stays **connecting** or **offline** after pairing | Phone and desktop cannot reach each other over the network | Confirm both devices are on the same Wi-Fi (guest Wi-Fi with client isolation blocks device-to-device traffic) or both are connected to Tailscale. Verify **Settings → Phone** on desktop says **Listening on port 47821** and shows the IP address listed on the phone. |
-| Connection times out on Windows/Linux/macOS LAN | Local firewall blocking inbound TCP port `47821` | Allow Spacron through the OS firewall on private networks for TCP port `47821`. |
-| Phone went offline after changing Wi-Fi networks | Desktop LAN IP changed and is no longer in the scanned host list | Unpair on the phone (or **Revoke** on desktop) and scan a fresh QR code from **Settings → Phone**, or pair while Tailscale is active so the Tailscale IP stays stable. |
-| Scanner says *"That is not a Spacron pairing code."* | Wrong QR code or incomplete scan | Make sure you are scanning the QR code generated by **Settings → Phone → Show pairing code** and that the full code is visible and sharp. |
-| Status shows **Online via server (messages queue)** | Desktop app is closed or computer is asleep, and remote server fallback is active | Wake the computer and open Spacron desktop, or turn on control for this phone under **Remote server phones** so messages go straight to the server's agents. |
-| Desktop shows *alerts not set up on the phone yet* or alerts never arrive | Android notification permission denied or Push notifications disabled | In the phone app, open **Settings → NOTIFICATIONS**, enable **Push notifications**, tap **Allow notifications** or **Phone app settings** to grant Android notification permission, then use **Send test notification**. |
-| Desktop says *Phone link is only available in the desktop app.* | Viewing Spacron in a web browser instead of the desktop Electron build | Launch the installed Spacron desktop app (or `npm run dev:electron`). |
+- **Android reports a conflicting package.** A build signed with a different key cannot be upgraded in place. Use a fresh test device or the original distribution channel. Uninstalling clears local app data.
+- **No pairing code.** Check **Sharing & access** for a port conflict. If another desktop instance is already listening, use that instance.
+- **The scanner rejects the code.** Generate a fresh code in **Pair a phone** and fit the entire square in the camera frame.
+- **Stuck connecting.** Confirm both devices are on the same private network and can reach each other. Guest Wi-Fi often isolates devices. Compare the phone's **Address** with the desktop listener and port (default `47821`). If the address changed, revoke the old pairing and scan a new code.
 
-## Verification status
+## Verification
 
-- **Inspected versions:** Desktop `v5.3.21` (`src/lib/components/shared/PhoneLinkSettings.tsx`, `src/lib/components/shared/SettingsModal.tsx`, `electron/phoneLink/PhoneLinkServer.ts`) and Android companion `1.0.7` (`mobile/App.tsx`, `mobile/src/pairing.ts`, `mobile/app.json`, release asset `spacron-mobile.apk` in `v5.3.21`).
-- **Verified locally (automated tests & source audit):** Pairing payload parsing, TLS fingerprint pinning, WebSocket gateway client, and Phone Link server unit tests (`electron/phoneLink/PhoneLinkServer.test.ts`, `src/lib/services/phone-link.test.ts`, `mobile/src/client.test.ts`).
-- **Not yet verified on hardware:** Sideloading `spacron-mobile.apk` onto a physical Android device and completing a live QR pairing, live conversation round-trip, and live unpair/revoke flow. Unsupported/untested paths: iOS builds are not currently published in the GitHub release assets (`spacron-mobile.apk` is Android-only).
+On 2026-12-27, the [v6.0.10 release](https://github.com/Samuel00098/spacron-releases/releases/tag/v6.0.10) APK matched GitHub’s SHA-256 digest and installed as **1.0.14** on a fresh Android 17 x86_64 emulator. It paired with **Spacron 6.0.10 on Windows 11 Pro x64**. The app showed **Connected** and **online**, listed the desktop’s **No Project** thread, opened it, and returned to **Unpaired** after disconnecting. The desktop device list was empty after revocation.
+
+The test used an isolated desktop profile, the desktop pairing API and a virtual camera with the emulator host address. The desktop settings labels were checked against the UI source. Physical cameras, LAN discovery, Tailscale, remote control, push delivery and sending an agent message remain untested. The [historical implementation plan](mobile-companion-app.md) is separate from this guide.
