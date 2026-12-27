@@ -36,7 +36,8 @@ pub struct Media {
     pub revised_prompt: Option<String>,
 }
 
-/// A video render routinely takes minutes; polling stops after this.
+/// A video render routinely takes minutes; polling stops after this, unless the
+/// caller brings its own limit (a bot run does).
 const VIDEO_DEADLINE: Duration = Duration::from_secs(15 * 60);
 const IMAGE_DEADLINE: Duration = Duration::from_secs(5 * 60);
 const POLL_EVERY: Duration = Duration::from_secs(4);
@@ -217,6 +218,7 @@ pub async fn generate(
     prompt: &str,
     references: &[PathBuf],
     api_key: &str,
+    limit: Option<Duration>,
 ) -> Result<Media, String> {
     let custom_base = crate::commands::custom_providers::base_url(provider);
     let model = if model.trim().is_empty() {
@@ -233,7 +235,7 @@ pub async fn generate(
         model.trim().to_string()
     };
     let refs = load_references(references)?;
-    let deadline = if kind == Kind::Video { VIDEO_DEADLINE } else { IMAGE_DEADLINE };
+    let deadline = limit.unwrap_or(if kind == Kind::Video { VIDEO_DEADLINE } else { IMAGE_DEADLINE });
     let work = async {
         match (provider, kind) {
             // A custom provider speaks OpenAI's image and video routes at its own base URL.

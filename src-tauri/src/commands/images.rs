@@ -362,7 +362,7 @@ fn short_reason(error: &str) -> String {
     rest.chars().take(220).collect()
 }
 
-async fn generate_on(provider: &str, kind: Kind, model: &str, prompt: &str, references: &[PathBuf]) -> Result<(media::Media, Option<String>), String> {
+async fn generate_on(provider: &str, kind: Kind, model: &str, prompt: &str, references: &[PathBuf], limit: Option<std::time::Duration>) -> Result<(media::Media, Option<String>), String> {
     if provider == "chatgpt" {
         if kind == Kind::Video {
             return Err("unsupported: the ChatGPT plan cannot make videos".into());
@@ -380,7 +380,7 @@ async fn generate_on(provider: &str, kind: Kind, model: &str, prompt: &str, refe
         return Ok((media::Media { bytes, extension: "png".into(), revised_prompt: image.revised_prompt }, image.suggested_name));
     }
     let key = crate::commands::secrets::media_api_key(provider)?;
-    media::generate(provider, kind, model, prompt, references, &key).await.map(|made| (made, None))
+    media::generate(provider, kind, model, prompt, references, &key, limit).await.map(|made| (made, None))
 }
 
 /// Generate an image or a video and save it (see `output_dir`).
@@ -404,7 +404,7 @@ pub async fn generate_media(
     project_root: Option<String>,
 ) -> Result<GeneratedImageFile, String> {
     let made = generate_and_save(
-        &state.config_dir, request_id, &kind, provider, models.unwrap_or_default(), prompt, reference_images, project_root.as_deref(), None,
+        &state.config_dir, request_id, &kind, provider, models.unwrap_or_default(), prompt, reference_images, project_root.as_deref(), None, None,
     )
     .await?;
     if let Some(dir) = Path::new(&made.path).parent() {
@@ -426,6 +426,7 @@ pub async fn generate_and_save(
     reference_images: Vec<String>,
     project_root: Option<&str>,
     bot_home: Option<&Path>,
+    limit: Option<std::time::Duration>,
 ) -> Result<GeneratedImageFile, String> {
     let kind = Kind::parse(kind)?;
     let noun = if kind == Kind::Video { "video" } else { "image" };
@@ -460,7 +461,7 @@ pub async fn generate_and_save(
         let mut quota_hit = false;
         for provider in providers {
             let model = models.get(&provider).map(String::as_str).unwrap_or("");
-            match generate_on(&provider, kind, model, &prompt, &references).await {
+            match generate_on(&provider, kind, model, &prompt, &references, limit).await {
                 Ok((made, suggested_name)) => {
                     // Naming is best effort: a successful generation still arrives
                     // if its naming model is offline or out of quota.

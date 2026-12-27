@@ -1902,7 +1902,8 @@ fn tool_generate_media(kind: &str) -> serde_json::Value {
     })
 }
 
-/// Longest a `generate_image` / `generate_video` call may take. Video
+/// Longest a `generate_image` / `generate_video` call may take outside a bot
+/// run (there the run's own limit applies). Video
 /// providers poll for minutes; past this the agent is told it timed out rather
 /// than left hanging. Mirrors `MEDIA_TOOL_TIMEOUT_SEC` in `stores/mcpBridge.ts`,
 /// which raises the CLI-side timeout where the default is shorter.
@@ -1945,6 +1946,9 @@ async fn generate_media_tool(
     } else {
         (settings.image_provider, settings.image_models)
     };
+    // A bot's run limit is the only limit on its media: "Stop a bot run after".
+    let bot_limit = grant.as_ref().map(|grant| grant.ends_at.saturating_duration_since(std::time::Instant::now()));
+    let limit = bot_limit.unwrap_or(MEDIA_TIMEOUT);
     let config_dir = config_dir();
     let request_id = format!("mcp-{}", uuid::Uuid::new_v4().simple());
     let work = crate::commands::images::generate_and_save(
@@ -1957,12 +1961,13 @@ async fn generate_media_tool(
         references,
         root.as_deref(),
         grant.as_ref().map(|grant| grant.directory.as_path()),
+        bot_limit,
     );
-    let result = match tokio::time::timeout(MEDIA_TIMEOUT, work).await {
+    let result = match tokio::time::timeout(limit, work).await {
         Ok(result) => result,
         Err(_) => {
             crate::commands::images::generate_image_cancel(request_id);
-            Err(format!("timeout: the {kind} was not ready after {} minutes", MEDIA_TIMEOUT.as_secs() / 60))
+            Err(format!("timeout: the {kind} was not ready after {} minutes", limit.as_secs() / 60))
         }
     };
     match result {
@@ -2335,7 +2340,43 @@ async fn streamable_handler(
         return StatusCode::ACCEPTED.into_response();
     }
 
-    dispatch_message(state, req, caller).await.into_response()
+    let streams = headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("text/event-stream"));
+    let work = dispatch_message(state, req, caller);
+    if !streams {
+        return work.await.into_response();
+    }
+    answer_or_stream(work, SLOW_REPLY_AFTER).await
+}
+
+/// How long a call may run before its reply becomes a stream.
+const SLOW_REPLY_AFTER: Duration = Duration::from_secs(30);
+
+/// A reply in the body when it is ready within `patience`, and otherwise an
+/// event stream that stays alive until it is.
+///
+/// Node's `fetch` drops a request that has had no response for 5 minutes, no
+/// matter how long a tool-call limit the client was given (DeepSeek's `dsh`), so
+/// a long video would be paid for and lost.
+///
+/// The work lives inside the response, so a client that hangs up still cancels it.
+async fn answer_or_stream(
+    work: impl std::future::Future<Output = Json<JsonRpcResponse>> + Send + 'static,
+    patience: Duration,
+) -> Response {
+    let mut work = Box::pin(work);
+    if let Ok(reply) = tokio::time::timeout(patience, &mut work).await {
+        return reply.into_response();
+    }
+    let reply = stream::once(async move {
+        let Json(reply) = work.await;
+        Event::default().event("message").json_data(reply)
+    });
+    Sse::new(reply)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response()
 }
 
 /// `GET`/`DELETE` on the Streamable HTTP endpoint.
@@ -4779,6 +4820,7 @@ mod tests {
             speech_settings: None,
             image_provider: Some("google".into()),
             video_provider: Some("openrouter".into()),
+            ends_at: std::time::Instant::now(),
         };
         let tools = bot_generation_tools(&grant);
         assert_eq!(tools.len(), 1);
@@ -6028,6 +6070,26 @@ mod tests {
 
         let text = body["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("Iris"), "expected the registered agent, got: {text}");
+    }
+
+    #[tokio::test]
+    async fn a_slow_reply_becomes_a_stream_and_a_quick_one_does_not() {
+        let reply = |wait: u64| async move {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            Json(JsonRpcResponse::success(Some(serde_json::json!(4)), serde_json::json!({ "done": true })))
+        };
+        let kind = |response: &Response| response.headers()[header::CONTENT_TYPE].to_str().unwrap().to_string();
+
+        let quick = answer_or_stream(reply(0), Duration::from_secs(5)).await;
+        assert_eq!(kind(&quick), "application/json");
+
+        let slow = answer_or_stream(reply(200), Duration::from_millis(10)).await;
+        assert_eq!(kind(&slow), "text/event-stream");
+        let body = axum::body::to_bytes(slow.into_body(), 10_000).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        let data = text.lines().find_map(|line| line.strip_prefix("data: ")).expect("the reply arrives as an event");
+        let message: serde_json::Value = serde_json::from_str(data).unwrap();
+        assert_eq!((&message["id"], &message["result"]["done"]), (&serde_json::json!(4), &serde_json::json!(true)));
     }
 
     #[tokio::test]

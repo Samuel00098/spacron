@@ -749,10 +749,8 @@ fn codex_mcp_flags(bot: &BoxBot, path: &Path) -> Vec<String> {
             if server.get("url").and_then(Value::as_str).is_some_and(answers_on_loopback) {
                 add(key, "required", "true".into());
             }
-            if bot.image_provider.is_some() || bot.video_provider.is_some() {
-                add(key, "tool_timeout_sec", "900".into());
-            } else if bot.voice_over && matches!(bot.voice_over_provider.as_deref(), Some("ollama" | "lmstudio" | "local" | "kokoro")) {
-                add(key, "tool_timeout_sec", "150".into());
+            if let Some(ms) = server.get("timeout").and_then(Value::as_u64) {
+                add(key, "tool_timeout_sec", (ms / 1000).to_string());
             }
             if !bot.computer_use {
                 denied.extend(PC_DESKTOP_TOOLS);
@@ -1906,12 +1904,12 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
     if wants_visuals(bot) {
         let _ = std::fs::create_dir_all(cwd.join("visuals"));
     }
-    let run_config = run_mcp_config(root, bot, run_id);
+    let run_config = run_mcp_config(root, bot, run_id, limit);
     let generation_grant = if may_generate(bot)
         && crate::rpc::host::daemon_host().is_some()
         && run_config.as_ref().is_some_and(|(_, keys)| keys.iter().any(|key| key == SPACRON_TOOLS_KEY))
     {
-        GenerationGrant::register(root, bot, run_id)
+        GenerationGrant::register(root, bot, run_id, limit)
     } else {
         None
     };
@@ -2020,6 +2018,8 @@ pub(crate) struct GenerationAccess {
     pub speech_settings: Option<BotSpeechSettings>,
     pub image_provider: Option<String>,
     pub video_provider: Option<String>,
+    /// When the run is stopped, and with it anything it is generating.
+    pub ends_at: std::time::Instant,
 }
 
 fn generation_grants() -> &'static Mutex<HashMap<String, GenerationAccess>> {
@@ -2038,7 +2038,7 @@ fn may_generate(bot: &BoxBot) -> bool {
 struct GenerationGrant(String);
 
 impl GenerationGrant {
-    fn register(root: &Path, bot: &BoxBot, run_id: &str) -> Option<Self> {
+    fn register(root: &Path, bot: &BoxBot, run_id: &str, limit: Duration) -> Option<Self> {
         let directory = home(root, &bot.id).canonicalize().ok()?;
         if !directory.starts_with(root.canonicalize().ok()?) {
             return None;
@@ -2050,6 +2050,7 @@ impl GenerationGrant {
             speech_settings: bot.speech_settings.clone(),
             image_provider: bot.image_provider.clone(),
             video_provider: bot.video_provider.clone(),
+            ends_at: std::time::Instant::now() + limit,
         });
         Some(Self(run_id.to_owned()))
     }
@@ -2103,7 +2104,7 @@ async fn has_standalone(exe: &str, cwd: &Path, out: &Path) -> bool {
 /// The MCP servers this bot gets for one run: the synced set narrowed to the
 /// bot's own picks, with a box's shared sign-ins resolved to its proxy.
 /// Written owner-only for the run and removed after.
-fn run_mcp_config(root: &Path, bot: &BoxBot, run_id: &str) -> Option<(PathBuf, Vec<String>)> {
+fn run_mcp_config(root: &Path, bot: &BoxBot, run_id: &str, limit: Duration) -> Option<(PathBuf, Vec<String>)> {
     if !bot.connectors {
         return None;
     }
@@ -2120,6 +2121,11 @@ fn run_mcp_config(root: &Path, bot: &BoxBot, run_id: &str) -> Option<(PathBuf, V
     if let Some(own) = picked.get_mut(SPACRON_TOOLS_KEY).and_then(Value::as_object_mut) {
         if let Some(url) = own.get("url").and_then(Value::as_str).map(str::to_owned) {
             own.insert("url".into(), Value::String(with_bot_mcp_query(&url, bot, run_id)));
+            // Every CLI stops a tool call after a limit of its own, from 5
+            // seconds to hours. A video cut off there is paid for and lost, so
+            // a call may last as long as the run. Milliseconds under Claude
+            // Code's name; `bot_mcp` and `codex_mcp_flags` translate it.
+            own.insert("timeout".into(), json!(limit.as_millis() as u64));
         }
     }
     let keys: Vec<String> = picked.keys().cloned().collect();
@@ -2320,7 +2326,7 @@ mod tests {
         let directory = home(root.path(), &bot.id);
         std::fs::create_dir_all(&directory).unwrap();
         assert!(generation_access(&bot.id, &run).is_none());
-        let grant = GenerationGrant::register(root.path(), &bot, &run).unwrap();
+        let grant = GenerationGrant::register(root.path(), &bot, &run, Duration::from_secs(60)).unwrap();
         assert_eq!(generation_access(&bot.id, &run).unwrap().directory, directory.canonicalize().unwrap());
         assert!(generation_access("different-bot", &run).is_none());
         assert!(generation_access(&bot.id, "different-run").is_none());
@@ -2703,7 +2709,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("m.json");
         std::fs::write(&path, json!({ "mcpServers": {
-            "spacron-mcp": { "type": "sse", "url": "http://127.0.0.1:9/sse?token=t" },
+            "spacron-mcp": { "type": "sse", "url": "http://127.0.0.1:9/sse?token=t", "timeout": 7_200_000 },
             "gmail": { "type": "http", "url": "https://x/mcp" },
             "keyed": { "type": "http", "url": "https://y/mcp", "headers": { "Authorization": "k" } },
             "files": { "command": "npx", "args": ["-y", "pkg"], "env": { "A": "b" } },
@@ -2713,6 +2719,7 @@ mod tests {
         let flags = codex_mcp_flags(&b, &path);
         assert!(flags.contains(&"mcp_servers.spacron-mcp.url=\"http://127.0.0.1:9/mcp?token=t\"".to_string()));
         assert!(flags.contains(&"mcp_servers.spacron-mcp.default_tools_approval_mode=\"approve\"".to_string()));
+        assert!(flags.contains(&"mcp_servers.spacron-mcp.tool_timeout_sec=7200".to_string()));
         assert!(flags.contains(&"mcp_servers.gmail.url=\"https://x/mcp\"".to_string()));
         assert!(flags.contains(&"mcp_servers.gmail.default_tools_approval_mode=\"approve\"".to_string()));
         assert!(flags.contains(&"mcp_servers.files.args=[\"-y\", \"pkg\"]".to_string()));
@@ -3051,16 +3058,16 @@ echo 'not json' > new-bots/broken.json; echo '[1,2]' > new-bots/array.json; echo
         let mut b = parsed(bot("a", vec![]));
         b.connectors = true;
         b.mcp_keys = Some(vec!["spacron-gmail".into(), "spacron-playwright".into(), "spacron-missing".into()]);
-        let (path, mut keys) = run_mcp_config(dir.path(), &b, "run1").unwrap();
+        let (path, mut keys) = run_mcp_config(dir.path(), &b, "run1", Duration::from_secs(7_200)).unwrap();
         keys.sort();
         assert_eq!(keys, ["spacron-gmail", "spacron-playwright"]);
         assert!(!std::fs::read_to_string(&path).unwrap().contains("spacron-linear"));
         b.mcp_keys = Some(vec![]);
-        assert!(run_mcp_config(dir.path(), &b, "run2").is_none());
+        assert!(run_mcp_config(dir.path(), &b, "run2", Duration::from_secs(7_200)).is_none());
         b.mcp_keys = None;
-        assert_eq!(run_mcp_config(dir.path(), &b, "run3").unwrap().1.len(), 3, "older bots keep every connector");
+        assert_eq!(run_mcp_config(dir.path(), &b, "run3", Duration::from_secs(7_200)).unwrap().1.len(), 3, "older bots keep every connector");
         b.connectors = false;
-        assert!(run_mcp_config(dir.path(), &b, "run4").is_none());
+        assert!(run_mcp_config(dir.path(), &b, "run4", Duration::from_secs(7_200)).is_none());
     }
 
     #[test]
@@ -3175,9 +3182,10 @@ echo 'not json' > new-bots/broken.json; echo '[1,2]' > new-bots/array.json; echo
         b.mcp_keys = Some(vec!["spacron-mcp".into()]);
 
         let read_url = |b: &BoxBot, run_id: &str| {
-            let (path, _) = run_mcp_config(dir.path(), b, run_id).unwrap();
+            let (path, _) = run_mcp_config(dir.path(), b, run_id, Duration::from_secs(7_200)).unwrap();
             let text = std::fs::read_to_string(&path).unwrap();
             let _ = std::fs::remove_file(&path);
+            assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["mcpServers"]["spacron-mcp"]["timeout"], 7_200_000, "a tool call may last as long as the run");
             serde_json::from_str::<Value>(&text).unwrap()["mcpServers"]["spacron-mcp"]["url"]
                 .as_str()
                 .unwrap()

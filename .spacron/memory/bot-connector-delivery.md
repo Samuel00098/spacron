@@ -47,6 +47,15 @@ project config file into the bot's home for the run and restores it after.
 - Codex starts its turn without servers that are still starting ("startup
   still pending"); only `required=true` makes it wait, and a dead required
   server fails the run. Automations (`agent_command`) get none of these flags.
-- agy 1.6.4 cuts an MCP tool call at 3 minutes. The per-server key that changes
-  it is `timeoutSeconds` (`timeout`, `timeout_seconds` and `toolTimeout` are
-  silently ignored); probed live 2026-12-28.
+- Every CLI has its own tool-call limit. `run_mcp_config` writes the run's limit
+  ("Stop a bot run after") as `timeout` (ms) on Spacron's entry only, and each
+  dialect translates it (`Dialect::limit`). Defaults and keys, 2026-12-28:
+  Codex 60 s `tool_timeout_sec`; OpenCode 5 s `timeout` ms; agy 3 min
+  `timeoutSeconds` (`timeout`, `timeout_seconds`, `toolTimeout` are silently
+  ignored); Claude `timeout` ms: all probed live. From docs or source only: Pi
+  60 s `timeout` in SECONDS, Grok 6000 s `tool_timeout_sec`, dsh 60 s
+  `toolCallTimeoutMs`, and gemini/qwen/kiro `timeout` ms. Cursor, amp and devin
+  have no known key.
+- Node's `fetch` also drops a request with no response headers after 5 minutes,
+  whatever the tool limit (dsh does this, measured at 306 s). That is why `/mcp`
+  turns a reply slower than 30 s into an event stream (`answer_or_stream`).

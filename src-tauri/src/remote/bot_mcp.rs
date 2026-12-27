@@ -61,31 +61,34 @@ struct Dialect {
     kind: Kind,
     /// Flags the agent needs before it will read the file, put before the prompt.
     flags: &'static [&'static str],
+    /// What the agent calls a server's tool-call limit, and how many
+    /// milliseconds its unit is. `None`: no known setting.
+    limit: Option<(&'static str, u64)>,
 }
 
-const fn json(exes: &'static [&'static str], file: &'static str, section: &'static str, style: Style) -> Dialect {
-    Dialect { exes, file, section, style, kind: Kind::Json, flags: &[] }
+const fn json(exes: &'static [&'static str], file: &'static str, section: &'static str, style: Style, limit: Option<(&'static str, u64)>) -> Dialect {
+    Dialect { exes, file, section, style, kind: Kind::Json, flags: &[], limit }
 }
 
 const DIALECTS: &[Dialect] = &[
-    json(&["gemini"], ".gemini/settings.json", "mcpServers", Style::Standard),
-    json(&["opencode", "kilo"], "opencode.json", "mcp", Style::Opencode),
-    json(&["cursor", "cursor-agent", "agent"], ".cursor/mcp.json", "mcpServers", Style::Standard),
-    json(&["qwen"], ".qwen/settings.json", "mcpServers", Style::Qwen),
-    json(&["kiro-cli"], ".kiro/settings/mcp.json", "mcpServers", Style::Untyped),
-    json(&["amp"], ".amp/settings.json", "amp.mcpServers", Style::Untyped),
-    json(&["devin"], ".devin/config.local.json", "mcpServers", Style::Devin),
-    json(&["agy"], ".agents/mcp_config.json", "mcpServers", Style::Antigravity),
+    json(&["gemini"], ".gemini/settings.json", "mcpServers", Style::Standard, Some(("timeout", 1))),
+    json(&["opencode", "kilo"], "opencode.json", "mcp", Style::Opencode, Some(("timeout", 1))),
+    json(&["cursor", "cursor-agent", "agent"], ".cursor/mcp.json", "mcpServers", Style::Standard, None),
+    json(&["qwen"], ".qwen/settings.json", "mcpServers", Style::Qwen, Some(("timeout", 1))),
+    json(&["kiro-cli"], ".kiro/settings/mcp.json", "mcpServers", Style::Untyped, Some(("timeout", 1))),
+    json(&["amp"], ".amp/settings.json", "amp.mcpServers", Style::Untyped, None),
+    json(&["devin"], ".devin/config.local.json", "mcpServers", Style::Devin, None),
+    json(&["agy"], ".agents/mcp_config.json", "mcpServers", Style::Antigravity, Some(("timeoutSeconds", 1000))),
     // pi ignores a project's MCP file until the project is trusted; `--approve`
     // trusts it for this run only.
-    Dialect { exes: &["pi"], file: ".pi/mcp.json", section: "mcpServers", style: Style::Untyped, kind: Kind::Json, flags: &["--approve"] },
-    Dialect { exes: &["grok"], file: ".grok/config.toml", section: "", style: Style::Standard, kind: Kind::Toml, flags: &[] },
+    Dialect { exes: &["pi"], file: ".pi/mcp.json", section: "mcpServers", style: Style::Untyped, kind: Kind::Json, flags: &["--approve"], limit: Some(("timeout", 1000)) },
+    Dialect { exes: &["grok"], file: ".grok/config.toml", section: "", style: Style::Standard, kind: Kind::Toml, flags: &[], limit: Some(("tool_timeout_sec", 1000)) },
     // The patch is passed as `--patch <file>`; see `apply`.
-    Dialect { exes: &["dsh"], file: ".spacron-bot-mcp.yml", section: "", style: Style::Standard, kind: Kind::DshPatch, flags: &[] },
+    Dialect { exes: &["dsh"], file: ".spacron-bot-mcp.yml", section: "", style: Style::Standard, kind: Kind::DshPatch, flags: &[], limit: Some(("toolCallTimeoutMs", 1)) },
 ];
 
 /// For an agent with no row: the project `.mcp.json` several CLIs share.
-const FALLBACK: Dialect = json(&[], ".mcp.json", "mcpServers", Style::Standard);
+const FALLBACK: Dialect = json(&[], ".mcp.json", "mcpServers", Style::Standard, Some(("timeout", 1)));
 
 /// What Spacron's own server is called in an Antigravity bot's file. `agy` also
 /// loads the user's global file, and on a shared name the global entry wins. That
@@ -93,10 +96,6 @@ const FALLBACK: Dialect = json(&[], ".mcp.json", "mcpServers", Style::Standard);
 /// user's own browser tabs. The bot's entry therefore has its own name, and
 /// `agy_permission_flags` denies the global one.
 pub(crate) const AGY_SPACRON_KEY: &str = "spacron-bot";
-
-/// `agy` drops a tool call after 3 minutes by default, and a video may take up
-/// to 14 (`MEDIA_TIMEOUT`): it would be paid for and never reach the bot.
-const AGY_TOOL_TIMEOUT_SECS: u64 = 900;
 
 /// Agents that only read a global config file (`~/.factory/mcp.json`). Writing a project file would do nothing,
 /// and a per-run edit of the user's global file is not ours to make: the desktop
@@ -125,6 +124,13 @@ fn remote(key: &str, server: &Value) -> Option<(String, bool)> {
     Some((url, http))
 }
 
+/// The run's limit on one call to Spacron's own tools (`run_mcp_config` puts it
+/// in the run file), as this agent spells it.
+fn tool_limit(dialect: &Dialect, key: &str, server: &Value) -> Option<(&'static str, u64)> {
+    let ms = server.get("timeout").and_then(Value::as_u64).filter(|_| key == SPACRON_TOOLS_KEY)?;
+    dialect.limit.map(|(name, unit)| (name, ms / unit))
+}
+
 /// A string as a TOML basic string (JSON's escapes are valid TOML).
 fn quoted(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
@@ -138,7 +144,7 @@ fn plain_key(key: &str) -> bool {
 /// grok's `.grok/config.toml`: the file's own text with a table per run server
 /// appended. There is no TOML parser here, so a name the file already defines
 /// is left alone rather than redefined (a duplicate table is a parse error).
-fn grok_toml(existing: Option<&str>, servers: &Map<String, Value>) -> String {
+fn grok_toml(existing: Option<&str>, dialect: &Dialect, servers: &Map<String, Value>) -> String {
     let mut out = existing.unwrap_or("").to_string();
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
@@ -162,6 +168,9 @@ fn grok_toml(existing: Option<&str>, servers: &Map<String, Value>) -> String {
             }
         } else if let Some((url, true)) = remote(key, server) {
             block += &format!("url = {}\nenabled = true\n", quoted(&url));
+            if let Some((name, value)) = tool_limit(dialect, key, server) {
+                block += &format!("{name} = {value}\n");
+            }
             let headers = pairs("headers");
             if !headers.is_empty() {
                 block += &format!("\n[mcp_servers.{key}.headers]\n{}", headers.concat());
@@ -178,7 +187,7 @@ fn grok_toml(existing: Option<&str>, servers: &Map<String, Value>) -> String {
 /// A DeepSeek Harness patch that inserts one MCP client per run server. Each
 /// config is a JSON flow mapping, which YAML reads as-is. A failed connection
 /// must not stop an unattended run.
-fn dsh_patch(servers: &Map<String, Value>) -> String {
+fn dsh_patch(dialect: &Dialect, servers: &Map<String, Value>) -> String {
     let mut out = String::from("# Written by Spacron for one bot run; removed afterwards.\n- insert:\n");
     for (key, server) in servers {
         if !plain_key(key) {
@@ -197,6 +206,9 @@ fn dsh_patch(servers: &Map<String, Value>) -> String {
         } else if let Some((url, true)) = remote(key, server) {
             config.insert("transport".into(), json!("streamable-http"));
             config.insert("url".into(), json!(url));
+            if let Some((name, value)) = tool_limit(dialect, key, server) {
+                config.insert(name.into(), json!(value));
+            }
             if let Some(h) = server.get("headers").filter(|h| h.as_object().is_some_and(|m| !m.is_empty())) {
                 config.insert("headers".into(), h.clone());
             }
@@ -301,8 +313,8 @@ fn merged(existing: Option<&str>, dialect: &Dialect, servers: &Map<String, Value
     for (key, server) in servers {
         if let Some(mut e) = entry(key, server, dialect.style) {
             let renamed = dialect.style == Style::Antigravity && key == SPACRON_TOOLS_KEY;
-            if renamed {
-                e["timeoutSeconds"] = json!(AGY_TOOL_TIMEOUT_SECS);
+            if let Some((name, value)) = tool_limit(dialect, key, server) {
+                e[name] = json!(value);
             }
             section.insert(if renamed { AGY_SPACRON_KEY.to_string() } else { key.clone() }, e);
         }
@@ -348,8 +360,8 @@ pub(crate) fn apply(cwd: &Path, exe: &str, run_file: Option<&Path>) -> Option<Ap
     }
     let body = match dialect.kind {
         Kind::Json => serde_json::to_string_pretty(&merged(original.as_deref(), dialect, &servers)).ok()?,
-        Kind::Toml => grok_toml(original.as_deref(), &servers),
-        Kind::DshPatch => dsh_patch(&servers),
+        Kind::Toml => grok_toml(original.as_deref(), dialect, &servers),
+        Kind::DshPatch => dsh_patch(dialect, &servers),
     };
     std::fs::write(&file, body).ok()?;
     super::bots::restrict(&file);
@@ -367,7 +379,7 @@ mod tests {
     fn run_file(dir: &Path) -> PathBuf {
         let path = dir.join("run.json");
         std::fs::write(&path, json!({ "mcpServers": {
-            "spacron-mcp": { "type": "sse", "url": "http://127.0.0.1:9/sse?token=t" },
+            "spacron-mcp": { "type": "sse", "url": "http://127.0.0.1:9/sse?token=t", "timeout": 7_200_000 },
             "gmail": { "type": "http", "url": "https://x/mcp", "headers": { "A": "b" } },
             "files": { "command": "npx", "args": ["-y", "pkg"], "env": { "K": "v" } },
         } }).to_string()).unwrap();
@@ -397,6 +409,8 @@ mod tests {
         assert_eq!(v["mcp"]["files"]["command"], json!(["npx", "-y", "pkg"]));
         assert_eq!(v["mcp"]["files"]["environment"]["K"], "v");
         assert_eq!(v["mcp"]["gmail"]["type"], "remote");
+        assert_eq!(v["mcp"]["spacron-mcp"]["timeout"], 7_200_000);
+        assert!(v["mcp"]["gmail"].get("timeout").is_none(), "only Spacron's own tools get the run's limit");
         g.restore();
         let g = apply(&work, "qwen", Some(&run)).unwrap().guard;
         assert!(read(".qwen/settings.json")["mcpServers"]["spacron-mcp"].get("httpUrl").is_some());
@@ -450,7 +464,7 @@ mod tests {
         assert!(text.contains("url = \"mine\"") && !text.contains("https://x/mcp"), "a name the file defines is left alone");
         assert!(text.contains("[mcp_servers.files]\ncommand = \"npx\"\nargs = [\"-y\", \"pkg\"]"));
         assert!(text.contains("[mcp_servers.files.env]\n\"K\" = \"v\""));
-        assert!(text.contains("url = \"http://127.0.0.1:9/mcp?token=t\""));
+        assert!(text.contains("url = \"http://127.0.0.1:9/mcp?token=t\"\nenabled = true\ntool_timeout_sec = 7200\n"));
         assert!(a.flags.is_empty());
         a.guard.restore();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "[mcp_servers.gmail]\nurl = \"mine\"\n");
@@ -464,10 +478,12 @@ mod tests {
         assert_eq!(pi.flags, ["--approve"]);
         let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(".pi/mcp.json")).unwrap()).unwrap();
         assert_eq!(v["mcpServers"]["gmail"]["url"], "https://x/mcp");
+        assert_eq!(v["mcpServers"]["spacron-mcp"]["timeout"], 7200, "pi counts in seconds");
         pi.guard.restore();
         let dsh = apply(dir.path(), "dsh", Some(&run)).unwrap();
         assert_eq!(dsh.flags[0], "--patch");
         let yml = std::fs::read_to_string(&dsh.flags[1]).unwrap();
+        assert!(yml.contains("\"toolCallTimeoutMs\":7200000"));
         assert!(yml.contains("id: spacron-bot-gmail") && yml.contains("\"transport\":\"streamable-http\""));
         assert!(yml.contains("\"transport\":\"stdio\"") && yml.contains("\"failOnStartupError\":false"));
         dsh.guard.restore();
@@ -481,7 +497,7 @@ mod tests {
         let guard = apply(dir.path(), "agy.exe", Some(&run)).unwrap().guard;
         let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(".agents/mcp_config.json")).unwrap()).unwrap();
         let servers = &v["mcpServers"];
-        assert_eq!(servers["spacron-bot"], json!({ "serverUrl": "http://127.0.0.1:9/mcp?token=t", "timeoutSeconds": 900 }));
+        assert_eq!(servers["spacron-bot"], json!({ "serverUrl": "http://127.0.0.1:9/mcp?token=t", "timeoutSeconds": 7200 }));
         assert!(servers.get("spacron-mcp").is_none(), "the global entry of that name would win");
         assert_eq!(servers["gmail"], json!({ "serverUrl": "https://x/mcp", "headers": { "A": "b" } }));
         assert_eq!(servers["files"]["command"], "npx");
