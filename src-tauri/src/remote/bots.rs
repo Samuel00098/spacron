@@ -1907,8 +1907,7 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
         let _ = std::fs::create_dir_all(cwd.join("visuals"));
     }
     let run_config = run_mcp_config(root, bot, run_id);
-    let generation_grant = if (bot.voice_over || bot.image_provider.is_some() || bot.video_provider.is_some()) && bot.access != Access::Research
-        && !matches!(program_name(&bot.agent).as_str(), "agy" | "droid")
+    let generation_grant = if may_generate(bot)
         && crate::rpc::host::daemon_host().is_some()
         && run_config.as_ref().is_some_and(|(_, keys)| keys.iter().any(|key| key == SPACRON_TOOLS_KEY))
     {
@@ -2026,6 +2025,14 @@ pub(crate) struct GenerationAccess {
 fn generation_grants() -> &'static Mutex<HashMap<String, GenerationAccess>> {
     static GRANTS: std::sync::OnceLock<Mutex<HashMap<String, GenerationAccess>>> = std::sync::OnceLock::new();
     GRANTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Whether this bot's runs may make voice-overs, images or video. Droid never
+/// loads the run's own `spacron-mcp` entry, so its calls name no bot to charge.
+fn may_generate(bot: &BoxBot) -> bool {
+    (bot.voice_over || bot.image_provider.is_some() || bot.video_provider.is_some())
+        && bot.access != Access::Research
+        && program_name(&bot.agent) != "droid"
 }
 
 struct GenerationGrant(String);
@@ -2288,6 +2295,21 @@ mod tests {
     }
 
     fn parsed(v: Value) -> BoxBot { serde_json::from_value(v).unwrap() }
+
+    #[test]
+    fn agents_that_load_the_runs_own_tools_may_generate_media() {
+        let mut b = parsed(bot("a", vec![]));
+        b.access = Access::Folder;
+        assert!(!may_generate(&b), "nothing is switched on");
+        b.voice_over = true;
+        for (agent, allowed) in [("claude", true), ("codex", true), ("agy", true), ("droid", false)] {
+            b.agent = agent.into();
+            assert_eq!(may_generate(&b), allowed, "{agent}");
+        }
+        b.agent = "agy".into();
+        b.access = Access::Research;
+        assert!(!may_generate(&b), "a research bot cannot write the audio file");
+    }
 
     #[test]
     fn voice_over_grants_are_scoped_to_the_bot_and_live_run() {

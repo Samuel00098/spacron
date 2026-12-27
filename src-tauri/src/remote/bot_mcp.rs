@@ -94,6 +94,10 @@ const FALLBACK: Dialect = json(&[], ".mcp.json", "mcpServers", Style::Standard);
 /// `agy_permission_flags` denies the global one.
 pub(crate) const AGY_SPACRON_KEY: &str = "spacron-bot";
 
+/// `agy` drops a tool call after 3 minutes by default, and a video may take up
+/// to 14 (`MEDIA_TIMEOUT`): it would be paid for and never reach the bot.
+const AGY_TOOL_TIMEOUT_SECS: u64 = 900;
+
 /// Agents that only read a global config file (`~/.factory/mcp.json`). Writing a project file would do nothing,
 /// and a per-run edit of the user's global file is not ours to make: the desktop
 /// keeps those in sync with Settings > MCP, so they get every connector there,
@@ -295,8 +299,11 @@ fn merged(existing: Option<&str>, dialect: &Dialect, servers: &Map<String, Value
         .unwrap_or_else(|| json!({}));
     let mut section = root.get(dialect.section).and_then(Value::as_object).cloned().unwrap_or_default();
     for (key, server) in servers {
-        if let Some(e) = entry(key, server, dialect.style) {
+        if let Some(mut e) = entry(key, server, dialect.style) {
             let renamed = dialect.style == Style::Antigravity && key == SPACRON_TOOLS_KEY;
+            if renamed {
+                e["timeoutSeconds"] = json!(AGY_TOOL_TIMEOUT_SECS);
+            }
             section.insert(if renamed { AGY_SPACRON_KEY.to_string() } else { key.clone() }, e);
         }
     }
@@ -474,7 +481,7 @@ mod tests {
         let guard = apply(dir.path(), "agy.exe", Some(&run)).unwrap().guard;
         let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(".agents/mcp_config.json")).unwrap()).unwrap();
         let servers = &v["mcpServers"];
-        assert_eq!(servers["spacron-bot"], json!({ "serverUrl": "http://127.0.0.1:9/mcp?token=t" }));
+        assert_eq!(servers["spacron-bot"], json!({ "serverUrl": "http://127.0.0.1:9/mcp?token=t", "timeoutSeconds": 900 }));
         assert!(servers.get("spacron-mcp").is_none(), "the global entry of that name would win");
         assert_eq!(servers["gmail"], json!({ "serverUrl": "https://x/mcp", "headers": { "A": "b" } }));
         assert_eq!(servers["files"]["command"], "npx");

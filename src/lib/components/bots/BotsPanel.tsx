@@ -625,7 +625,7 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
     setVoiceOverModel('');
     setAccess(t.access); setAvatar(suggestBotAvatar(t.avatar)); setBrowser(t.browser ?? false); setBuilder(t.canCreateBots ?? false); setComputer(t.computerUse ?? false); setVoiceOver(false); setVoiceOverProvider(undefined); setImageProvider(undefined); setVideoProvider(undefined); setKeys(templateKeys(t, host));
   }
-  const canGenerateVoiceOver = access !== 'research' && !GLOBAL_MCP_ONLY.has(program) && program !== 'agy';
+  const canGenerateVoiceOver = access !== 'research' && !GLOBAL_MCP_ONLY.has(program);
   const voiceOverEnabled = host === LOCAL_HOST && canGenerateVoiceOver && voiceOver;
   const selectedAgent = agents.find((a) => a.command === agent);
   const selectedAgentName = selectedAgent?.name ?? (agent ? agentProgram(agent) : 'No agent');
@@ -867,8 +867,6 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                           <span className="bots-option-title">Generate voice-overs</span>
                           <span className="bots-option-desc">{GLOBAL_MCP_ONLY.has(program)
                             ? 'This agent does not load per-bot tools.'
-                            : program === 'agy'
-                            ? 'Not available for Antigravity bots yet.'
                             : access === 'research'
                             ? 'Choose an access level that lets the bot write audio files.'
                             : 'Choose a voice in chat, request a playable sample, or let the bot pick for your script.'}</span>

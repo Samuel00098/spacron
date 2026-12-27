@@ -94,7 +94,7 @@ export default function BotEditor({ theme, name, config, values, onChange, onAva
   const agentOptions = config?.agents.map(({ command, name: label }) => ({ id: command, label })) ?? [];
   if (agent && !agentOptions.some(({ id }) => id === agent)) agentOptions.unshift({ id: agent, label: agent });
   const modelOptions = models?.agent === agent ? models?.options ?? [] : [];
-  const usableMedia = config?.local && values?.access !== 'research' && !/(^|[\\/])(agy|droid)(\.exe)?(?:\s|$)/i.test(agent ?? '');
+  const usableMedia = config?.local && values?.access !== 'research' && !/(^|[\\/])droid(\.exe)?(?:\s|$)/i.test(agent ?? '');
   const withCurrent = (options: Option[], value: string) => value && !options.some(({ id }) => id === value) ? [{ id: value, label: value }, ...options] : options;
 
   return (

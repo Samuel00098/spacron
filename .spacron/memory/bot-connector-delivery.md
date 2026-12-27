@@ -47,3 +47,6 @@ project config file into the bot's home for the run and restores it after.
 - Codex starts its turn without servers that are still starting ("startup
   still pending"); only `required=true` makes it wait, and a dead required
   server fails the run. Automations (`agent_command`) get none of these flags.
+- agy 1.6.4 cuts an MCP tool call at 3 minutes. The per-server key that changes
+  it is `timeoutSeconds` (`timeout`, `timeout_seconds` and `toolTimeout` are
+  silently ignored); probed live 2026-12-28.
