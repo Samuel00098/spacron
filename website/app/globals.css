@@ -388,10 +388,18 @@ a:focus-visible {
 .shot-bots img { width: calc(100% - 2.25rem); margin-left: 2.25rem; border: solid var(--line); border-width: 1px 0 0 1px; border-radius: 12px 0 0 0; }
 .shot-phone { grid-column: 1 / -1; flex-direction: row; align-items: center; }
 .shot-phone > div:first-child { flex: 1; padding-bottom: 2.25rem; }
-/* The images are cropped above the app's tab bar, so the panel cuts them off. */
-.shot-phone > .phones { display: flex; gap: 1.5rem; flex: none; width: min(58%, 700px); padding: 2.25rem 2.25rem 0 0; }
-.phones img { flex: 1; min-width: 0; aspect-ratio: 720 / 1120; object-fit: cover; object-position: top; border: 8px solid #2c2e35; border-bottom: 0; border-radius: 38px 38px 0 0; }
-/* Matches the screenshot's own background, so its edges disappear. */
+/* Two tilted phones, sized from the stage's width so they keep their places.
+   The front one is cropped above the app's tab bar, so the panel cuts it off. */
+.shot-phone > .phones { flex: none; width: 62%; padding: 0; container-type: inline-size; }
+.phones::before { content: ''; display: block; padding-top: 97%; }
+.phones { position: relative; }
+.phones figure { position: absolute; width: 42cqw; }
+.phone-front { z-index: 1; top: 9cqw; left: 5cqw; transform: rotate(-3deg); }
+.phone-back { top: 5cqw; left: 51cqw; transform: rotate(6deg); }
+.phones img { width: 100%; border: 1.1cqw solid #2c2e35; border-radius: 6cqw; }
+.phones figcaption { padding: 0 1cqw; font: 700 clamp(1rem, 3.1cqw, 1.5rem)/1.2 var(--font-heading); letter-spacing: -0.02em; }
+.phone-front figcaption { margin-bottom: 2.5cqw; }
+.phone-back figcaption { margin-top: 2.5cqw; padding-left: 6cqw; }
 .shot-picker { border: 1px solid var(--line); background: #101010; }
 .shot-picker img { width: 100%; }
 
@@ -542,7 +550,7 @@ a:focus-visible {
   .shot-picker img { width: 58%; }
   .shot-phone { flex-direction: column; align-items: stretch; }
   .shot-phone > div:first-child { padding-bottom: 0; }
-  .shot-phone > .phones { width: 100%; max-width: 700px; margin: 0 auto; padding: 0 2.25rem; }
+  .shot-phone > .phones { width: 100%; max-width: 760px; margin: 0 auto; }
   .home-agents { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-features { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem 2rem; }
 }
@@ -562,8 +570,12 @@ a:focus-visible {
   .shot > div { padding: 1.5rem 1.5rem 0; }
   .shot-bots img { width: 190%; max-width: none; margin-left: 1.5rem; }
   .shot-picker { flex-direction: column; align-items: stretch; }
-  /* The second phone runs off the edge, so the first stays readable. */
-  .shot-phone > .phones { width: 150%; max-width: none; gap: 1rem; margin: 0; padding: 0 1.5rem; }
+  /* The back phone runs off the edge, so the front one stays readable. */
+  .shot-phone > .phones { width: 118%; max-width: none; margin: 0; padding: 0; }
+  .phones::before { padding-top: 103%; }
+  .phone-front { top: 14cqw; }
+  .phone-back figcaption { width: 37cqw; padding-left: 6.5cqw; }
+  .phone-back br { display: none; }
   .shot-picker img { width: 100%; }
   /* Swipe between entries; the next one always peeks in. */
   .match-lanes { grid-template-columns: repeat(3, 78%); gap: 0.9rem; margin: 0 -1.25rem; padding: 1rem 1.25rem 2rem; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 1.25rem; }
