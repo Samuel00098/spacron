@@ -231,7 +231,7 @@ import {
 import './SettingsModal.css';
 
 import { useLayoutStore } from '$lib/stores/zustand/layout';
-import type { SettingsTab as Tab } from '$lib/types/layout';
+import type { SettingsTab } from '$lib/types/layout';
 import LinearSettings from './LinearSettings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { chatSnapshotSettings } from '$lib/stores/chatViewSettings';
@@ -264,12 +264,15 @@ const SHOW_ACP_REGISTRY_SECTION = false;
  */
 const SHOW_CHAT_THREAD_SETTINGS = false;
 
+type Tab = SettingsTab | 'voice-history';
+
 const tabs: { id: Tab; label: string; kicker: string; description: string }[] = [
   { id: 'project', label: 'Project', kicker: 'Project workspace', description: 'Per-project configuration, scripts, source control and rules.' },
   { id: 'general', label: 'General', kicker: 'Editor and app', description: 'Editor behaviour and everyday app preferences.' },
   { id: 'appearance', label: 'Appearance', kicker: 'Window and media', description: 'Visual style.' },
   { id: 'browser', label: 'Browser', kicker: 'Web preview & navigation', description: 'Built-in browser preview, dev server defaults, and Design Mode preferences.' },
   { id: 'models', label: 'AI Providers', kicker: 'Accounts and keys', description: 'Your agent accounts, plus the API keys Spacron’s own AI features use.' },
+  { id: 'voice-history', label: 'Voice history', kicker: 'Voice', description: 'Review voice history.' },
   { id: 'voice', label: 'Voice', kicker: 'Transcription, conversation', description: 'Dictation, transcription and voice conversation.' },
   { id: 'terminal', label: 'Terminal', kicker: 'Shell and rendering', description: 'Default shell and how terminals render.' },
   { id: 'agents', label: 'Agents', kicker: 'Coding CLI tools', description: 'The coding CLI tools Spacron can launch.' },
@@ -291,17 +294,17 @@ const tabs: { id: Tab; label: string; kicker: string; description: string }[] = 
 /** Access, keys and tool servers: computer use may open these pages but not change them (docs/computer-use.md). */
 const userOnlyTabs = new Set<Tab>(['computer-agent', 'agents', 'models', 'mcp', 'environments']);
 
-const settingsNavGroups: { label?: string; tabs: Tab[] }[] = [
-  { tabs: ['general', 'appearance', 'browser', 'chat', 'voice', 'terminal', 'shortcuts', 'stats'] },
-  // 'orchestrator' is left out while there is no Chat mode to configure; its
-  // pane and search entries are kept so it can be listed here again.
-  { label: 'Agents', tabs: ['agents', 'mcp', 'automations', 'bots'] },
-  { label: 'Connections', tabs: ['models', 'source-control', 'environments'] },
+const settingsNavGroups: { label: string; tabs: Tab[] }[] = [
+  { label: 'General', tabs: ['general', 'appearance', 'shortcuts', 'stats'] },
+  { label: 'Workspace', tabs: ['browser', 'chat', 'terminal'] },
+  { label: 'Voice', tabs: ['voice', 'voice-history'] },
+  // Orchestrator stays hidden while Chat mode is unavailable.
+  { label: 'Agents', tabs: ['agents', 'computer-agent'] },
+  { label: 'Automations & bots', tabs: ['automations', 'bots'] },
+  { label: 'Connections', tabs: ['models', 'mcp', 'source-control', 'environments'] },
+  { label: 'Workspace tools', tabs: ['operations', 'cleanup'] },
   { label: 'Projects', tabs: ['project'] },
-  { label: 'Operations', tabs: ['operations'] },
-  { label: 'Workspace', tabs: ['cleanup'] },
-  { label: 'Experimental', tabs: ['computer-agent'] },
-  { label: 'Maintenance', tabs: ['about'] },
+  { label: 'More', tabs: ['about'] },
 ];
 
 const settingsTabIconPaths: Record<Tab, string> = {
@@ -310,6 +313,7 @@ const settingsTabIconPaths: Record<Tab, string> = {
   appearance: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.3 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3c0-5.1-4-9.2-9-9.2Z M7.5 10h.01M10 7h.01M15 7.5h.01',
   browser: 'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 0a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10ZM2 12h20',
   models: 'M12 3 3 8l9 5 9-5-9-5ZM3 12l9 5 9-5M3 16l9 5 9-5',
+  'voice-history': 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
   voice: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v4M8 22h8',
   terminal: 'm5 7 5 5-5 5M13 17h6',
   agents: 'M8 7V5a4 4 0 0 1 8 0v2M5 7h14a2 2 0 0 1 2 2v10H3V9a2 2 0 0 1 2-2ZM8 12h.01M16 12h.01M9 16h6',
@@ -334,10 +338,17 @@ type SettingsSearchEntry = {
   section: string;
   label: string;
   keywords?: string;
-  target?: 'row' | 'section';
+  target?: 'row' | 'section' | 'page';
 };
 
 const settingsSearchEntries: SettingsSearchEntry[] = [
+  ...settingsNavGroups.flatMap(group => group.tabs.map(tab => ({
+    id: 'page-' + tab,
+    tab,
+    section: group.label,
+    label: tabs.find(item => item.id === tab)!.label,
+    target: 'page' as const,
+  }))),
   { id: 'operations-timemachine', tab: 'operations', section: 'Time Machine', label: 'Time Machine snapshots', keywords: 'snapshot restore local version history rollback', target: 'section' },
   { id: 'operations-project-map', tab: 'operations', section: 'Project Map', label: 'Project Map', keywords: 'project map imports dependencies index explanation local', target: 'section' },
   { id: 'operations-saved-tests', tab: 'operations', section: 'Saved Tests', label: 'Saved Tests', keywords: 'saved tests replay recording local bug', target: 'section' },
@@ -3199,6 +3210,10 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   function selectSettingsSearchResult(result: SettingsSearchEntry) {
     setActiveTab(result.tab);
     setSettingsQuery('');
+    if (result.target === 'page') {
+      if (panelRef.current) panelRef.current.scrollTop = 0;
+      return;
+    }
     window.setTimeout(() => {
       const modal = document.querySelector('.settings-modal');
       if (!modal) return;
@@ -3209,11 +3224,6 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
       target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 0);
   }
-
-  // Which half of the Voice tab is showing. History lives INSIDE that tab
-  // rather than as a tenth top-level tab — it is voice output, not its own
-  // area of the app — and the choice sticks while the modal is open.
-  const [voiceView, setVoiceView] = useState<'settings' | 'history'>('settings');
 
   // Local models downloader state
   const [localModels, setLocalModels] = useState<any[]>([]);
@@ -3460,6 +3470,15 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const bgAssetUrl = useStore(backgroundImageAssetUrl);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const settingsNavRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    if (!active || settingsQuery) return;
+    const item = settingsNavRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    const group = item?.closest('details');
+    if (group) group.open = true;
+    item?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, activeTab, currentSelectedProj?.id, settingsQuery]);
 
   const github = useGithubSignIn();
   const [githubCopied, setGithubCopied] = useState(false);
@@ -4182,7 +4201,9 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       onClick={() => selectSettingsSearchResult(result)}
                     >
                       <span>{result.label}</span>
-                      <small>{tabs.find((tab) => tab.id === result.tab)?.label ?? result.tab} · {result.section}</small>
+                      <small>{result.target === 'page' ? result.section : (
+                        <>{tabs.find((tab) => tab.id === result.tab)?.label ?? result.tab} · {result.section}</>
+                      )}</small>
                     </button>
                   )) : (
                     <p className="settings-search-empty">No matching settings</p>
@@ -4190,12 +4211,12 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 </div>
               )}
             </div>
-            <nav className="settings-tabs" aria-label="Settings sections">
+            <nav ref={settingsNavRef} className="settings-tabs" aria-label="Settings sections">
               {settingsNavGroups.map((group) => {
                 if (group.label === 'Projects') {
                   return (
-                    <div className="settings-nav-group" key="projects">
-                      <h3>Projects</h3>
+                    <details open className="settings-nav-group" key="projects">
+                      <summary>Projects</summary>
                       {openProjectList.length > 0 ? (
                         openProjectList.map((p) => {
                           const pConfig = projectConfigFor(allProjectConfigs, p.root_path, p.id);
@@ -4249,13 +4270,13 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                           <span>Project Settings</span>
                         </button>
                       )}
-                    </div>
+                    </details>
                   );
                 }
 
                 return (
-                  <div className="settings-nav-group" key={group.label ?? 'general'}>
-                    {group.label && <h3>{group.label}</h3>}
+                  <details open className="settings-nav-group" key={group.label}>
+                    <summary>{group.label}</summary>
                     {group.tabs.map((tabId) => {
                       const tab = tabs.find((item) => item.id === tabId)!;
                       return (
@@ -4284,7 +4305,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                         </button>
                       );
                     })}
-                  </div>
+                  </details>
                 );
               })}
             </nav>
@@ -5021,35 +5042,9 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
               </>
             )}
 
+            {activeTab === 'voice-history' && <VoiceHistoryPanel />}
+
             {activeTab === 'voice' && (
-              <>
-                {/* Voice settings and voice history are two views of the SAME
-                    tab — history is not a top-level tab of its own. */}
-                <div>
-                  <div className="settings-subnav" role="tablist" aria-label="Voice section">
-                    {([
-                      { id: 'settings' as const, label: 'Settings' },
-                      { id: 'history' as const, label: 'History' },
-                    ]).map((view) => (
-                      <button
-                        key={view.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={voiceView === view.id}
-                        className={classNames('settings-subnav-btn', voiceView === view.id && 'active')}
-                        onClick={() => setVoiceView(view.id)}
-                      >
-                        {view.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {voiceView === 'history' && <VoiceHistoryPanel />}
-              </>
-            )}
-
-            {activeTab === 'voice' && voiceView === 'settings' && (
               <>
                 <LiveVoiceSection />
                 <ReadAloudSection />

@@ -388,22 +388,37 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
   overscroll-behavior: none;
 }
 
-.settings-nav-group {
+.settings-nav-group { flex: none; }
+.settings-nav-group + .settings-nav-group { margin-top: 10px; }
+.settings-nav-group summary {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.settings-nav-group + .settings-nav-group { margin-top: 14px; }
-
-.settings-nav-group h3 {
-  margin: 0 8px 5px;
-  padding: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   line-height: 1.4;
+  cursor: pointer;
+  list-style: none;
 }
+.settings-nav-group summary:hover { color: var(--text-primary); }
+.settings-nav-group summary::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin-right: 3px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+.settings-nav-group[open] summary::after { transform: rotate(45deg); }
+.settings-nav-group button { width: 100%; scroll-margin-block: 8px; }
+.settings-tabs .settings-nav-group button > span:not(.settings-tab-project-name, .settings-tab-project-icon) {
+  white-space: normal;
+  line-height: 1.3;
+}
+.settings-nav-group button + button { margin-top: 2px; }
 
 .settings-tabs button {
   display: flex;
@@ -1899,7 +1914,13 @@ details.settings-github-note pre {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .settings-nav-group { display: contents; }
+  .settings-nav-group { grid-column: 1 / -1; }
+  .settings-nav-group[open]::details-content {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+    gap: 2px;
+  }
+  .settings-nav-group button + button { margin-top: 0; }
 
   .settings-tabs button {
     min-width: 0;
@@ -3360,9 +3381,9 @@ button.settings-control-copy.skill-open-btn {
 .settings-tabs button .settings-tab-beta {
   flex: none;
   margin-left: auto;
-  padding: 1px 6px;
-  border: 1px solid currentColor;
-  border-radius: 999px;
+  padding: 1px 4px;
+  border: 1px solid var(--settings-divider);
+  border-radius: 4px;
   font-size: 10px;
   font-style: normal;
   font-weight: 600;
