@@ -1149,6 +1149,7 @@
 .bots-avatar-upload:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .bots-connectors { display: flex; flex-wrap: wrap; gap: 8px; }
+.bots-panel .bots-connectors ~ .bots-helper { margin-top: 10px; }
 .bots-panel label.bots-connector {
   position: relative;
   display: inline-flex;
