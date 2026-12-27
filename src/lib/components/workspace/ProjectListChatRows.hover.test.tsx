@@ -148,6 +148,41 @@ it('pages settled chats at the chosen size and searches beyond the visible pages
   }
 });
 
+it.each([true, false])('keeps an opened idle chat settled until restored (standalone %s)', async (standalone) => {
+  const nav = await import('$lib/stores/chatNavigation');
+  const record = { ...makeSettledRecord(), standalone, listChat: true, settledAt: undefined };
+  chatAutoSettleMs.set(30 * 60_000);
+  const openProject = vi.fn();
+  const rows = (entry: StructuredSessionRecord) => <ProjectListChatRows searching={false}
+    records={[entry]} labels={{}} projectIcons={{}} onOpenProject={openProject}
+    hideChat={vi.fn()} worktreeByRecordId={{}} />;
+  const view = render(rows(record));
+  try {
+    fireEvent.click(document.querySelector('.earlier-chats-toggle')!);
+    fireEvent.click(document.querySelector('.chat-slim-select')!);
+    const patch = vi.mocked(updateStandaloneStructuredRecord).mock.calls.at(-1)![1];
+    expect(patch.settledAt).toEqual(expect.any(Number));
+    if (standalone) expect(nav.showStandaloneStructuredChat).toHaveBeenCalledWith(record.id);
+    else expect(openProject).toHaveBeenCalledWith(record.projectId, record.id);
+    act(() => {
+      nav.standaloneChatOpen.set(standalone);
+      nav.selectedStandaloneChatId.set(record.id);
+      nav.projectListChat.set({ projectId: record.projectId!, recordId: record.id });
+    });
+    view.rerender(rows({ ...record, ...patch }));
+    expect(document.querySelector('.chat-slim-select[aria-current="true"]')).not.toBeNull();
+    fireEvent.click(view.getByTitle('Return to active'));
+    expect(updateStandaloneStructuredRecord).toHaveBeenLastCalledWith(record.id, { settledAt: null, snoozedUntil: null });
+    view.rerender(rows({ ...record, updatedAt: Date.now(), settledAt: null }));
+    expect(document.querySelector('.chat-card-row')).not.toBeNull();
+  } finally {
+    view.unmount();
+    nav.standaloneChatOpen.set(false);
+    nav.selectedStandaloneChatId.set(null);
+    nav.projectListChat.set(null);
+  }
+});
+
 it('drags a settled thread like any other, and leaves it settled', () => {
   const record = { ...makeSettledRecord(), listChat: true };
   vi.mocked(updateStandaloneStructuredRecord).mockClear();

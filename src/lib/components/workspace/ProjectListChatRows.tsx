@@ -374,9 +374,14 @@ export default function ProjectListChatRows({
     void openNextProjectChat(open.projectId, recordId, records.find((r) => r.id === recordId)?.cwd ?? '').catch(() => closeProjectListChat());
   }
 
-  function openRow(record: StructuredSessionRecord) {
+  function openRow(record: StructuredSessionRecord, fromSettled = false) {
     chatFindRequest.set(searching && searchText && snippets?.[record.id] ? { recordId: record.id, query: searchText } : null);
-    updateStandaloneStructuredRecord(record.id, { lastVisitedAt: Date.now() });
+    const lastVisitedAt = Date.now();
+    // Selection disables the idle rule. Remember the bucket before opening the thread.
+    updateStandaloneStructuredRecord(record.id, {
+      lastVisitedAt,
+      ...(fromSettled && !record.settledAt ? { settledAt: lastVisitedAt } : {}),
+    });
     if (record.standalone) {
       showStandaloneStructuredChat(record.id);
     } else if (record.projectId) {
@@ -929,7 +934,7 @@ export default function ProjectListChatRows({
             }}
             onClick={() => {
               dismissHover();
-              openRow(record);
+              openRow(record, mode === 'settled');
             }}
             onDoubleClick={() => startRename(record.id)}
             onKeyDown={(event) => { if (event.key === 'F2') startRename(record.id); }}

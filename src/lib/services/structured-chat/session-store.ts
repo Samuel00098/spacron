@@ -454,8 +454,11 @@ function patchRecord(id: string, patch: Partial<StructuredSessionRecord>): void 
     const updatedAt = Date.now();
     // Reading a chat, dismissing its badge or naming it must not reorder the sidebar.
     const keys = Object.keys(patch);
+    // Opening an idle-settled row records its bucket without counting as new activity.
+    const rememberSettlement = !!patch.lastVisitedAt && !!patch.settledAt && !prev.settledAt;
     const readOnly = keys.length > 0 && keys.every(key =>
-      key === 'lastVisitedAt' || key === 'title' || key === 'titleAuto' || key === 'visualsKey' || (key === 'awaitingAnswer' && !patch.awaitingAnswer) || (key === 'lastCompletedAt' && patch.lastCompletedAt === null));
+      key === 'lastVisitedAt' || (key === 'settledAt' && rememberSettlement)
+      || key === 'title' || key === 'titleAuto' || key === 'visualsKey' || (key === 'awaitingAnswer' && !patch.awaitingAnswer) || (key === 'lastCompletedAt' && patch.lastCompletedAt === null));
     const next = { ...prev, ...patch, updatedAt: readOnly ? prev.updatedAt : updatedAt };
     const metrics = next.arenaMetrics;
     if (metrics && patch.lifecycle) {

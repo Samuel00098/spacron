@@ -60,10 +60,15 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
     };
   }
 
-  it('keeps working, needs-input and failed chats in active even when snoozed or settled', () => {
+  it('surfaces urgent snoozed chats but keeps settled threads in place', () => {
     expect(classifyChatBucket(row({ statusKind: 'working', snoozedUntil: now + HOUR }), now, false)).toBe('active');
     expect(classifyChatBucket(row({ statusKind: 'needs-input', snoozedUntil: now + HOUR }), now, false)).toBe('active');
-    expect(classifyChatBucket(row({ statusKind: 'failed', settledAt: now - 1000 }), now, false)).toBe('active');
+    for (const statusKind of ['failed', 'working', 'needs-input'] as const) {
+      const thread = row({ statusKind, settledAt: now - 1000, active: true });
+      const result = partitionSidebarChats([thread], now, false);
+      expect(result.settled).toEqual([thread]);
+      expect(result.running).toEqual([]);
+    }
   });
 
   it('partitions pinned, active, snoozed (soonest first) and settled chats', () => {
@@ -91,7 +96,7 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
     expect(bucket({ snoozedUntil: now + HOUR })).toBe('snoozed');
     expect(bucket({ snoozedUntil: now - 1 })).toBe('pinned');
     expect(bucket({ settledAt: now - 1 })).toBe('settled');
-    expect(bucket({ settledAt: now - 1, statusKind: 'working' })).toBe('pinned');
+    expect(bucket({ settledAt: now - 1, statusKind: 'working' })).toBe('settled');
   });
 
   it('keeps pinned chats above running ones, even while they work', () => {

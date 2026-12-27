@@ -172,6 +172,9 @@ describe('structured session store', () => {
     const newer = createStandaloneStructuredRecord({ updatedAt: 20 });
     updateStandaloneStructuredRecord(older.id, { lastVisitedAt: Date.now() });
     expect(listStandaloneStructuredRecords().map(r => r.id)).toEqual([newer.id, older.id]);
+    const visit = Date.now();
+    updateStandaloneStructuredRecord(older.id, { lastVisitedAt: visit, settledAt: visit });
+    expect(get(structuredSessions)[older.id]).toMatchObject({ updatedAt: 10, settledAt: visit });
     updateStandaloneStructuredRecord(newer.id, { lastCompletedAt: null });
     expect(get(structuredSessions)[newer.id].updatedAt).toBe(20);
     updateStandaloneStructuredRecord(older.id, { lastCompletedAt: Date.now() });

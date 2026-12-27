@@ -136,14 +136,12 @@ export function classifyChatBucket(
   autoSettleIdleMs: number | null = AUTO_SETTLE_IDLE_MS,
 ): ChatAttentionBucket {
   if (searching) return row.record.pinned ? 'pinned' : 'active';
+  if (row.record.settledAt) return 'settled';
   const urgent = row.statusKind === 'working' || row.statusKind === 'needs-input' || row.statusKind === 'failed';
   const shown = row.record.pinned ? 'pinned' : 'active';
   if (urgent) return shown;
   if (typeof row.record.snoozedUntil === 'number' && row.record.snoozedUntil > now) {
     return 'snoozed';
-  }
-  if (row.record.settledAt) {
-    return 'settled';
   }
   // Put away by the user, a pinned chat keeps its pin for when it is back. It never settles on its own.
   if (row.record.pinned) return 'pinned';
@@ -180,11 +178,11 @@ export function partitionSidebarChats<T extends PartitionableChatRow>(
   const snoozed: T[] = [];
   const settled: T[] = [];
   for (const row of rows) {
-    if (!row.record.pinned && (row.statusKind === 'working' || row.statusKind === 'needs-input')) {
+    const bucket = classifyChatBucket(row, now, searching, autoSettleIdleMs);
+    if (bucket === 'active' && (row.statusKind === 'working' || row.statusKind === 'needs-input')) {
       running.push(row);
       continue;
     }
-    const bucket = classifyChatBucket(row, now, searching, autoSettleIdleMs);
     if (bucket === 'pinned') pinned.push(row);
     else if (bucket === 'snoozed') snoozed.push(row);
     else if (bucket === 'settled') settled.push(row);

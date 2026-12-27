@@ -474,7 +474,6 @@ async function launchTerminalThreadInternal(
     ...(!sameCommand ? { nativeSessionId: null } : (opts.resumeId ? { nativeSessionId: opts.resumeId } : {})),
     ...(clearLegacyDefaultTitle ? { title: null, titleAuto: true } : {}),
     ...(freshRecord.visualsKey !== visualsKey ? { visualsKey } : {}),
-    settledAt: null,
     snoozedUntil: null,
     lastCompletedAt: null,
     lifecycle: 'starting',
