@@ -2,9 +2,9 @@
 
 All notable changes to Spacron will be documented here.
 
-## [v6.0.12] - 2026-12-27
+## [v6.0.12] - 2026-12-28
 
-Spacron 6.0.12 makes it easier to see how much of each agent's limit is left. Every agent now has its own usage ring in the sidebar, and Settings lists all its pages in one place. Android moves to 1.0.15 with the same cleaner look.
+Spacron 6.0.12 makes it easier to see how much of each agent's limit is left. Every agent now has its own usage ring in the sidebar, and Settings lists all its pages in one place. Bots can make longer videos, and Antigravity and Codex bots work more reliably. Android moves to 1.0.15 with the same cleaner look.
 
 ### Desktop
 
@@ -16,8 +16,17 @@ Spacron 6.0.12 makes it easier to see how much of each agent's limit is left. Ev
 - **Cleaner wallpaper and light mode.** A custom wallpaper shows as clearly in every panel as it does in the left sidebar. Light mode is slightly brighter, and a dark wallpaper no longer turns its panels grey.
 - **Agents use the emulator you can see.** Agents are told to use the emulator inside Spacron instead of starting a separate one.
 
+### Bots
+
+- **Longer videos and images.** A bot can now wait for a video or image for as long as **Stop a bot run after** allows: 1 hour by default, up to 12. Before, most agents gave up after a few minutes, so a slow video could be lost after you had paid for it. Cursor, Amp and Devin have no setting for this and may still stop earlier.
+- **Voice-overs with Antigravity.** Antigravity bots can now generate voice-overs.
+
 ### Fixed
 
+- **Antigravity bots use their own browser.** They no longer open pages in the browser tabs you are using.
+- **Codex bots with limited access.** They can read the files in their own folder again instead of stopping with a rejected approval, and they wait for Spacron's tools to be ready before starting.
+- **Clearer connector warning.** The note about Antigravity's other connectors now appears only for bots with full access, the only ones it applies to.
+- **Tidier Bots page.** The active count stays on one line in a narrow panel, and the note under a bot's connectors has room around it.
 - **Arena names stay hidden.** The sidebar no longer gives away which agents are competing before you reveal them.
 - **Arena stays open.** Activating a workspace no longer closes the Arena view.
 - **Browser preview colours.** Page colours stay steady when a preview is restored.
@@ -27,6 +36,7 @@ Spacron 6.0.12 makes it easier to see how much of each agent's limit is left. Ev
 
 - **Usage shows what is left.** The Left and Used switch is gone. Every limit shows the percentage remaining.
 - **Matches the desktop.** Status labels are compact, and the top and bottom bars are solid so content no longer shows through them.
+- **Media for Antigravity bots.** The bot editor now shows the Media settings, including voice-overs, for bots that run on Antigravity.
 - **Arena on your phone.** The judge list shows only real models, and long run details wrap so the full date is visible.
 
 ## [v6.0.11] - 2026-12-27
