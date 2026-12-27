@@ -278,7 +278,7 @@ export default function TerminalSnippetsPanel() {
       </div>
 
       {showForm && (
-        <div className="creator-form bento-card">
+        <div className="creator-form">
           <div className="form-title">{editingId ? 'Edit Snippet' : 'Create Snippet'}</div>
 
           <div className="input-wrap">
@@ -332,25 +332,40 @@ export default function TerminalSnippetsPanel() {
 
       {!showForm && (
         <div className="search-bar">
-          <input type="text" className="search-input" placeholder="Search snippets..." value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <circle cx="8" cy="8" r="5.5" /><path d="m12 12 5 5" />
+          </svg>
+          <input type="text" aria-label="Search snippets" className="search-input" placeholder="Search snippets..." value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
         </div>
       )}
 
       <div className="snippet-list scrollable">
         {filteredSnippets.length === 0 ? (
-          <div className="empty-state">
-            <span className="empty-icon">[]</span>
-            <span>No {currentScope === 'project' ? 'project' : 'global'} snippets found</span>
-            {otherScopeMatches > 0 && (
-              <button className="empty-action" onClick={() => chooseScope(otherScope)}>
-                {otherScopeMatches} in {otherScope === 'project' ? 'this project' : 'Global'} →
-              </button>
+          <div className="snippet-empty">
+            <svg className="empty-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="3" />
+              <path d="m6 9 3 3-3 3m6 0h5" />
+            </svg>
+            <strong>{searchQuery.trim() ? 'No matching snippets' : `No ${currentScope} snippets yet`}</strong>
+            {!searchQuery.trim() && (
+              <span>{currentScope === 'project' ? 'Save commands for this project.' : 'Save commands to reuse across projects.'}</span>
             )}
-            {!showForm && <button className="empty-action" onClick={() => setShowForm(true)}>Create one now</button>}
+            <div className="empty-actions">
+              {!showForm && (searchQuery.trim() ? (
+                <button className="action-btn copy-btn" onClick={() => setSearchQuery('')}>Clear search</button>
+              ) : (
+                <button className="action-btn run-btn" onClick={() => setShowForm(true)}><PlusIcon />New snippet</button>
+              ))}
+              {otherScopeMatches > 0 && (
+                <button className="action-btn copy-btn" onClick={() => chooseScope(otherScope)}>
+                  View {otherScopeMatches} in {otherScope === 'project' ? 'this project' : 'Global'}
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           filteredSnippets.map((snippet) => (
-            <div className="snippet-card bento-card" key={snippet.id}>
+            <div className="snippet-card" key={snippet.id}>
               <div className="card-top">
                 <div className="card-info">
                   <div className="snippet-name">{snippet.name}</div>
@@ -370,6 +385,9 @@ export default function TerminalSnippetsPanel() {
               </div>
               <div className="card-footer">
                 <button className="action-btn copy-btn" onClick={() => copyToClipboard(snippet.command)} title="Copy Command">
+                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                    <rect x="5" y="5" width="9" height="9" rx="2" /><path d="M3 11H2V3a1 1 0 0 1 1-1h8v1" />
+                  </svg>
                   Copy
                 </button>
                 <button className="action-btn run-btn" onClick={() => void runSnippet(snippet.command)} title="Run in a terminal (never an agent's)">
