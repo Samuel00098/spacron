@@ -20,11 +20,9 @@ export default function WorkspaceShowcase() {
   }, []);
 
   return (
-    <div className="showcase-wrap" data-reveal="scale" style={{ ['--reveal-delay' as string]: '.65s' }}>
+    <div className="home-window">
       <video
         ref={videoRef}
-        className="terminal showcase-window"
-        style={{ display: 'block', width: '100%', aspectRatio: '16 / 9' }}
         src="/spacron-walkthrough.mp4"
         aria-label="Spacron walkthrough"
         preload="metadata"
