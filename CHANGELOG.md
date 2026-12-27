@@ -2,6 +2,33 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.12] - 2026-12-27
+
+Spacron 6.0.12 makes it easier to see how much of each agent's limit is left. Every agent now has its own usage ring in the sidebar, and Settings lists all its pages in one place. Android moves to 1.0.15 with the same cleaner look.
+
+### Desktop
+
+- **A usage ring for each agent.** The rings at the bottom of the sidebar drain as you use up a limit. When an agent has both a short and a longer limit, each gets half of the ring. Hover to see every limit and what is left, or click to open that agent's own panel. An agent that is not connected or signed in shows an empty ring that tells you why.
+- **Settings pages in the sidebar.** Every page is listed under its section, and search finds pages by name. Many descriptions are shorter.
+- **Shorter bot setup.** A new bot needs only a name and a job. Agent, access, personality and the other choices are under **More options**.
+- **Simpler Arena judge.** Pick the judge from compact menus and search its models. The list shows only real models, without an "Agent default" entry.
+- **Tabs and labels that match.** Browser and editor tabs, status labels and the project picker share one compact style. A new browser tab opened in a bot chat stays with that chat.
+- **Cleaner wallpaper and light mode.** A custom wallpaper shows as clearly in every panel as it does in the left sidebar. Light mode is slightly brighter, and a dark wallpaper no longer turns its panels grey.
+- **Agents use the emulator you can see.** Agents are told to use the emulator inside Spacron instead of starting a separate one.
+
+### Fixed
+
+- **Arena names stay hidden.** The sidebar no longer gives away which agents are competing before you reveal them.
+- **Arena stays open.** Activating a workspace no longer closes the Arena view.
+- **Browser preview colours.** Page colours stay steady when a preview is restored.
+- **Holiday snow.** Settled snow forms one continuous bank across the panels and stays visible in Settings.
+
+### Android 1.0.15
+
+- **Usage shows what is left.** The Left and Used switch is gone. Every limit shows the percentage remaining.
+- **Matches the desktop.** Status labels are compact, and the top and bottom bars are solid so content no longer shows through them.
+- **Arena on your phone.** The judge list shows only real models, and long run details wrap so the full date is visible.
+
 ## [v6.0.11] - 2026-12-27
 
 Spacron 6.0.11 keeps your editor tabs and unsaved changes with the project or No Project chat where you opened them. You can also read a settled conversation without moving it back into your active list.
