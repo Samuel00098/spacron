@@ -1,7 +1,7 @@
 import { GROQ_READ_ALOUD_VOICES, GEMINI_READ_ALOUD_VOICES } from '$lib/stores/readAloud';
 import { useLocalSpeechModels } from '$lib/react/useLocalSpeechModels';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
-import { useEffect, useMemo, useRef, useState, useCallback, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, type CSSProperties } from 'react';
 import { useModalFocus } from '$lib/react/useModalFocus';
 import packageJson from '../../../../package.json';
 import { invoke } from '@tauri-apps/api/core';
@@ -266,29 +266,29 @@ const SHOW_CHAT_THREAD_SETTINGS = false;
 
 type Tab = SettingsTab | 'voice-history';
 
-const tabs: { id: Tab; label: string; kicker: string; description: string }[] = [
-  { id: 'project', label: 'Project', kicker: 'Project workspace', description: 'Per-project configuration, scripts, source control and rules.' },
-  { id: 'general', label: 'General', kicker: 'Editor and app', description: 'Editor behaviour and everyday app preferences.' },
-  { id: 'appearance', label: 'Appearance', kicker: 'Window and media', description: 'Visual style.' },
-  { id: 'browser', label: 'Browser', kicker: 'Web preview & navigation', description: 'Built-in browser preview, dev server defaults, and Design Mode preferences.' },
-  { id: 'models', label: 'AI Providers', kicker: 'Accounts and keys', description: 'Your agent accounts, plus the API keys Spacron’s own AI features use.' },
-  { id: 'voice-history', label: 'Voice history', kicker: 'Voice', description: 'Review voice history.' },
-  { id: 'voice', label: 'Voice', kicker: 'Transcription, conversation', description: 'Dictation, transcription and voice conversation.' },
-  { id: 'terminal', label: 'Terminal', kicker: 'Shell and rendering', description: 'Default shell and how terminals render.' },
-  { id: 'agents', label: 'Agents', kicker: 'Coding CLI tools', description: 'The coding CLI tools Spacron can launch.' },
-  { id: 'computer-agent', label: 'Computer agent', kicker: 'Experimental', description: 'Work-in-progress agent that works in your apps from the pill at the top of the screen.' },
-  { id: 'chat', label: 'Chat', kicker: 'Agent chat view', description: 'How the chat view of an agent terminal opens, looks and behaves.' },
-  { id: 'source-control', label: 'Source Control', kicker: 'GitHub and git', description: 'GitHub sign-in and source control provider choice.' },
-  { id: 'orchestrator', label: 'Orchestrator', kicker: 'Skills and learning', description: 'Orchestrator skills and what it learns.' },
-  { id: 'mcp', label: 'MCP & plugins', kicker: 'Tools and plugins', description: 'Tool servers and plugins available to your agents.' },
-  { id: 'stats', label: 'Usage', kicker: 'Model usage and cost', description: 'Token and cost analytics across the agents.' },
-  { id: 'operations', label: 'Operations', kicker: 'Local verification tools', description: 'Time Machine, project map, saved tests, Agent Arena, deployment and marketplace.' },
-  { id: 'shortcuts', label: 'Shortcuts', kicker: 'Keyboard map', description: 'Keyboard shortcuts across the app.' },
-  { id: 'automations', label: 'Automations', kicker: 'Scheduled agent work', description: 'Every scheduled automation in one place, plus how and when they run.' },
-  { id: 'bots', label: 'Bots', kicker: 'Agents outside projects', description: 'How bots run on this PC and on your box: schedules, permissions, tools and results.' },
-  { id: 'environments', label: 'Environments & access', kicker: 'Machines and sharing', description: 'Switch between this computer and remote Tailscale servers, and manage phone access.' },
-  { id: 'cleanup', label: 'Workspace Cleanup', kicker: 'Workspace Hygiene', description: 'Remove workspaces you’re done with and reclaim stale worktree resources.' },
-  { id: 'about', label: 'About', kicker: 'App and legal', description: 'Version, updates, companion app, legal notices, and resetting Spacron.' },
+const tabs: { id: Tab; label: string }[] = [
+  { id: 'project', label: 'Project' },
+  { id: 'general', label: 'General' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'browser', label: 'Browser' },
+  { id: 'models', label: 'AI Providers' },
+  { id: 'voice-history', label: 'Voice history' },
+  { id: 'voice', label: 'Voice' },
+  { id: 'terminal', label: 'Terminal' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'computer-agent', label: 'Computer agent' },
+  { id: 'chat', label: 'Chat' },
+  { id: 'source-control', label: 'Source Control' },
+  { id: 'orchestrator', label: 'Orchestrator' },
+  { id: 'mcp', label: 'MCP & plugins' },
+  { id: 'stats', label: 'Usage' },
+  { id: 'operations', label: 'Operations' },
+  { id: 'shortcuts', label: 'Shortcuts' },
+  { id: 'automations', label: 'Automations' },
+  { id: 'bots', label: 'Bots' },
+  { id: 'environments', label: 'Environments & access' },
+  { id: 'cleanup', label: 'Workspace Cleanup' },
+  { id: 'about', label: 'About' },
 ];
 
 /** Access, keys and tool servers: computer use may open these pages but not change them (docs/computer-use.md). */
@@ -460,7 +460,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'chat-diffs', tab: 'chat', section: 'Turn activity', label: 'Turn diffs', keywords: 'chat diff changes files edited' },
   { id: 'chat-prs', tab: 'chat', section: 'Turn activity', label: 'Opened pull requests', keywords: 'chat pr github ci checks' },
   { id: 'chat-links', tab: 'chat', section: 'Behavior', label: 'Link previews', keywords: 'chat links cards url' },
-  { id: 'chat-usage-continue', tab: 'chat', section: 'Behavior', label: 'Continue chats automatically when a usage limit resets', keywords: 'chat usage limit reset auto continue' },
+  { id: 'chat-usage-continue', tab: 'chat', section: 'Behavior', label: 'Continue when a usage limit resets', keywords: 'chat usage limit reset auto continue' },
   { id: 'chat-match-terminal', tab: 'chat', section: 'Appearance', label: 'Match terminal interface', keywords: 'chat terminal font colours colors theme' },
   { id: 'chat-contrast', tab: 'chat', section: 'Appearance', label: 'Contrast', keywords: 'chat brightness softer sharper text' },
   { id: 'chat-ci', tab: 'chat', section: 'Turn activity', label: 'CI result lines', keywords: 'chat ci checks github actions pull request' },
@@ -1015,7 +1015,7 @@ function LiveVoiceSection() {
             onChange={(event) => update({ ...settings, voice: event.target.value })} />}
         </div>
       </SettingRow>
-      <SettingRow title="Microphone" detail="Audio input device used for live voice calls (with echo cancellation and noise suppression).">
+      <SettingRow title="Microphone">
         <SelectField
           value={settings.deviceId ?? ''}
           options={[
@@ -1029,7 +1029,7 @@ function LiveVoiceSection() {
           ariaLabel="Live Voice microphone"
         />
       </SettingRow>
-      <SettingRow title="Push to talk" detail="Keep the microphone muted during live calls until you hold the Spacebar.">
+      <SettingRow title="Push to talk" detail="Hold Space to speak.">
         <Toggle
           label="Toggle live voice push to talk"
           checked={Boolean(settings.pushToTalk)}
@@ -1037,7 +1037,7 @@ function LiveVoiceSection() {
         />
       </SettingRow>
       {settings.provider === 'google' && (
-        <SettingRow title="See and control windows" detail="Ask Gemini Live to look at a window and use it for you. You allow each window first; pictures of it then go to Google until the call ends. Also needs Allow computer use in the Agents settings.">
+        <SettingRow title="See and control windows" detail="You allow each window first. Pictures of it go to Google until the call ends. Needs Allow computer use.">
           <Toggle
             label="Toggle live voice window control"
             checked={Boolean(settings.desktopControl)}
@@ -1049,7 +1049,7 @@ function LiveVoiceSection() {
         <LiveAgentVoice key={JSON.stringify(settings)} disabled={!modelAvailable || (requiresVoice && !settings.voice.trim())} preview={settings} />
       </SettingRow>
       {error && <p role="status" className="shell-hint">
-        {error.includes('No API key configured') ? 'Save a key for this provider under Settings → AI Providers.' : error.replace(/^Error: /, '')}
+        {error.includes('No API key configured') ? 'Save a key for this provider under Settings → Connections.' : error.replace(/^Error: /, '')}
       </p>}
       {!loading && !error && models.length === 0 && <p className="shell-hint">The provider returned no Realtime models.</p>}
     </Section>
@@ -1071,7 +1071,7 @@ function ReadAloudSection() {
     <Section title="Read aloud">
       <SettingRow
         title="Read agent completions aloud"
-        detail="Announce when an agent finishes, fails, or needs input."
+        detail="When an agent finishes, fails or needs you."
       >
         <Toggle label="Read completions aloud" checked={speakCompletions} onChange={speakAgentCompletions.set} />
       </SettingRow>
@@ -1085,9 +1085,9 @@ function ReadAloudSection() {
         />
       </SettingRow>
       {settings.engine === 'system' ? (
-        <div className="settings-action-row">
+        <SettingRow title="Preview">
           <button className="settings-secondary" onClick={previewReadAloud}>Test voice</button>
-        </div>
+        </SettingRow>
       ) : settings.engine === 'edge' ? (
         <ReadAloudEdgeSettings settings={settings} />
       ) : settings.engine === 'kokoro' ? (
@@ -1185,38 +1185,31 @@ function LocalModelCard({
   onDelete: (id: string) => void;
 }) {
   return (
-    <div className="local-model-card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <strong>{model.name} <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'normal' }}>({model.downloaded && model.downloaded_size_bytes ? formatBytes(model.downloaded_size_bytes) : model.size})</span></strong>
+    <div className="local-model-row">
+      <div>
+        <strong>{model.name} <span>({model.downloaded && model.downloaded_size_bytes ? formatBytes(model.downloaded_size_bytes) : model.size})</span></strong>
+        <p>{model.description}</p>
+      </div>
+      <div className="local-model-actions">
         {model.downloaded ? (
-          <span style={{ background: 'rgba(78, 201, 176, 0.1)', color: 'var(--success)', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>Ready / Offline</span>
+          <>
+            <span className="local-model-status ready">Ready</span>
+            <button type="button" className="settings-danger" onClick={() => onDelete(model.id)}>Delete</button>
+          </>
         ) : progressInfo ? (
-          <span style={{ color: 'var(--accent)', fontSize: '11px', fontWeight: 600 }}>Downloading...</span>
+          <>
+            <span className="local-model-status">{modelPhaseLabel(progressInfo.phase)} {Math.round(progressInfo.progress)}%</span>
+            <button type="button" className="settings-secondary" onClick={() => onCancel(model.id)}>Cancel</button>
+          </>
         ) : (
-          <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>Not installed</span>
+          <button type="button" className="settings-secondary" onClick={() => onDownload(model.id)}>Download</button>
         )}
       </div>
-      <p>{model.description}</p>
       {progressInfo && (
-        <div style={{ width: '100%', marginTop: '4px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-            <span>Phase: {modelPhaseLabel(progressInfo.phase)}</span>
-            <span>{Math.round(progressInfo.progress)}%</span>
-          </div>
-          <div style={{ height: '6px', width: '100%', background: 'var(--bg-active)', borderRadius: '3px', overflow: 'hidden' }}>
-            <div style={{ height: '100%', width: `${progressInfo.progress}%`, background: 'var(--accent)', transition: 'width 0.15s ease' }} />
-          </div>
+        <div className="local-model-progress">
+          <div><div style={{ width: `${progressInfo.progress}%` }} /></div>
         </div>
       )}
-      <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-        {model.downloaded ? (
-          <button type="button" className="settings-danger" style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '6px', width: 'auto' }} onClick={() => onDelete(model.id)}>Delete</button>
-        ) : progressInfo ? (
-          <button type="button" className="settings-secondary" style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '6px', width: 'auto' }} onClick={() => onCancel(model.id)}>Cancel</button>
-        ) : (
-          <button type="button" className="settings-primary" style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '6px', width: 'auto' }} onClick={() => onDownload(model.id)}>Download</button>
-        )}
-      </div>
     </div>
   );
 }
@@ -1692,7 +1685,7 @@ function JevConnectionSection() {
   return (
     <Section title="Jev decisions">
       <p className="shell-hint">
-        Fast, structured decisions for agent routing and status classification. Optional; built-in rules are used when off.
+        Optional. Faster agent routing and status decisions.
       </p>
       <SettingRow title="Answered by" detail="Select the service that powers Jev decisions.">
         <SelectField
@@ -1722,7 +1715,7 @@ function JevConnectionSection() {
       )}
       <SettingRow
         title="Let agents use Jev"
-        detail={`Adds a jev_classify tool to coding agents for quick categorization.${agentUsage && agentUsage.calls > 0
+        detail={`Adds a jev_classify tool to coding agents.${agentUsage && agentUsage.calls > 0
           ? ` Used ${agentUsage.calls} time${agentUsage.calls === 1 ? '' : 's'} (${agentUsage.inputTokens.toLocaleString()} tokens).`
           : ''}`}
       >
@@ -1803,7 +1796,7 @@ function CustomProvidersSection() {
   return (
     <Section title="Custom providers">
       <p className="shell-hint">
-        Connect any OpenAI-compatible endpoint. Keys are encrypted in your OS keychain.
+        Any OpenAI-compatible endpoint. Keys are encrypted.
       </p>
       {list.length > 0 && (
         <ul className="custom-provider-list">
@@ -1842,7 +1835,7 @@ function CustomProvidersSection() {
           <SettingRow title="Name">
             <input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. My Proxy" />
           </SettingRow>
-          <SettingRow title="API address" detail="The address that ends before /chat/completions, usually ending in /v1.">
+          <SettingRow title="API address" detail="Usually ends in /v1.">
             <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.example.com/v1" />
           </SettingRow>
           <SettingRow title="API key" detail={editing === 'new' ? undefined : 'Leave blank to keep the saved key.'}>
@@ -1936,7 +1929,7 @@ function MediaGenerationSection() {
     const fallback = kind === 'video' ? info?.videoDefault : info?.imageDefault;
     return (
       <>
-        <SettingRow title={kind === 'video' ? 'Video provider' : 'Image provider'} detail="Tried first; the others with a key are used if it is out of credit or not set up.">
+        <SettingRow title={kind === 'video' ? 'Video provider' : 'Image provider'} detail="Tried first. Others with a key are the fallback.">
           <SelectField value={chosen} options={options} onChange={(value) => update({ [field]: value } as Partial<MediaGenerationSettings>)}
             ariaLabel={`${kind} provider`} renderIcon={(id) => id === 'auto' ? null : providerIcon(id)} />
         </SettingRow>
@@ -1966,7 +1959,7 @@ function MediaGenerationSection() {
   return (
     <Section title="Image & video generation">
       <p className="shell-hint">
-        Generates media using your ChatGPT plan or API keys. Outputs save to the project&apos;s generations folder.
+        Uses your ChatGPT plan or API keys. Saved in the project&apos;s generations folder.
       </p>
       {providerRow('image')}
       {providerRow('video')}
@@ -3669,8 +3662,10 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
     return [selected ?? { id: refinementModel, label: refinementModel, description: '' }, ...models];
   }, [refinementModel, refinementProvider, providerLiveModels]);
 
-  useEffect(() => {
-    panelRef.current?.scrollTo({ top: 0 });
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    panel.scrollTop = 0;
   }, [activeTab]);
 
   // Load available shells once on mount
@@ -4311,10 +4306,8 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
           <main className={`settings-panel${userOnlyTabs.has(activeTab) ? ' user-only' : ''}`} data-tab={activeTab} ref={panelRef}>
             <div className="settings-topbar">
-              <div className="settings-breadcrumb">
-                <span>Settings</span>
-                <span className="settings-breadcrumb-divider">/</span>
-                <strong>{(activeTab === 'project' && currentSelectedProj?.name) || tabs.find((tab) => tab.id === activeTab)?.label}</strong>
+              <div className="settings-heading">
+                <h2><span className="settings-title-prefix">Settings / </span>{(activeTab === 'project' && currentSelectedProj?.name) || tabs.find((tab) => tab.id === activeTab)?.label}</h2>
               </div>
               <button className="settings-topbar-close agent-ok" type="button" onClick={onclose} aria-label="Close settings" title="Close settings (Esc)">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
@@ -4380,7 +4373,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   <SettingRow title="Show Workspace Snapshots" detail="Show snapshots tab in the sidebar activity bar">
                     <Toggle label="Toggle workspace snapshots" checked={currentShowSnapshotsTab} onChange={showSnapshotsTab.set} />
                   </SettingRow>
-                  <SettingRow title="Workspace cleanup" detail="Default rule for automatic worktree cleanup across workspaces">
+                  <SettingRow title="Workspace cleanup">
                     <StyledSelect<WorkspaceCleanupRule>
                       value={currentGlobalWorkspaceCleanupRule}
                       options={[
@@ -4392,7 +4385,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       ariaLabel="Workspace cleanup rule"
                     />
                   </SettingRow>
-                  <SettingRow title="Clean workspaces now" detail="Prune stale worktrees, orphan checkouts, and empty agent branches across all open projects">
+                  <SettingRow title="Clean workspaces now" detail="Removes stale worktrees and empty agent branches in open projects">
                     <button
                       type="button"
                       className="settings-action-btn"
@@ -4402,7 +4395,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       {cleaningAllWorkspaces ? 'Cleaning…' : 'Clean all workspaces'}
                     </button>
                   </SettingRow>
-                  <SettingRow title="Notifications" detail="System alerts for agent activity and process exits">
+                  <SettingRow title="Notifications">
                     <Toggle
                       label="Toggle notifications"
                       checked={currentNotifications}
@@ -4412,7 +4405,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       }}
                     />
                   </SettingRow>
-                  <SettingRow title="While you were away" detail="When you come back after 5 minutes or more, list what agents finished, what failed and what needs your answer">
+                  <SettingRow title="While you were away" detail="A summary of agent work after 5 minutes away">
                     <Toggle
                       label="Toggle the while you were away card"
                       checked={currentAwaySummary}
@@ -4466,7 +4459,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Default provider">
                   <SettingRow
                     title="Source control provider"
-                    detail="Primary provider used for cloning and publishing repositories."
+                    detail="For cloning and publishing."
                   >
                     <Dropdown
                       options={[
@@ -4711,7 +4704,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="AI commit message">
                   <SettingRow
                     title="Commit message agent"
-                    detail="The coding CLI agent used to inspect diffs and craft commit messages."
+                    detail="Writes commit messages from your diffs."
                   >
                     <Dropdown
                       options={commitAgentOptions}
@@ -4738,7 +4731,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
                   <SettingRow
                     title="Default base branch"
-                    detail="Target base branch for diff comparisons and pull requests."
+                    detail="For diffs and pull requests."
                   >
                     <input
                       type="text"
@@ -4751,7 +4744,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
                   <SettingRow
                     title="Branch prefix convention"
-                    detail="Default prefix used when creating new agent worktrees or branches."
+                    detail="For new agent branches."
                   >
                     <input
                       type="text"
@@ -4811,7 +4804,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       <button className="num-btn-reset" onClick={() => uiZoom.set(100)}>Reset</button>
                     </div>
                   </SettingRow>
-                  <SettingRow title="UI font size" detail={`${currentUiFontSize}px · editor and terminal stay unchanged`}>
+                  <SettingRow title="UI font size" detail={`${currentUiFontSize}px · app only`}>
                     <div className="num-control">
                       <button className="num-btn" onClick={() => uiFontSize.set(Math.max(12, currentUiFontSize - 1))} aria-label="Decrease UI font size">−</button>
                       <span className="num-val">{currentUiFontSize}px</span>
@@ -4819,7 +4812,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       <button className="num-btn-reset" onClick={() => uiFontSize.set(14)}>Reset</button>
                     </div>
                   </SettingRow>
-                  <SettingRow title="Match terminal font and color" detail="Use the terminal's font and text color across the whole app">
+                  <SettingRow title="Match terminal font and color">
                     <Toggle label="Match terminal font and color" checked={currentMatchTerminalFont} onChange={matchTerminalFont.set} />
                   </SettingRow>
                   <SettingRow title="Accent color" detail={currentAccentColor ? `${currentAccentColor} · custom` : `${defaultAccentColor} · theme default`}>
@@ -4904,7 +4897,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <AgentAccountsSection />
 
                 <Section title="API keys">
-                  <SettingRow title="Provider" detail="Powers inline completion, voice refinement, and media generation.">
+                  <SettingRow title="Provider" detail="For inline completion, voice and media.">
                     <SelectField value={provider} options={aiProviders.filter((item) => item.id !== 'local').map((item) => ({ id: item.id, label: item.label }))} onChange={(value) => setProvider(value as AiProviderId)} ariaLabel="AI provider connection" renderIcon={providerIcon} />
                   </SettingRow>
 
@@ -4983,12 +4976,9 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <MediaGenerationSection />
 
                 <Section title="Local Speech-to-Text (STT)">
-                  <div className="local-models-info">
-                    Offline Speech-to-Text models for private voice typing.
-                  </div>
-                  <div style={{ fontSize: '12px', background: 'rgba(78, 201, 176, 0.08)', color: 'var(--text-secondary)', padding: '8px 12px', borderRadius: '6px', marginTop: '8px', marginBottom: '12px', lineHeight: '1.5', border: '1px solid rgba(78, 201, 176, 0.15)' }}>
-                    ⚡ Runs natively via ONNX Runtime for fast, private offline transcription.
-                  </div>
+                  <p className="shell-hint">
+                    Private and offline.
+                  </p>
                   <div className="local-models-list">
                     {localModelsLoading && localModels.length === 0 ? (
                       <div style={{ color: 'var(--text-muted)', fontSize: '13px' }}>Loading catalog...</div>
@@ -5008,7 +4998,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 </Section>
                 <Section title="Local Text-to-Speech (TTS)">
                   <p className="shell-hint">
-                    Offline neural voices for private Read aloud playback.
+                    Private and offline.
                   </p>
                   <div className="local-models-list">
                     {localModels.filter(m => m.category === 'tts').map(model => (
@@ -5056,7 +5046,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   )}
                   <SettingRow
                     title="Smart voice detection"
-                    detail="Uses Silero VAD to detect speech and filter background noise."
+                    detail="Filters background noise."
                   >
                     <Toggle label="Toggle smart voice detection" checked={smartVad} onChange={smartVadEnabled.set} />
                   </SettingRow>
@@ -5065,13 +5055,13 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Dictation">
                   <SettingRow
                     title="Hotkey"
-                    detail={`Tap to speak, tap again or press Esc to finish, ${formatShortcutLabel('Ctrl+Esc')} to cancel.`}
+                    detail={`Tap to start and stop. ${formatShortcutLabel('Ctrl+Esc')} cancels.`}
                   >
                     <kbd>{formatShortcutLabel(findShortcutKeys(shortcuts, 'transcribeToTerminal'))}</kbd>
                   </SettingRow>
                   <SettingRow
                     title="Send after transcribing"
-                    detail="Automatically press Enter after dictating into a terminal."
+                    detail="Presses Enter in terminals."
                   >
                     <Toggle label="Toggle send after transcribing" checked={transcriptionSend} onChange={transcriptionAutoSend.set} />
                   </SettingRow>
@@ -5080,13 +5070,13 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Voice refinement">
                   <SettingRow
                     title="Refinement"
-                    detail="Uses the AI provider below to fix misheard terms, remove filler and make dictated text read well. Your dictated text is sent to that provider, or to another one you have set up if it fails."
+                    detail="Cleans up dictated text. The text is sent to the provider below, or to another you set up if it fails."
                   >
                     <Toggle label="Toggle voice refinement" checked={voiceRefinement} onChange={voiceRefinementEnabled.set} />
                   </SettingRow>
                   <SettingRow
                     title="Custom vocabulary"
-                    detail="Separate names and technical terms with commas. Use “heard phrase -> preferred spelling” to fix a recurring misrecognition."
+                    detail="Separate with commas. Use “heard -> correct” for fixes."
                   >
                     <input
                       value={vocabulary}
@@ -5111,7 +5101,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Notifications">
                   <SettingRow
                     title="Agent result nudge"
-                    detail="Play a chime when an agent completes or requires input."
+                    detail="A chime when an agent finishes or needs you."
                   >
                     <Toggle label="Toggle agent result nudge" checked={announceCompletions} onChange={announceAgentCompletions.set} />
                   </SettingRow>
@@ -5182,7 +5172,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       ariaLabel="Terminal cursor"
                     />
                   </SettingRow>
-                  <SettingRow title="Renderer" detail="Canvas is recommended. WebGL is faster; DOM provides software fallback.">
+                  <SettingRow title="Renderer" detail="Canvas is recommended.">
                     <SelectField
                       value={renderer}
                       options={[
@@ -5208,12 +5198,9 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
             {activeTab === 'agents' && (
               <>
                 <Section title="Folder trust">
-                  <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
-                    Allow supported agent CLIs to load project configurations without interactive prompts.
-                  </p>
                   <SettingRow
                     title="Trust this project when launching agents"
-                    detail={currentProjectId ? 'Saved separately for this project.' : 'Open a project to change its trust preference.'}
+                    detail={currentProjectId ? 'Agents load this project\'s settings without asking.' : 'Open a project to change this.'}
                   >
                     <Toggle
                       label="Trust this project when launching agents"
@@ -5300,12 +5287,9 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 </Section>}
 
                 <Section title="Power">
-                  <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
-                    Prevent your computer from going to sleep while agents are running.
-                  </p>
                   <SettingRow
                     title="Keep computer awake"
-                    detail="Keep awake continuously, only while agents work, or never."
+                   
                   >
                     <Dropdown
                       options={[
@@ -5387,19 +5371,19 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Browser">
                   <SettingRow
                     title="In-app browser"
-                    detail="Let structured chat, terminal agents, and built-in chat control Spacron's in-app Chromium browser."
+                    detail="Agents can control Spacron's browser."
                   >
                     <Toggle label="Toggle in-app browser control" checked={currentAgentPreviewBrowser} onChange={agentPreviewBrowser.set} />
                   </SettingRow>
                   <SettingRow
                     title="Show agent cursor"
-                    detail="Show where agents and bots move and click inside the browser."
+                   
                   >
                     <Toggle label="Show agent cursor" checked={currentShowAgentBrowserCursor} onChange={showAgentBrowserCursor.set} />
                   </SettingRow>
                   <SettingRow
                     title="Show browser in right sidebar"
-                    detail="Automatically snap the browser into the right sidebar when a project agent uses it. Turn off to let agents browse silently in the background."
+                    detail="When off, agents browse in the background."
                   >
                     <Toggle
                       label="Toggle auto-showing agent browser in right sidebar"
@@ -5416,7 +5400,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     detail={
                       computerUseAvailable === false
                         ? 'Not available in this session. On Linux, Wayland does not let one app control another: sign in with an X11 (Xorg) session to use it.'
-                        : `While off, desktop automation tools are disabled.${computerUseSetupHint()}`
+                        : `Agents can use your desktop apps.${computerUseSetupHint()}`
                     }
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -5455,7 +5439,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   {computerUseAvailable === true && currentComputerUse && (
                     <SettingRow
                       title="Full access"
-                      detail="Agents and chats use any window and do every step without asking. They still stop for payments, passwords and account access, blocked apps stay blocked, and Ctrl+Alt+Esc stops them."
+                      detail="Use any window without asking. Payments, passwords and account access still ask. Ctrl+Alt+Esc stops it."
                     >
                       <Toggle
                         label="Toggle full access for computer use"
@@ -5475,18 +5459,15 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 </Section>
 
                 <Section title="Agents">
-                  <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
-                    Manage discovered and authenticated agent CLIs on your PATH.
-                  </p>
                   <SettingRow
                     title="Token saver"
-                    detail="Make your subscription last: shorter agent instructions, frugal working habits and no follow-up suggestions. Applies to agents started from now on. Turning off MCP servers you don't use saves more."
+                    detail="Shorter instructions and no follow-up suggestions. Applies to newly started agents."
                   >
                     <Toggle label="Toggle token saver" checked={currentTokenSaver} onChange={tokenSaver.set} />
                   </SettingRow>
                   <SettingRow
                     title="Auto-compact"
-                    detail="Agents summarise their own conversation around this size, so later replies send less. Claude Code and Codex use it from their next start. In chat view, Pi and agents with /compact (such as OpenCode, Grok, Antigravity and Copilot) are compacted after a reply that ends over it."
+                    detail="Summarise the conversation at this size. Claude Code and Codex use it from their next start."
                   >
                     <LongChatLimitControl
                       store={autoCompactLimit}
@@ -5500,7 +5481,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </SettingRow>
                   <SettingRow
                     title="Auto-compact for Claude Code"
-                    detail="Give Claude Code its own size. It uses it from its next start; other agents keep the size above."
+                    detail="Applies from its next start."
                   >
                     <LongChatLimitControl
                       store={claudeAutoCompactLimit}
@@ -5514,13 +5495,13 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </SettingRow>
                   <SettingRow
                     title="Long conversation warning"
-                    detail="Warn on an agent pane when its conversation reaches this size, and offer a new chat. Agents that Auto-compact covers are not warned."
+                    detail="Offer a new chat at this size. Agents covered by Auto-compact are not warned."
                   >
                     <LongChatLimitControl />
                   </SettingRow>
                   <SettingRow
                     title="Agent status hooks"
-                    detail="Report when Claude Code turns complete or need user input."
+                    detail="Know when Claude Code finishes or needs you."
                   >
                     <Toggle
                       label="Enable Claude agent status hooks"
@@ -5530,7 +5511,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </SettingRow>
                   <SettingRow
                     title="Auto-generate tab titles"
-                    detail="Use the first prompt as a short agent title."
+                    detail="From the first prompt."
                   >
                     <Toggle
                       label="Auto-generate agent tab titles"
@@ -5544,7 +5525,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Codex">
                   <SettingRow
                     title="Run each Codex terminal on its own server"
-                    detail="Isolate Codex's app-server within its terminal on Windows."
+                    detail="Windows only."
                   >
                     <Toggle
                       label="Run each Codex terminal on its own server"
@@ -5554,7 +5535,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </SettingRow>
                   <SettingRow
                     title="Warn when a Codex tab may share a server"
-                    detail="Notify when running Codex without --no-daemon on Windows."
+                    detail="When Codex runs without --no-daemon on Windows."
                   >
                     <Toggle
                       label="Warn when a Codex tab may share a server"
@@ -5566,7 +5547,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
                 <Section title="Coding CLI agents">
                   <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
-                    Register custom agent CLIs to spawn them directly with automatic briefings.
+                    Add your own agent CLI.
                   </p>
 
                   <div className="agent-list">
@@ -5775,7 +5756,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Local ACP">
                   <SettingRow
                     title="Discover local ACP agents"
-                    detail="Checks installed agents for ACP periodically and adds compatible agents to Chat."
+                    detail="Adds compatible installed agents to Chat."
                   >
                     <Toggle
                       label="Enable local ACP agents"
@@ -5789,7 +5770,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   <AntigravityRuntimeRow />
                   {localAcpEntry ? (
                     <>
-                      <SettingRow title="Configure a local ACP command" detail="For agents that need a manual Chat entry point.">
+                      <SettingRow title="Configure a local ACP command">
                         <Dropdown
                           ariaLabel="Agent for a local ACP command"
                           value={localAcpEntry.command}
@@ -5801,7 +5782,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                         <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           <form
                             key={localAcpKey}
-                            style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', minWidth: 0 }}
+                            style={{ display: 'flex', gap: '8px', minWidth: 0 }}
                             onSubmit={(event) => {
                               event.preventDefault();
                               const command = new FormData(event.currentTarget).get('command');
@@ -5942,7 +5923,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                           ? `Update available: v${update.version}.`
                           : checking || checkingAgents
                             ? 'Checking for updates…'
-                            : updateMessage || 'Check for Spacron and coding agent updates.'
+                            : updateMessage || 'For Spacron and your coding agents.'
                     }
                   >
                     <div className="settings-about-actions">
@@ -5969,7 +5950,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
                   <SettingRow
                     title="Changelog"
-                    detail={`See what changed in v${packageJson.version} and earlier releases.`}
+                    detail={`Current version: v${packageJson.version}`}
                   >
                     <button
                       type="button"
@@ -5982,7 +5963,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
                   <SettingRow
                     title="Mobile app"
-                    detail="Connect to Spacron from your phone or tablet."
+                   
                   >
                     <div className="settings-about-actions">
                       <button
@@ -6017,7 +5998,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Legal">
                   <SettingRow
                     title="Privacy policy"
-                    detail="How Spacron handles your data. No account, no ads, and no analytics."
+                    detail="No account, ads or analytics."
                   >
                     <button
                       type="button"
@@ -6043,7 +6024,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
                   <SettingRow
                     title="Open source license"
-                    detail="Spacron is open source under the MIT License."
+                    detail="MIT License."
                   >
                     <button
                       type="button"
@@ -6058,7 +6039,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Maintenance">
                   <SettingRow
                     title="Factory reset"
-                    detail="Clear local Spacron data and restart setup. Your agent accounts and project folders are kept."
+                    detail="Clears Spacron data. Agent accounts and project folders are kept."
                   >
                     <button type="button" className="settings-danger" onClick={resetAllSettings}>Factory Reset</button>
                   </SettingRow>

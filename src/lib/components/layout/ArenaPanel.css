@@ -1,7 +1,9 @@
 .arena-panel { line-height: 1.5; overflow-wrap: anywhere; }
 .arena-panel .bots-header p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arena-panel fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.arena-panel #arena-name { display: block; margin: 8px 0 14px; padding: 10px; width: 100%; box-sizing: border-box; border: 0; border-radius: 8px; box-shadow: var(--surface-outline); color: inherit; background: var(--bg-secondary); }
+.arena-panel #arena-name { display: block; margin: 8px 0 14px; padding: 10px; width: 100%; box-sizing: border-box; border: 0; border-radius: 8px; box-shadow: var(--surface-outline); color: inherit; }
+.arena-panel #arena-name, .arena-prompt { background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+:root.light-theme .arena-panel #arena-name, :root.light-theme .arena-prompt { background: var(--major-panel-raised); }
 .arena-panel textarea {
   display: block;
   width: 100%;
@@ -17,7 +19,6 @@
 .arena-prompt {
   margin: 10px 0 20px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   box-shadow: var(--surface-outline);
 }
 .arena-prompt:focus-within { outline: 1px solid var(--accent); }
@@ -45,13 +46,15 @@
 .arena-panel textarea::placeholder, .arena-panel p { color: var(--text-muted); }
 .arena-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .arena-panel .arena-row + p { margin-top: 6px; }
+.arena-field { container: arena-field / inline-size; }
 .arena-slots {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 44px;
   margin-top: 16px;
 }
 .arena-slot {
+  position: relative;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -61,7 +64,49 @@
   background: color-mix(in srgb, var(--text-primary) 3.5%, transparent);
   box-shadow: var(--surface-outline);
 }
-.arena-slot .dd-trigger { height: 36px; }
+:root.light-theme .arena-slot { background: var(--major-panel-raised); }
+/* Every card after the first owns a separator. At a row break it sits
+   above the row, centered across the grid rather than outside the left edge. */
+.arena-vs {
+  position: absolute;
+  top: 50%;
+  left: -22px;
+  translate: -50% -50%;
+  color: var(--text-secondary);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+@container arena-field (width < 464px) {
+  .arena-vs { top: -22px; left: 50%; }
+}
+@container arena-field (width >= 464px) {
+  .arena-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .arena-slot:nth-child(odd) > .arena-vs { top: -22px; left: calc(100% + 22px); }
+}
+@container arena-field (width >= 718px) {
+  .arena-slots:not([data-count="2"], [data-count="4"]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    & > .arena-slot:nth-child(odd) > .arena-vs { top: 50%; left: -22px; }
+    & > .arena-slot:nth-child(3n + 1) > .arena-vs { top: -22px; left: calc(150% + 44px); }
+  }
+}
+.arena-slot-head { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0 4px; }
+.arena-slot-head > button { position: absolute; top: 0; right: 0; }
+.arena-slot-logo {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-muted);
+  font-size: 22px;
+}
+.arena-slot-logo.is-empty { background: transparent; box-shadow: inset 0 0 0 1px var(--border); }
+#app .arena-slot-logo .bots-agent-mark { width: 32px; height: 32px; }
+.arena-slot .dropdown, .arena-slot .dd-trigger { width: 100%; box-sizing: border-box; }
+.arena-slot .dd-trigger { height: 36px; justify-content: space-between; }
 .arena-slot .bots-subtle { padding: 0 4px; color: var(--text-muted); }
 .arena-footer { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); gap: 16px; }
 .arena-footer label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; color: var(--text-secondary); }
@@ -88,7 +133,7 @@
 .arena-chat > header span, .arena-chat > header small { color: var(--text-muted); }
 .arena-chat > header small { margin-left: auto; }
 .arena-chat > p { padding: 0 16px; }
-.arena-match { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--text-primary); background: var(--app-surface); border-radius: var(--bento-radius, 16px); }
+.arena-match { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--text-primary); background: var(--app-surface); }
 .arena-match-heading strong { flex: 1; }
 .arena-match-heading button { background: var(--bg-secondary); color: inherit; border: none; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
 .arena-match-heading button:hover { background: var(--bg-hover); }
@@ -281,3 +326,19 @@
 
 .arena-reveal { border: none; border-radius: 7px; padding: 6px 12px; font-weight: 600; background: var(--accent); color: var(--on-accent, #000); cursor: pointer; }
 .arena-reveal:disabled { background: var(--bg-secondary); color: var(--text-muted); cursor: default; }
+
+/* On the user's own image, let the panel's glass (Settings > Panel opacity) show
+   through. The judge dialog and the website preview stay solid. */
+html.has-bg-media .arena-match { background: transparent; }
+html.has-bg-media .arena-chat,
+html.has-bg-media .arena-layout-toggle,
+html.has-bg-media .arena-match-heading button,
+html.has-bg-media .arena-compare > button,
+html.has-bg-media .arena-controls button:not(.dd-trigger):not(.dd-item):not([aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+html.has-bg-media .arena-match-heading button:hover,
+html.has-bg-media .arena-compare > button:hover,
+html.has-bg-media .arena-controls button:not(.dd-trigger):not(.dd-item):not([aria-pressed="true"]):hover {
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+}

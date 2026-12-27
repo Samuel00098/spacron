@@ -340,11 +340,7 @@ function AgentRowView({
         <div className="agents-row-meta">
           <div className="agents-row-name-row">
             <span className="agents-row-name" title={row.note}>{row.name}</span>
-            {row.isBuiltin ? (
-              <span className="agents-row-badge">Built-in</span>
-            ) : (
-              <span className="agents-row-badge custom">Custom</span>
-            )}
+            {!row.isBuiltin && <span className="agents-row-badge custom">Custom</span>}
             {!row.hidden && row.detected?.installed && (
               <AgentUpdateButton command={row.command} name={row.name} />
             )}

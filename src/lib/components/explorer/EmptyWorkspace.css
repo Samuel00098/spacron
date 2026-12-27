@@ -8,7 +8,7 @@
   height: 100%;
   padding: 32px 16px;
   text-align: center;
-  background: var(--sidebar-bg);
+  background: transparent;
   color: var(--text-secondary);
   user-select: none;
   gap: 16px;

@@ -437,7 +437,7 @@ export default function WorkspaceCleanupSection({ onCloseSettings }: { onCloseSe
           <div className="settings-control-row">
             <div className="settings-control-copy">
               <span>Delete workspaces you're done with</span>
-              <small>Free up disk space and reduce clutter by removing workspaces you no longer need.</small>
+              <small>Frees up disk space.</small>
             </div>
             <div className="settings-control">
               <button
@@ -490,7 +490,7 @@ export default function WorkspaceCleanupSection({ onCloseSettings }: { onCloseSe
 
         <div className="settings-card-body">
           <p className="shell-hint">
-            Workspaces are cleaned automatically when Spacron starts, or run rules immediately.
+            Runs when Spacron starts.
           </p>
           {/* Rule 1: Delete merged */}
           <div className="settings-control-row">
@@ -499,7 +499,7 @@ export default function WorkspaceCleanupSection({ onCloseSettings }: { onCloseSe
                 <span>Delete merged workspaces</span>
                 <span className="cleanup-recommended-badge">Recommended</span>
               </div>
-              <small>Automatically delete workspaces whose branches have been merged into the default branch.</small>
+              <small>Branch already merged into the default branch.</small>
             </div>
             <div className="settings-control">
               <button
@@ -522,7 +522,7 @@ export default function WorkspaceCleanupSection({ onCloseSettings }: { onCloseSe
           <div className="settings-control-row">
             <div className="settings-control-copy">
               <span>Delete unchanged workspaces</span>
-              <small>Delete workspaces that have no uncommitted changes and no unique commits.</small>
+              <small>No uncommitted changes and no unique commits.</small>
             </div>
             <div className="settings-control">
               <button
@@ -545,7 +545,7 @@ export default function WorkspaceCleanupSection({ onCloseSettings }: { onCloseSe
           <div className="settings-control-row">
             <div className="settings-control-copy">
               <span>Delete inactive workspaces</span>
-              <small>Delete workspaces that haven't been modified in the specified timeframe.</small>
+              <small>No changes for the number of days you pick.</small>
             </div>
             <div className="settings-control">
               <button
@@ -663,7 +663,7 @@ export default function WorkspaceCleanupSection({ onCloseSettings }: { onCloseSe
             <div className="settings-control-copy">
               <span>Always kept</span>
               <small>
-                Pinned workspaces, running agents or terminals, unsaved editor changes, uncommitted changes, unpushed commits.
+                Pinned, running, or with unsaved, uncommitted or unpushed work.
               </small>
             </div>
             <div className="settings-control">
@@ -675,7 +675,7 @@ export default function WorkspaceCleanupSection({ onCloseSettings }: { onCloseSe
             <div className="settings-control-copy">
               <span>Keep workspaces with ignored files</span>
               <small>
-                Prevent deletion if workspace contains untracked files matching .gitignore patterns (e.g. .env, local secrets).
+                Such as .env files.
               </small>
             </div>
             <div className="settings-control">

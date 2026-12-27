@@ -1989,7 +1989,8 @@ export default function AppShell() {
   // Beyond this width only the fluid stage grows. Keep the snapshot stable
   // so dragging the window doesn't re-render the entire shell on every pixel.
   const stageMinWidth = wideRightSidebar ? 320 : STAGE_MIN_WIDTH;
-  const gutters = 16 + (leftDrawerOpen ? 20 : 0) + (rightSidebarOpen ? 20 : 0);
+  // The frame has no gutters, only a hairline beside each open drawer.
+  const gutters = (leftDrawerOpen ? 1 : 0) + (rightSidebarOpen ? 1 : 0);
   const fitWidth = Math.ceil((zoom / 100) * Math.max(
     640,
     gutters + stageMinWidth + (leftDrawerOpen ? layoutState.leftPanelWidth : 0)
@@ -2023,8 +2024,7 @@ export default function AppShell() {
   }, [auxPanelWidth, layoutState.sidebarVisible, layoutState.leftPanelWidth, visiblePanels.length, windowWidth, zoom]);
 
   // Drawer widths as rendered: the saved widths, squeezed only when the window
-  // is too narrow to also give the stage a usable width. Gutters are the 20px
-  // outer margin beside each open drawer plus the stage's 8px on each side.
+  // is too narrow to also give the stage a usable width.
   const { left: leftPanelWidthFit, right: rightDrawerWidthFit } = fitDrawerWidths({
     available: windowWidth / (zoom / 100) - gutters,
     left: layoutState.leftPanelWidth,
@@ -2183,7 +2183,7 @@ export default function AppShell() {
   // --- Right sidebar tabs ----------------------------------------------------
   // The sidebar holds a row of tabs, each one an instance of a surface; the
   // same surface may be open in several tabs. "+" opens the surface menu, and
-  // with no tabs the body shows the centred "Open a surface" list instead.
+  // with no tabs the body shows the centred "Open a tool" list instead.
   // Tabs are the view; the layout stores still say which surface is showing,
   // so shortcuts, agents and project restores keep working: when the stores
   // move to a surface on their own, the matching tab is selected (or added).
@@ -2793,7 +2793,7 @@ export default function AppShell() {
   function renderRightSurfacePicker() {
     return (
       <div className="right-surface-picker" tabIndex={-1} ref={focusOnMount} onKeyDown={handleSurfaceKey}>
-        <div className="right-surface-picker-title" id="right-surface-picker-title">Open a surface</div>
+        <div className="right-surface-picker-title" id="right-surface-picker-title">Open a tool</div>
         <ul className="right-surface-list" role="menu" aria-labelledby="right-surface-picker-title">
           {renderSurfaceList('right-surface-item')}
         </ul>
@@ -2813,7 +2813,7 @@ export default function AppShell() {
         <ul
           className="right-surface-menu"
           role="menu"
-          aria-label="Open a surface"
+          aria-label="Open a tool"
           tabIndex={-1}
           ref={focusOnMount}
           onKeyDown={handleSurfaceKey}
@@ -3055,8 +3055,8 @@ export default function AppShell() {
                 const rect = event.currentTarget.getBoundingClientRect();
                 setSurfaceMenuAnchor((current) => (current ? null : rect));
               }}
-              title="Open a surface"
-              aria-label="Open a surface"
+              title="Open a tool"
+              aria-label="Open a tool"
               aria-haspopup="menu"
               aria-expanded={surfaceMenuAnchor !== null}
             >
@@ -3071,8 +3071,22 @@ export default function AppShell() {
             onClick={() => setExpandRight((value) => !value)}
           >
             <Icon>{rightExpanded
-              ? <path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6" />
-              : <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />}
+              ? (
+                <>
+                  <polyline points="4 14 10 14 10 20" />
+                  <polyline points="20 10 14 10 14 4" />
+                  <line x1="14" y1="10" x2="21" y2="3" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </>
+              )
+              : (
+                <>
+                  <polyline points="15 3 21 3 21 9" />
+                  <polyline points="9 21 3 21 3 15" />
+                  <line x1="21" y1="3" x2="14" y2="10" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </>
+              )}
             </Icon>
           </button>
           <button
@@ -5003,9 +5017,9 @@ export default function AppShell() {
             <div
               className={`app-body rooms-workspace${resizing ? ' resizing' : ''}`}
               style={{
-                '--left-nav-space': `${leftDrawerOpen ? leftPanelWidthFit + 20 : 0}px`,
+                '--left-nav-space': `${leftDrawerOpen ? leftPanelWidthFit : 0}px`,
                 '--right-drawer-space': `${
-                  rightSidebarOpen && !botsLayerOpen ? rightDrawerWidthFit + 20 : 0
+                  rightSidebarOpen && !botsLayerOpen ? rightDrawerWidthFit : 0
                 }px`,
               } as React.CSSProperties}
             >

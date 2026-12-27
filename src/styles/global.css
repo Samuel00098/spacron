@@ -47,7 +47,7 @@
 }
 
 /* ── App surface: the one colour for every panel, room, modal and menu ──────
-   The default dark and light surfaces are #101010 and #efefef. The RGB
+   The default dark and light surfaces are #101010 and #f5f5f6. The RGB
    channels also support rgba(var(--app-surface-rgb), a) for translucent fills.
    Consumers:
    --major-panel-surface (rooms, side panels, prompt bar), --surface-menu
@@ -62,7 +62,7 @@
 
 :root.light-theme {
   color-scheme: light;
-  --app-surface-base-rgb: 239, 239, 239;
+  --app-surface-base-rgb: 245, 245, 246;
   --chat-surface-ink: #171717;
   --chat-surface-muted: #495467;
 }
@@ -445,6 +445,8 @@ html.bg-palette-light:not(.has-bg-media) {
   --bento-gap:       12px;
   --bento-padding:   12px;
   --bento-radius:    16px;
+  /* The app frame (sidebar, main area, docks) is one flat surface: no corners. */
+  --frame-radius:    0px;
 
   /* ── Liquid Glass (Apple-inspired) ───────── */
   --glass-blur:        40px;
@@ -1206,6 +1208,10 @@ input:where(:not([type='range'])):focus {
     rgba(var(--panel-tint-rgb), var(--panel-tint)) !important;
 }
 
+:root:not(.light-theme) .agent-black-glyph {
+  filter: invert(1);
+}
+
 /* The title bar is a strip, not a panel — it runs the full width of the window
    directly against the wallpaper, so a full-strength panel tint reads as a
    heavy black band across the top. It takes the same tint at roughly half
@@ -1885,14 +1891,17 @@ input[type='range']::-webkit-slider-thumb:active {
    not pure white. */
 :root {
   --major-panel-surface: var(--app-surface);
+  /* The sidebar and titlebar: the same surface, one shade down. */
+  --app-chrome-surface: color-mix(in srgb, var(--app-surface) 64%, #000);
   --major-panel-rim: transparent;
   --major-panel-shadow: 0 0 0 0 transparent;
 }
 
 :root.light-theme {
   --major-panel-surface: var(--app-surface);
+  --app-chrome-surface: color-mix(in srgb, var(--app-surface) 96%, #000);
   /* Tiles and cards sitting ON a panel: a hair lighter, still off-white. */
-  --major-panel-raised: #fbfbfa;
+  --major-panel-raised: #ffffff;
 }
 
 :root .app-shell .room-panel,
@@ -1900,6 +1909,10 @@ input[type='range']::-webkit-slider-thumb:active {
 :root .app-shell .right-utility-panel,
 :root .floating-prompt-shell .floating-prompt-bar:not(.voice-active):not(.transcribing) {
   background: var(--major-panel-surface) !important;
+}
+
+.app-shell .left-utility-panel {
+  --major-panel-surface: var(--app-chrome-surface);
 }
 
 :root .app-shell .room-panel,
@@ -2066,7 +2079,6 @@ html:root.has-bg-media :is(
   .titlebar .update-center-popover,
   .titlebar .titlebar-layout-popover,
   .search-results-dropdown,
-  .usage-panel,
   .usage-detail-popover,
   .app-shell .chat-mode-file-mentions,
   .chat-mode-thread-picker,
@@ -2227,7 +2239,6 @@ html:root.has-bg-media .settings-modal.settings-page .settings-sidebar {
 html:root.has-bg-media .settings-modal.settings-page .settings-body::before {
   content: '';
   grid-area: 1 / 2;
-  border-radius: 10px;
   backdrop-filter: var(--wallpaper-glass-filter);
   -webkit-backdrop-filter: var(--wallpaper-glass-filter);
 }
@@ -2275,8 +2286,7 @@ html:root.has-bg-media .app-shell :is(
   -webkit-backdrop-filter: none !important;
   isolation: isolate;
   will-change: auto;
-  /* The layers paint this glass themselves, so they need the panels' corners. */
-  border-radius: var(--bento-radius, 16px);
+  border-radius: var(--frame-radius, 0px);
 }
 html:root.has-bg-media .app-shell :is(
   .room-panel,

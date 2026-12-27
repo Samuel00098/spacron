@@ -13,7 +13,7 @@
      flat and outline-free like them. */
   background: var(--major-panel-surface, var(--bg-secondary));
   border: 1px solid transparent;
-  border-radius: var(--bento-radius, 16px);
+  border-radius: var(--frame-radius, 0px);
   box-shadow: none;
 }
 

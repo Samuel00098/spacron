@@ -65,8 +65,9 @@ function glyph(char: string, size = 14): ReactNode {
 // background shows through transparent pixels, so these need a light-on-dark or
 // dark-on-light glyph rather than relying on `currentColor` — every icon in the
 // bundle is one of those.
-function bundleMark(file: string): ReactNode {
-  return <img src={`/agent-icons/${file}`} alt="" draggable={false} />;
+// `blackGlyph` marks a bare black logo, which the dark theme turns white.
+function bundleMark(file: string, blackGlyph = false): ReactNode {
+  return <img className={blackGlyph ? 'agent-black-glyph' : undefined} src={`/agent-icons/${file}`} alt="" draggable={false} />;
 }
 
 // Anthropic Claude — radial sunburst.
@@ -262,7 +263,7 @@ const BRANDS: Record<string, AgentBrand> = {
   traecli: { color: MONO, mark: bundleMark('trae.png') },
   mimo: { color: MONO, mark: bundleMark('mimo-code.png') },
   'prime-agent': { color: MONO, mark: bundleMark('prime-agent.png') },
-  kilo: { color: MONO, mark: bundleMark('kilo.png') },
+  kilo: { color: MONO, mark: bundleMark('kilo.png', true) },
   'kiro-cli': { color: MONO, mark: bundleMark('kiro.png') },
   auggie: { color: MONO, mark: bundleMark('aug.png') },
   // Codebuff and Freebuff are one product (Freebuff is Codebuff's free tier),

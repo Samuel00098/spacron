@@ -2,8 +2,7 @@
    Two stacked rows; the reset countdown sits inside the bar.
 
    Carries no positioning of its own; it renders inside whichever surface lists
-   it. It inherits the `usage` query container from `.usage-panel`, so the
-   narrow-rail steps below are asking the sidebar's width — not the window's. */
+   it. */
 
 .usage-meter {
   display: grid;
@@ -129,31 +128,4 @@
 
 .usage-meter[data-severity='critical'] .usage-meter-remaining {
   color: var(--error, #c74e39);
-}
-
-/* ── Narrow rail ─────────────────────────────────────────────────────────
-   Each part owns its own row, so nothing here has to be dropped to make the
-   rail's 180px minimum: the label truncates, and the bar
-   and its percentage — the answer the meter exists to give — are never the
-   things that give way. Only the type steps down. */
-
-@container usage (max-width: 250px) {
-  .usage-meter {
-    gap: 3px;
-  }
-
-  .usage-meter-label {
-    font-size: 11px;
-  }
-
-}
-
-@container usage (max-width: 212px) {
-  .usage-meter-label {
-    font-size: 10.5px;
-  }
-
-  .usage-meter-remaining {
-    font-size: 11.5px;
-  }
 }

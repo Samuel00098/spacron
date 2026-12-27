@@ -10,19 +10,18 @@
 
 /* Settings > Bots > About you: who reads it, said up front. */
 .about-you-shared {
-  margin: 0 18px 12px;
+  margin: 0 20px 12px;
   padding: 10px 12px;
   border-radius: 10px;
   font-size: 12px;
   line-height: 1.55;
   color: var(--text-secondary);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
 }
 .about-you-shared strong { color: var(--text-primary); }
 .about-you-shared ul { margin: 6px 0; padding-left: 18px; }
 .about-you-shared li + li { margin-top: 2px; }
 .settings-card-body > .about-you-input {
   width: auto;
-  margin-inline: 18px;
+  margin-inline: 20px;
 }

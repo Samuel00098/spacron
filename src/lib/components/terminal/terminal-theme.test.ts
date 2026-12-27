@@ -32,12 +32,12 @@ describe('terminal-theme', () => {
 
   describe('resolveTerminalBackground', () => {
     it('returns transparent rgba using light default RGB for canvas and dom renderers', () => {
-      expect(resolveTerminalBackground(true, 'canvas')).toBe('rgba(239, 239, 239, 0)');
-      expect(resolveTerminalBackground(true, 'dom')).toBe('rgba(239, 239, 239, 0)');
+      expect(resolveTerminalBackground(true, 'canvas')).toBe('rgba(245, 245, 246, 0)');
+      expect(resolveTerminalBackground(true, 'dom')).toBe('rgba(245, 245, 246, 0)');
     });
 
     it('returns opaque rgb using light default RGB for webgl renderer', () => {
-      expect(resolveTerminalBackground(true, 'webgl')).toBe('rgb(239, 239, 239)');
+      expect(resolveTerminalBackground(true, 'webgl')).toBe('rgb(245, 245, 246)');
     });
 
     it('returns transparent rgba using dark default RGB for canvas and dom renderers', () => {
@@ -55,19 +55,19 @@ describe('terminal-theme', () => {
     });
 
     it('rejects mismatched-luminance CSS RGB values during theme transitions', () => {
-      expect(resolveTerminalBackground(true, 'canvas', '16, 16, 16')).toBe('rgba(239, 239, 239, 0)');
-      expect(resolveTerminalBackground(false, 'canvas', '239, 239, 239')).toBe('rgba(16, 16, 16, 0)');
+      expect(resolveTerminalBackground(true, 'canvas', '16, 16, 16')).toBe('rgba(245, 245, 246, 0)');
+      expect(resolveTerminalBackground(false, 'canvas', '245, 245, 246')).toBe('rgba(16, 16, 16, 0)');
     });
   });
 
   describe('buildTerminalThemePalette', () => {
     it('builds high-contrast dark ink palette for light theme', () => {
-      const theme = buildTerminalThemePalette(true, 'rgba(239, 239, 239, 0)');
+      const theme = buildTerminalThemePalette(true, 'rgba(245, 245, 246, 0)');
       expect(theme).toMatchObject({
-        background: 'rgba(239, 239, 239, 0)',
+        background: 'rgba(245, 245, 246, 0)',
         foreground: '#171717',
         cursor: '#171717',
-        cursorAccent: '#efefef',
+        cursorAccent: '#f5f5f6',
         selectionBackground: 'rgba(0, 0, 0, 0.18)',
         selectionInactiveBackground: 'rgba(0, 0, 0, 0.10)',
         red: '#c42b2b',
@@ -82,8 +82,8 @@ describe('terminal-theme', () => {
       });
     });
 
-    it('ensures every light palette foreground and ANSI color meets >= 4.5 contrast on #efefef', () => {
-      const theme = buildTerminalThemePalette(true, 'rgba(239, 239, 239, 0)');
+    it('ensures every light palette foreground and ANSI color meets >= 4.5 contrast on #f5f5f6', () => {
+      const theme = buildTerminalThemePalette(true, 'rgba(245, 245, 246, 0)');
       const colorKeys = [
         'foreground',
         'cursor',
@@ -108,7 +108,7 @@ describe('terminal-theme', () => {
       for (const key of colorKeys) {
         const value = theme[key];
         expect(value).toBeTruthy();
-        expect(contrastRatio('#efefef', value as string)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio('#f5f5f6', value as string)).toBeGreaterThanOrEqual(4.5);
       }
     });
 

@@ -421,7 +421,7 @@ export default function ConnectionsSettings() {
               <span className="conn-pill">Local</span>
               {localTailscaleIp && <span className="conn-pill is-tailscale">Tailscale · {localTailscaleIp}</span>}
             </div>
-            <small>Run terminals, files, and agents directly on this machine.</small>
+            <small>Runs everything on this machine.</small>
           </div>
           <div className="conn-env-actions">
             {!active ? (
@@ -725,7 +725,7 @@ export default function ConnectionsSettings() {
           <>
             <Row
               title="Allow phones to connect"
-              detail="Opens an encrypted TLS connection on your local network and Tailscale so the Spacron phone app can reach your agents. Off by default."
+              detail="Lets the phone app connect over your local network and Tailscale. Encrypted."
             >
               <Toggle
                 label="Allow phones to connect"
@@ -796,9 +796,9 @@ export default function ConnectionsSettings() {
                   title="Pair a phone"
                   detail={
                     phoneListening
-                      ? 'Shown in the list below. Generates a one-time QR key for that phone only; treat it like a password.'
+                      ? 'A one-time QR key. Treat it like a password.'
                       : portConflict
-                        ? 'Unavailable while another Spacron instance holds the port. Close the other instance and retry above to generate a pairing code here.'
+                        ? 'Another Spacron is using the port. Close it and retry above.'
                         : 'Waiting for the local phone gateway to start listening.'
                   }
                 >
@@ -850,7 +850,7 @@ export default function ConnectionsSettings() {
             {phoneListening && phoneStatus?.fingerprint && (
               <Row
                 title="TLS certificate fingerprint"
-                detail="Pinned automatically by your phone when you scan the pairing code."
+               
               >
                 <div className="conn-fingerprint">
                   <code>{phoneStatus.fingerprint.slice(0, 23)}…</code>

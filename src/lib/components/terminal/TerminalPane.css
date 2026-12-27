@@ -8,7 +8,7 @@
   /* Flat and outline-free like the rooms (global.css "Flat edges"): the
      border keeps its 1px width so nothing shifts, but draws nothing. */
   border: 1px solid transparent;
-  border-radius: var(--bento-radius, 12px);
+  border-radius: var(--frame-radius, 0px);
   box-shadow: none;
   transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out);
 }

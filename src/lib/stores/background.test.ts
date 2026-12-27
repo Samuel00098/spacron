@@ -108,8 +108,8 @@ describe('user background vs theme background', () => {
       theme.switchPresetTheme('forge-light', false);
       await Promise.resolve();
       expect(dom.hasClass('light-theme')).toBe(true);
-      expect(dom.property('--wallpaper-tint-rgb')).toBe('204, 226, 228');
-      expect(dom.property('--wallpaper-tint-light-rgb')).toBe('204, 226, 228');
+      expect(dom.property('--wallpaper-tint-rgb')).toBe('222, 244, 246');
+      expect(dom.property('--wallpaper-tint-light-rgb')).toBe('222, 244, 246');
       expect(dom.property('--wallpaper-tint-dark-rgb')).toBe('18, 45, 47');
 
       theme.switchPresetTheme('forge-dark', false);

@@ -149,7 +149,7 @@ function themeTokens(glass = false): Record<string, string> {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   const light = document.documentElement.classList.contains('light-theme');
-  const background = v('--app-surface', light ? '#efefef' : '#101010');
+  const background = v('--app-surface', light ? '#f5f5f6' : '#101010');
   const menu = v('--surface-menu', background);
   const foreground = v('--chat-surface-ink', light ? '#171717' : '#f4f4f5');
   const themeAccent = v('--accent', '#7c6af7');

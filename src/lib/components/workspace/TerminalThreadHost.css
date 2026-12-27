@@ -10,7 +10,7 @@
   min-height: 0;
   overflow: hidden;
   pointer-events: auto;
-  border-radius: var(--bento-radius, 16px);
+  border-radius: var(--frame-radius, 0px);
   background: var(--major-panel-surface, var(--bg-secondary));
 }
 

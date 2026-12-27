@@ -37,9 +37,9 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 }
 
 export const ACCESS_OPTIONS: { value: BotAccess; label: string; detail: string }[] = [
-  { value: 'research', label: 'Read and research', detail: 'Reads, searches the web and uses connectors. Never writes files; the result is in the run output.' },
-  { value: 'folder', label: 'Work in its folder', detail: 'Also creates and edits files, inside its own home folder only.' },
-  { value: 'full', label: 'Full access', detail: 'Everything, including running commands, with no approvals. Only for jobs you trust.' },
+  { value: 'research', label: 'Read and research', detail: 'Searches the web and uses connectors. Never writes files.' },
+  { value: 'folder', label: 'Work in its folder', detail: 'Also edits files, in its own folder only.' },
+  { value: 'full', label: 'Full access', detail: 'Runs commands with no approvals. Only for jobs you trust.' },
 ];
 
 /** Settings > Bots: how bots run, wherever they live. */
@@ -56,17 +56,17 @@ export default function BotSettingsSection({ onOpenBots }: { onOpenBots?: () => 
     <AboutYouSection />
 
     <Section title="Scheduling">
-      <Row title="Run bots on schedule" detail="When off, no bot starts on its own, on this PC or on a box. Run now still works.">
+      <Row title="Run bots on schedule" detail="Run now still works when this is off.">
         <Toggle label="Run bots on schedule" checked={settings.enabled} onChange={(enabled) => updateBotSettings({ enabled })} />
       </Row>
-      <Row title="Catch up missed runs" detail="If a scheduled time passed while the computer couldn't run it, the run can still start this long afterwards.">
+      <Row title="Catch up missed runs" detail="If the computer couldn't run it on time.">
         <Dropdown ariaLabel="Catch up missed bot runs" value={String(settings.catchUpMinutes)} onChange={(v) => updateBotSettings({ catchUpMinutes: Number(v) })}
           options={[{ value: '0', label: 'Never' }, { value: '15', label: 'Within 15 minutes' }, { value: '60', label: 'Within 1 hour' }, { value: '240', label: 'Within 4 hours' }]} />
       </Row>
-      <Row title="Stop a run after" detail="A run still going after this long is stopped, so a stuck bot can't burn through your usage. Choose any time from 1 minute to 12 hours.">
+      <Row title="Stop a run after" detail="1 minute to 12 hours.">
         <RunLimitControl ariaLabel="Stop a bot run after" value={settings.maxRunMinutes} onChange={(maxRunMinutes) => updateBotSettings({ maxRunMinutes })} />
       </Row>
-      <Row title="Time zone" detail="Schedules follow this computer's time zone, also for bots on a box.">
+      <Row title="Time zone" detail="Also used for bots on a box.">
         <span className="automation-settings-value">{timezone}</span>
       </Row>
     </Section>
@@ -76,23 +76,23 @@ export default function BotSettingsSection({ onOpenBots }: { onOpenBots?: () => 
         <Dropdown menuClassName="user-only" ariaLabel="Default bot access" value={settings.defaultAccess} onChange={(v) => updateBotSettings({ defaultAccess: v as BotAccess })}
           options={ACCESS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
       </Row>
-      <Row userOnly title="Spacron tools for bots on this PC" detail="Gives bots on this PC Spacron's own MCP server (spacron-mcp) next to your connectors. Bots on a box don't get it: it's served by this app, which isn't there while the laptop is closed.">
+      <Row userOnly title="Spacron tools for bots on this PC" detail="Adds Spacron's own MCP server. Not available to bots on a box.">
         <Toggle label="Spacron tools for bots on this PC" checked={settings.spacronTools} onChange={(spacronTools) => updateBotSettings({ spacronTools })} />
       </Row>
-      <Row title="Connectors" detail="Bots use the MCP servers from Settings > MCP & plugins. On a box, connectors you signed in to through Spacron are left out, because their sign-in lives in this app.">
+      <Row title="Connectors" detail="From MCP & plugins. Ones signed in through Spacron stay on this PC.">
         <span className="automation-settings-value">Per bot</span>
       </Row>
     </Section>
 
     <Section title="Chat">
       <ChatAppearanceRows appearance={appearance} onChange={botChatAppearance.set} showMatchTerminal={false} />
-      <Row title="Interactive visuals" detail="Let bots answer with charts, tables and small tools shown inline, which you can use and send back to the bot. Only bots that can work in their folder (or have full access) can make them.">
+      <Row title="Interactive visuals" detail="Charts and small tools in answers. Needs folder or full access.">
         <Toggle label="Interactive visuals in bot chats" checked={visuals} onChange={(on) => { botChatVisuals.set(on); void syncBots().catch(() => {}); }} />
       </Row>
-      <Row title="Message times" detail="Keep message times visible. When off, hover over a message to see its time.">
+      <Row title="Message times" detail="When off, hover to see them.">
         <Toggle label="Show times in bot chats" checked={timestamps} onChange={botChatTimestamps.set} />
       </Row>
-      <Row title="Starter prompts" detail="Suggest things to ask in an empty bot chat.">
+      <Row title="Starter prompts">
         <Toggle label="Starter prompts in bot chats" checked={starters} onChange={botChatSuggestedPrompts.set} />
       </Row>
     </Section>
@@ -100,7 +100,7 @@ export default function BotSettingsSection({ onOpenBots }: { onOpenBots?: () => 
     <BoxSignInsSection />
 
     <Section title="Results">
-      <Row title="Notify when a run finishes" detail="Shows a notice while Spacron is open. Desktop and spoken alerts follow your notification and Read aloud settings.">
+      <Row title="Notify when a run finishes" detail="While Spacron is open.">
         <Toggle label="Notify when a bot run finishes" checked={settings.notify} onChange={(notify) => updateBotSettings({ notify })} />
       </Row>
       <Row title="Your bots" detail={`${list.length} bot${list.length === 1 ? '' : 's'} · ${local} on this PC · ${list.length - local} on boxes`}>
@@ -130,16 +130,10 @@ function AboutYouSection() {
   }
   return <Section title="About you">
     <p className="shell-hint" style={{ marginTop: 0, marginBottom: '10px' }}>
-      Tell Spacron who you are, so it can work well with you: your name, what you do, what you are building and how you like answers.
+      Your name, what you do, and how you like answers.
     </p>
     <div className="about-you-shared" role="note">
-      <strong>Not only for bots.</strong> Whatever you write here is read by:
-      <ul>
-        <li><b>Your bots</b>, with every run (bots on your box too)</li>
-        <li><b>The agents Spacron starts</b>, terminal and chat, from a private file on this computer. Agents already running get it the next time they start.</li>
-        <li><b>Spacron's assistant</b>, on every message</li>
-      </ul>
-      It stays on this computer and is never written into your projects.
+      Read by <b>your bots</b> (also on your box), <b>agents Spacron starts</b> and <b>Spacron's assistant</b>. Kept on this computer, never written into your projects.
     </div>
     <textarea
       className="agent-input about-you-input"
@@ -188,16 +182,16 @@ function BoxSignInsSection() {
     } catch (e) { showToast(e instanceof Error ? e.message : String(e), 'error'); } finally { setBusy(false); }
   }
   return <Section title="Sign-ins on your box">
-    <Row title="How it works" detail="Connectors you signed in to through Spacron (Gmail, Google Drive, Notion and more) live on this computer. While you're connected, agents on your box borrow them. Share one with the box to keep it working there with the laptop closed. This copies that account's sign-in to your box; remove it here at any time.">
+    <Row title="How it works" detail="Agents on your box borrow this computer's connectors while you're connected. Sharing one copies that account's sign-in to your box; remove it here at any time.">
       <span className="automation-settings-value">{box ? box.name : 'No box connected'}</span>
     </Row>
-    {!box ? <Row title="Connect a box" detail="Connect to your box from the Remote workspace menu to choose what to share."><span /></Row>
+    {!box ? <Row title="Connect a box" detail="Use the Remote workspace menu."><span /></Row>
       : info === null ? <Row title="Update the box server" detail="This box's server is too old to keep sign-ins. Redeploy it from the remote setup wizard."><span /></Row>
-      : !signIns.length ? <Row title="No signed-in connectors" detail="Add one from Settings > MCP & plugins and sign in first."><span /></Row>
+      : !signIns.length ? <Row title="No signed-in connectors" detail="Add one from Settings > Connections and sign in first."><span /></Row>
       : signIns.map(({ key, server }) => {
         const ready = signedIn[key] === true;
         const on = mine.includes(key) && (info?.shared ?? []).includes(key);
-        return <Row key={key} title={server.name} detail={!ready ? 'Sign in on this computer first (Settings > MCP & plugins).' : on ? `Works on ${box.name} with the laptop closed.` : 'Only while this laptop is connected.'}>
+        return <Row key={key} title={server.name} detail={!ready ? 'Sign in on this computer first (Settings > Connections).' : on ? `Works on ${box.name} with the laptop closed.` : 'Only while this laptop is connected.'}>
           <Toggle label={`Share ${server.name} with ${box.name}`} checked={on} onChange={(v) => { if (!busy && (ready || !v)) void toggle(key, v); }} />
         </Row>;
       })}

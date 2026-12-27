@@ -38,7 +38,7 @@ function ExtensionSettings() {
   const [error, setError] = useState('');
   return (
     <Section title="Profiles & Extensions">
-      <SettingRow title="Browser profile" detail="Extensions and cookies apply to the selected profile.">
+      <SettingRow title="Browser profile" detail="Extensions and cookies are kept per profile.">
         <div className="extension-profile-controls">
           <SettingSelect ariaLabel="Extension profile" value={partition} onChange={select}
             options={[{ label: 'Default', value: sharedPartition }, ...items.map(p => ({ label: p.name, value: p.partition }))]} />
@@ -197,7 +197,7 @@ export default function BrowserSettingsSection() {
   return (
     <>
       <Section title="Search">
-        <SettingRow title="Search engine" detail="Used when you search from the browser address bar.">
+        <SettingRow title="Search engine">
           <SettingSelect
             ariaLabel="Search engine"
             value={searchEngine}
@@ -214,7 +214,7 @@ export default function BrowserSettingsSection() {
       <Section title="Dev server & Connection">
         <SettingRow
           title="Default port"
-          detail="The local dev port Spacron defaults to when opening a project or starting preview."
+         
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <input
@@ -262,7 +262,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Preferred local host"
-          detail="Host format used when building preview addresses."
+         
         >
           <SettingSelect value={preferredHost} onChange={(value) => browserPreferredHost.set(value as 'localhost' | '127.0.0.1')} ariaLabel="Preferred local host" options={[
             { value: 'localhost', label: 'localhost' },
@@ -274,7 +274,7 @@ export default function BrowserSettingsSection() {
       <Section title="Appearance & Themes">
         <SettingRow
           title="Browser color scheme"
-          detail="Open pages reload when the browser switches between light and dark. Choose a fixed mode to keep it independent of the app."
+          detail="Open pages reload when this changes."
         >
           <SettingSelect value={themeMode} onChange={(value) => browserThemeMode.set(value as BrowserThemeMode)} ariaLabel="Browser color scheme" options={[
             { value: 'system', label: 'Follow application theme' },
@@ -285,7 +285,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Default device viewport"
-          detail="Initial device emulation size when opening preview."
+         
         >
           <SettingSelect value={defaultViewport} onChange={browserDefaultViewport.set} ariaLabel="Default device viewport" options={[
             { value: 'desktop', label: 'Desktop (1280 × 800)' },
@@ -296,7 +296,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Default zoom"
-          detail="Initial zoom scale for preview viewports."
+         
         >
           <SettingSelect value={defaultZoom} onChange={browserDefaultZoom.set} ariaLabel="Default zoom" options={[
             { value: 'fit', label: 'Auto-fit to panel' },
@@ -309,12 +309,12 @@ export default function BrowserSettingsSection() {
 
       <Section title="Design Mode">
         <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
-          Visual inspection that connects page elements directly to your AI coding agents, removing ambiguity from frontend UI edits.
+          What an agent receives when you pick an element.
         </p>
 
         <SettingRow
           title="Auto-capture element screenshots"
-          detail="Automatically captures a cropped visual snapshot when clicking an element in Design Mode."
+         
         >
           <Toggle
             label="Auto-capture element screenshots"
@@ -325,7 +325,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Include computed CSS styles"
-          detail="Packages essential layout, spacing, colors, and typography into the element context."
+         
         >
           <Toggle
             label="Include computed CSS styles"
@@ -336,7 +336,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Include raw HTML snippet"
-          detail="Includes the element's outerHTML snippet in the prompt sent to the AI agent."
+         
         >
           <Toggle
             label="Include raw HTML snippet"
@@ -347,7 +347,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Max HTML snippet characters"
-          detail="Upper character limit for the included HTML snippet to keep prompts concise."
+         
         >
           <SettingSelect value={String(maxHtmlLength)} onChange={(value) => browserDesignModeMaxHtmlLength.set(Number(value))} ariaLabel="Max HTML snippet length" options={[
             { value: '1000', label: '1,000 characters' },
@@ -362,7 +362,7 @@ export default function BrowserSettingsSection() {
         {!isElectronRuntime() && (
           <SettingRow
             title="Open web links in"
-            detail="Where links clicked in terminal sessions or agent chats are opened."
+            detail="From terminals and agent chats."
           >
             <SettingSelect value={openLinksIn} onChange={(value) => browserOpenLinksIn.set(value as BrowserLinkRouting)} ariaLabel="Open web links in" options={[
               { value: 'preview', label: 'Built-in Preview Browser' },
@@ -373,7 +373,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Open in background"
-          detail="Open clicked links in background tabs without immediately stealing focus."
+         
         >
           <Toggle
             label="Open in background"
@@ -386,7 +386,7 @@ export default function BrowserSettingsSection() {
       <Section title="Console & Diagnostics">
         <SettingRow
           title="Auto-open on error"
-          detail="Automatically open the preview console drawer when JavaScript errors occur."
+          detail="Show the console on JavaScript errors."
         >
           <Toggle
             label="Auto-open console on error"
@@ -397,7 +397,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Preserve log"
-          detail="Keep console logs across page reloads and internal navigations."
+          detail="Across page reloads."
         >
           <Toggle
             label="Preserve log"
@@ -410,7 +410,7 @@ export default function BrowserSettingsSection() {
       <Section title="Data, Cache & History">
         <SettingRow
           title="Browser cookies & cache"
-          detail="Clear Default profile site data and sign-ins. For other profiles, use Browser tools in the tab."
+          detail="Signs you out of sites. Default profile only."
         >
           <button
             type="button"
@@ -424,7 +424,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Browsing history"
-          detail="Clear browsing history for the Default profile."
+          detail="Default profile only."
         >
           <button
             type="button"

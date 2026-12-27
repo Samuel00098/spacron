@@ -1,11 +1,10 @@
-import { severityOf, resetAtMs, type UsageWindow } from '$lib/stores/usage';
+import { percentLeft, severityOf, resetAtMs, type UsageWindow } from '$lib/stores/usage';
 import './UsageMeter.css';
 
 interface Props {
   window: UsageWindow;
   /** Show the reset countdown inside the bar. */
   showReset?: boolean;
-  display?: 'used' | 'left';
   /** Rate-limit reset credits the provider still has, shown beside the countdown. */
   credits?: number | null;
   now?: number;
@@ -28,18 +27,16 @@ function countdown(ms: number): string {
  * marker is the pace line: where the block would end if the allowance were
  * spent evenly across the window. The countdown to the reset sits in the bar.
  */
-export default function UsageMeter({ window, showReset = true, display = 'left', credits, now = Date.now() }: Props) {
+export default function UsageMeter({ window, showReset = true, credits, now = Date.now() }: Props) {
   const severity = severityOf(window.usedPercent);
-  const used = Math.min(100, Math.max(0, window.usedPercent));
-  const percent = Math.round(display === 'used' ? used : 100 - used);
+  const percent = percentLeft(window);
 
   const resetAt = resetAtMs(window);
   const reset = showReset && resetAt != null ? countdown(resetAt - now) : null;
   // Needs both the reset instant and the window's length; some providers give only one.
   let pace: number | null = null;
   if (resetAt != null && window.windowMinutes) {
-    const timeLeft = Math.min(1, Math.max(0, (resetAt - now) / (window.windowMinutes * 60000)));
-    pace = (display === 'used' ? 1 - timeLeft : timeLeft) * 100;
+    pace = Math.min(1, Math.max(0, (resetAt - now) / (window.windowMinutes * 60000))) * 100;
   }
 
   return (
@@ -48,7 +45,7 @@ export default function UsageMeter({ window, showReset = true, display = 'left',
         <span className="usage-meter-label" title={window.label}>
           {window.label} window
         </span>
-        <span className="usage-meter-remaining">{percent}% {display}</span>
+        <span className="usage-meter-remaining">{percent}% left</span>
       </div>
       <div
         className="usage-meter-track"
@@ -56,7 +53,7 @@ export default function UsageMeter({ window, showReset = true, display = 'left',
         aria-valuenow={percent}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label={`${window.label} window: ${percent}% ${display}${reset ? `, resets in ${reset}` : ''}`}
+        aria-label={`${window.label} window: ${percent}% left${reset ? `, resets in ${reset}` : ''}`}
       >
         <span className="usage-meter-fill" style={{ width: `${percent}%` }} />
         {pace != null && (

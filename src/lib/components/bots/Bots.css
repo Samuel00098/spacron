@@ -363,7 +363,7 @@
 :root.light-theme .bots-template-picker,
 :root.light-theme .bots-about-hero,
 :root.light-theme .bots-section {
-  background: color-mix(in srgb, var(--text-primary) 1.5%, var(--app-surface));
+  background: var(--major-panel-raised);
   box-shadow: var(--surface-outline), 0 1px 2px rgba(15, 23, 42, 0.04) !important;
 }
 .bots-card-head {
@@ -388,6 +388,22 @@
 .bots-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
 .bots-label-row label { margin: 0; }
 .bots-label-meta { color: var(--text-muted); }
+
+/* Everything past name and job, folded away for a new bot. */
+.bots-more { margin-top: 18px; }
+.bots-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 4px;
+  list-style: none;
+  cursor: pointer;
+}
+.bots-more > summary::-webkit-details-marker { display: none; }
+.bots-more > summary:focus-visible { outline: 2px solid var(--accent); border-radius: 8px; }
+.bots-more[open] > summary .bots-chevron { transform: rotate(180deg); }
+.bots-more > .bots-editor-grid { margin-top: 8px; }
 
 /* Collapsible accordion disclosures (SOUL.md & Suggested prompts) */
 .bots-disclosures { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
@@ -850,15 +866,13 @@
   inset: 0;
   z-index: 120;
   display: flex;
-  gap: 10px;
 }
 .bots-layer > .bots-panel {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  border-radius: var(--bento-radius, 16px);
+  border-radius: var(--frame-radius, 0px);
   background: var(--app-surface);
-  box-shadow: var(--surface-outline);
 }
 .bots-panel .bots-browser-toggle {
   display: inline-flex;
@@ -1396,6 +1410,9 @@ html.has-bg-media .bots-panel .bots-template[aria-pressed="true"] {
   background: color-mix(in srgb, var(--text-primary) 14%, transparent);
 }
 html.has-bg-media .bots-editor-footer { background: transparent; }
+/* The layer behind it already carries the glass. With Files open the panel is
+   its own card, and global.css gives it the glass instead. */
+html.has-bg-media .bots-layer > .bots-panel { background: transparent; }
 html.has-bg-media .bots-panel .bots-chat-suggestions button {
   background: color-mix(in srgb, var(--text-primary) 5%, transparent);
 }
@@ -1436,7 +1453,7 @@ html.has-bg-media .bots-panel .bots-chat-suggestions button:hover:not(:disabled)
 .bots-tools-body input { max-width: 100%; }
 
 /* The import row matches the template row under it; the whole row opens the file picker. */
-#app#app .bots-panel label.bots-import.bots-template-summary { position: relative; display: flex; margin: 0 0 10px; font-size: inherit !important; }
+#app#app .bots-panel label.bots-import.bots-template-summary { position: relative; display: flex; margin: 0 0 18px; font-size: inherit !important; }
 .bots-panel .bots-import:focus-within:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .bots-panel .bots-import input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .bots-connectors-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }

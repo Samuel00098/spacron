@@ -9,8 +9,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  margin-inline: 22px;
-  padding: 18px 6px;
+  margin-inline: 20px;
+  padding: 18px 0;
   font-size: 13px;
   border-bottom: 1px solid var(--settings-divider);
 }
@@ -25,7 +25,7 @@
   flex-wrap: wrap;
 }
 .extension-profile-controls { justify-content: flex-end; width: 100%; }
-.extension-profile-controls .browser-settings-select { flex: 1 1 140px; max-width: 220px; min-width: 0; }
+.extension-profile-controls .browser-settings-select { max-width: 220px; min-width: 0; }
 .extension-settings .extension-line { justify-content: space-between; }
 .extension-settings summary { cursor: pointer; font-size: 12px; }
 .extension-settings form { max-width: 560px; }

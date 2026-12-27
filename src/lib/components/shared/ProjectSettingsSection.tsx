@@ -661,10 +661,12 @@ export default function ProjectSettingsSection({
 
   if (!targetProject && projectList.length === 0) {
     return (
-      <Section title="Project">
+      <Section title="No project open">
         <div className="project-settings-empty">
-          <div className="project-settings-empty-icon">📁</div>
-          <p>No project is currently open. Open a folder or repository to configure its identity, worktrees, and lifecycle hooks.</p>
+          <svg className="project-settings-empty-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2Z" />
+          </svg>
+          <p>Open a folder or repository to configure its identity, worktrees, and lifecycle hooks.</p>
         </div>
       </Section>
     );
@@ -676,7 +678,7 @@ export default function ProjectSettingsSection({
       {projectList.length > 0 && (
         <Section
           title="Projects in workspace"
-          subtitle="All projects currently open in Spacron. Click any project to inspect its settings or switch the active workspace to it."
+          subtitle="Click a project to see its settings."
         >
           <div className="project-items-card">
             {projectList.map((p) => {
@@ -767,7 +769,7 @@ export default function ProjectSettingsSection({
         {projectList.length > 1 && (
           <SettingRow
             title="Configured project"
-            detail="Switch which open project's settings are currently being edited"
+           
           >
             <Dropdown
               options={projectOptions}
@@ -780,7 +782,7 @@ export default function ProjectSettingsSection({
 
         <SettingRow
           title="Display name"
-          detail="Name shown in tab headers, status bar, and sidebar"
+         
         >
           <input
             type="text"
@@ -797,7 +799,7 @@ export default function ProjectSettingsSection({
 
         <SettingRow
           title="Project icon"
-          detail="Choose an SVG icon, emoji, or project avatar"
+         
           alignTop
         >
           <div className="project-icon-picker-layout">
@@ -938,7 +940,7 @@ export default function ProjectSettingsSection({
 
         <SettingRow
           title="Root directory"
-          detail="Local file system location of this repository"
+         
         >
           <div className="project-path-display">
             <span className="project-path-text">{targetProject?.root_path || 'No path configured'}</span>
@@ -963,7 +965,7 @@ export default function ProjectSettingsSection({
       <Section title="Lifecycle scripts & hooks">
         <SettingRow
           title="Setup / Install command"
-          detail="Runs to bootstrap dependencies when opening or switching worktrees"
+          detail="Runs when a worktree opens"
         >
           <div className="script-input-group">
             <input
@@ -1035,7 +1037,7 @@ export default function ProjectSettingsSection({
 
         <SettingRow
           title="Test command"
-          detail="Test runner executed to verify agent work and pull requests"
+          detail="Checks agent work"
         >
           <div className="script-input-group">
             <input
@@ -1059,7 +1061,7 @@ export default function ProjectSettingsSection({
 
         <SettingRow
           title="Clean command"
-          detail="Clean build caches, node_modules, or target directory"
+          detail="Clears build files"
         >
           <div className="script-input-group">
             <input
@@ -1086,7 +1088,7 @@ export default function ProjectSettingsSection({
       <Section title="Project agent instructions">
         <SettingRow
           title="Custom guidelines"
-          detail="Specific architectural guidelines, testing conventions, or rules for agents working in this repository"
+          detail="Rules for agents in this project"
           alignTop
         >
           <textarea
@@ -1249,7 +1251,7 @@ export default function ProjectSettingsSection({
 
         <SettingRow
           title="Clean up stale worktrees"
-          detail="Prune merged, dead and unchanged worktrees and sweep empty agent branches."
+          detail="Removes merged and unchanged worktrees and empty agent branches."
         >
           <button
             type="button"
@@ -1268,7 +1270,7 @@ export default function ProjectSettingsSection({
       {/* Group 7: MCP configs (Orca style) */}
       <Section
         title="MCP configs"
-        subtitle="Inspect MCP server definitions that agents can use while working in this repo."
+        subtitle="MCP servers agents can use here."
       >
         <div className="mcp-card-inner">
           <div className="mcp-scan-top-bar">
@@ -1358,7 +1360,7 @@ export default function ProjectSettingsSection({
       <Section title="Sidebar">
         <SettingRow
           title="Hide from sidebar"
-          detail="Hides this project in the sidebar. Its terminals, agents and automations keep running."
+          detail="Hides it in the sidebar. Its agents keep running."
         >
           <Toggle
             label="Hide from sidebar"

@@ -204,15 +204,15 @@ export function ProfileTools({
               </button>
             </div>
           )}
-          <aside className="extension-install-guide">
-            <strong>How to install from the Chrome Web Store</strong>
+          <details className="extension-install-guide">
+            <summary>How to install from the Chrome Web Store</summary>
             <ol>
               <li>Choose a browser profile above, then open the Chrome Web Store in Spacron.</li>
               <li>Open an extension's page and choose <b>Tools &rarr; Install in Spacron</b> in the browser toolbar.</li>
               <li>Review the permissions. If you trust the extension, select <b>Install extension</b>.</li>
             </ol>
             <small>You can ignore the store's &ldquo;Switch to Chrome&rdquo; banner. No Chrome sign-in is required.</small>
-          </aside>
+          </details>
           <details open={Boolean(url.startsWith('https://chromewebstore.google.com/detail/'))}>
             <summary>Install by link or ID</summary>
             <form

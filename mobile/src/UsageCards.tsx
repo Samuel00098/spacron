@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Theme } from './theme';
 import { AgentMark } from './BrandIcons';
@@ -18,7 +18,6 @@ export type UsageProvider = {
   plan?: string | null;
   windows: UsageWindow[];
 };
-type Display = 'left' | 'used';
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
 
 function resetLabel(reset: number, now: number) {
@@ -57,19 +56,17 @@ function severity(t: Theme, used: number) {
   return t.success;
 }
 
-function Meter({ window, display, now, t, compact = false }: {
+function Meter({ window, now, t, compact = false }: {
   window: UsageWindow;
-  display: Display;
   now: number;
   t: Theme;
   compact?: boolean;
 }) {
   const used = clamp(window.usedPercent);
-  const value = display === 'left' ? 100 - used : used;
+  const value = 100 - used;
   const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
-  const remaining = Number.isFinite(reset) && window.windowMinutes && window.windowMinutes > 0
+  const pace = Number.isFinite(reset) && window.windowMinutes && window.windowMinutes > 0
     ? clamp((reset - now) / (window.windowMinutes * 60000) * 100) : null;
-  const pace = remaining === null ? null : display === 'left' ? remaining : 100 - remaining;
   const accentColor = severity(t, used);
   const barColor = used >= 75 ? accentColor : (t.isDark ? '#D4D4DC' : '#27272E');
   return (
@@ -81,14 +78,14 @@ function Meter({ window, display, now, t, compact = false }: {
             <Text numberOfLines={1} style={[s.resetInline, { color: t.textMuted }]}>{resetLabel(reset, now)}</Text>
           )}
           <Text style={[s.value, { color: used >= 75 ? accentColor : t.text }]}>
-            {Math.round(value)}% <Text style={[s.valueUnit, { color: t.textSecondary }]}>{display}</Text>
+            {Math.round(value)}% <Text style={[s.valueUnit, { color: t.textSecondary }]}>left</Text>
           </Text>
         </View>
       </View>
       <View
         style={[s.track, { backgroundColor: t.raised }]}
         accessibilityRole="progressbar"
-        accessibilityLabel={`${window.label} usage ${display}`}
+        accessibilityLabel={`${window.label} usage left`}
         accessibilityValue={{ min: 0, max: 100, now: Math.round(value) }}
       >
         <View style={[s.fill, { width: `${Math.max(value > 0 ? 2 : 0, value)}%`, backgroundColor: barColor }]} />
@@ -120,7 +117,6 @@ export default function UsageCards({ providers, t, containerWidth }: { providers
   const effectiveWidth = containerWidth ?? width;
   const twoCol = effectiveWidth >= 700 && fontScale <= 1.25;
   const compact = effectiveWidth < 370;
-  const [display, setDisplay] = useState<Display>('left');
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
@@ -142,39 +138,8 @@ export default function UsageCards({ providers, t, containerWidth }: { providers
     return top ? [{ provider, window: top, used: clamp(top.usedPercent) }] : [];
   }).sort((a, b) => b.used - a.used);
 
-  const toggleControl = (
-    <View style={[s.toggle, { backgroundColor: t.raised, borderColor: t.border }]}>
-      {(['left', 'used'] as const).map((option) => {
-        const active = option === display;
-        return (
-          <Pressable
-            key={option}
-            onPress={() => setDisplay(option)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
-            accessibilityLabel={option === 'left' ? 'Show remaining allowance' : 'Show used allowance'}
-            style={({ pressed }) => [
-              s.option,
-              active && { backgroundColor: t.card, borderColor: t.borderStrong, borderWidth: StyleSheet.hairlineWidth },
-              pressed && { opacity: 0.72 },
-            ]}
-          >
-            <Text style={[s.optionText, { color: active ? t.text : t.textSecondary }]}>
-              {option === 'left' ? 'Remaining' : 'Used'}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-
   return (
     <View style={s.stack}>
-      <View style={s.topBar}>
-        <Text style={[s.kicker, { color: t.textSecondary }]}>ALLOWANCE VIEW</Text>
-        {toggleControl}
-      </View>
-
       {busiest.length > 0 && (
         <View style={cardStyle}>
           <View style={s.sectionHead}>
@@ -190,7 +155,6 @@ export default function UsageCards({ providers, t, containerWidth }: { providers
                 <View style={s.summaryBody}>
                   <Meter
                     window={{ ...window, label: `${provider.name} · ${window.label}` }}
-                    display={display}
                     now={now}
                     t={t}
                     compact={compact}
@@ -221,7 +185,7 @@ export default function UsageCards({ providers, t, containerWidth }: { providers
                 </View>
                 <View style={s.metersStack}>
                   {windows.map((window, index) => (
-                    <Meter key={`${window.label}-${index}`} window={window} display={display} now={now} t={t} compact={compact} />
+                    <Meter key={`${window.label}-${index}`} window={window} now={now} t={t} compact={compact} />
                   ))}
                 </View>
               </View>
@@ -266,7 +230,6 @@ const s = StyleSheet.create({
   stack: { gap: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   gridCard: { flexGrow: 1, flexBasis: '47%', minWidth: 300 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 2 },
   kicker: { fontSize: 11, fontWeight: '700', letterSpacing: 0.8 },
   sectionGap: { marginTop: 8, paddingHorizontal: 2 },
   card: { padding: 16, borderWidth: 1, borderRadius: 18, gap: 14 },
@@ -296,9 +259,6 @@ const s = StyleSheet.create({
   pace: { position: 'absolute', top: 0, bottom: 0, width: 2.5, borderRadius: 2, borderWidth: 0.5 },
   resetRow: { flexDirection: 'row', gap: 4, alignItems: 'center' },
   resetText: { fontSize: 11, fontVariant: ['tabular-nums'] },
-  toggle: { flexDirection: 'row', padding: 3, borderWidth: 1, borderRadius: 12 },
-  option: { paddingHorizontal: 11, minHeight: 30, justifyContent: 'center', borderRadius: 9 },
-  optionText: { fontSize: 12, fontWeight: '600' },
   inactiveRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
   inactiveName: { fontSize: 15, fontWeight: '500' },
   statusPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, flexShrink: 0, maxWidth: '45%' },

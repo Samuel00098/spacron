@@ -59,7 +59,11 @@ function Competitor({ slot, number, catalog, change, remove }: {
   const selected = models?.find(m => model ? m.id === model : m.isDefault);
   const levels = selected?.reasoningEfforts?.filter(level => level !== 'default') ?? [];
   return <div className="arena-slot">
-    <div className="arena-row">
+    {number > 1 && <span className="arena-vs" aria-hidden="true">VS</span>}
+    <div className="arena-slot-head">
+      <span className={`arena-slot-logo${command ? '' : ' is-empty'}`} aria-hidden="true">
+        {command ? <AgentBrandMark command={command} name={slot.name} className="bots-agent-mark" /> : '?'}
+      </span>
       <strong>Competitor {number}</strong>
       {remove && <button className="bots-subtle" aria-label={`Remove competitor ${number}`} onClick={remove}>Remove</button>}
     </div>
@@ -87,7 +91,7 @@ function Competitor({ slot, number, catalog, change, remove }: {
       }} />
     <Dropdown ariaLabel={'Reasoning ' + number} value={slot.effort ?? ''} disabled={!levels.length}
       options={[
-        { value: '', label: levels.length ? 'Reasoning: Default' : selected ? 'Reasoning: Automatic' : 'Choose model for reasoning' },
+        { value: '', label: levels.length ? 'Reasoning: Default' : selected ? 'Reasoning: Automatic' : 'Pick a model first' },
         ...levels.map(value => ({ value, label: 'Reasoning: ' + value })),
       ]}
       onChange={value => change({ ...slot, effort: value || undefined })} />
@@ -177,19 +181,19 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
             <div className="bots-editor-card">
               <fieldset disabled={arena.launching}>
                 <div className="bots-subsection">
-                  <div className="bots-label-row"><strong>Workspace</strong></div>
-                  <Dropdown ariaLabel="Workspace" value={placement} disabled={arena.launching}
-                    options={[
-                      { value: 'empty', label: 'Spacron Arena · Empty folders' },
-                      ...(projectId && !rootPath?.match(/[\\/](?:Spacron Arena|\.spacron[\\/]scratch[\\/]arena)$/i)
-                        ? [{ value: 'copy', label: 'Spacron Arena · Copy current project' }] : []),
-                      ...(projectId ? [{ value: 'git', label: 'Current project · Git worktrees' }] : []),
-                    ]}
-                    onChange={value => { setPlacement(value as ArenaPlacement); setConfirmed(false); }} />
-                  <p className="bots-helper">{placement === 'empty'
-                    ? `Start fresh in ${remote ? "the server's" : 'your'} Spacron scratch folder (${remote ? '' : '~/'}.spacron/scratch/arena). No Git required.`
-                    : placement === 'copy' ? 'Copy project files without Git, Spacron state, .env files or common dependency folders.'
-                    : 'Start each competitor from the current Git commit.'}</p>
+                <div className="arena-row">
+                  <h3>Competitors</h3>
+                  <button onClick={() => update([...slots, emptySlot(nextId.current++)])}>+ Add competitor</button>
+                </div>
+                <p>Everyone gets the same task. Their names stay hidden in the match until you reveal them.</p>
+                <div className="arena-field">
+                <div className="arena-slots" data-count={slots.length}>
+                  {slots.map((slot, i) => <Competitor key={slot.id} slot={slot} number={i + 1} catalog={catalog}
+                    change={next => update(prev => prev.map(s => s.id === next.id ? next : s))}
+                    remove={slots.length > 2 ? () => update(slots.filter(s => s.id !== slot.id)) : undefined} />)}
+                </div>
+                </div>
+                {duplicate && <p role="alert">Choose a different agent, model or reasoning level for each competitor.</p>}
                 </div>
                 <div className="bots-subsection">
                 <label htmlFor="arena-name"><strong>Match name</strong> (optional)</label>
@@ -212,17 +216,21 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                   </div>
                 </div>
                 </div>
-                <div className="arena-row">
-                  <h3>Competitors</h3>
-                  <button onClick={() => update([...slots, emptySlot(nextId.current++)])}>+ Add competitor</button>
+                <div className="bots-subsection">
+                  <div className="bots-label-row"><strong>Workspace</strong></div>
+                  <Dropdown ariaLabel="Workspace" value={placement} disabled={arena.launching}
+                    options={[
+                      { value: 'empty', label: 'Spacron Arena · Empty folders' },
+                      ...(projectId && !rootPath?.match(/[\\/](?:Spacron Arena|\.spacron[\\/]scratch[\\/]arena)$/i)
+                        ? [{ value: 'copy', label: 'Spacron Arena · Copy current project' }] : []),
+                      ...(projectId ? [{ value: 'git', label: 'Current project · Git worktrees' }] : []),
+                    ]}
+                    onChange={value => { setPlacement(value as ArenaPlacement); setConfirmed(false); }} />
+                  <p className="bots-helper">{placement === 'empty'
+                    ? `Start fresh in ${remote ? "the server's" : 'your'} Spacron scratch folder (${remote ? '' : '~/'}.spacron/scratch/arena). No Git required.`
+                    : placement === 'copy' ? 'Copy project files without Git, Spacron state, .env files or common dependency folders.'
+                    : 'Start each competitor from the current Git commit.'}</p>
                 </div>
-                <p>Agents are shuffled at launch. Tick a number to award a place. Tick it again to clear it.</p>
-                <div className="arena-slots">
-                  {slots.map((slot, i) => <Competitor key={slot.id} slot={slot} number={i + 1} catalog={catalog}
-                    change={next => update(prev => prev.map(s => s.id === next.id ? next : s))}
-                    remove={slots.length > 2 ? () => update(slots.filter(s => s.id !== slot.id)) : undefined} />)}
-                </div>
-                {duplicate && <p role="alert">Choose a different agent, model or reasoning level for each competitor.</p>}
               </fieldset>
               <div className="arena-row arena-footer">
                 <label><input type="checkbox" checked={confirmed} disabled={arena.launching} onChange={e => setConfirmed(e.target.checked)} />

@@ -221,8 +221,11 @@ function getWallpaperPalette(analysis: ImageAnalysisResult, theme: 'light' | 'da
   const light = theme === 'light';
   const base = light ? 250 : 18;
   const weight = light ? 0.2 : 0.24;
-  const tint = [analysis.avgR, analysis.avgG, analysis.avgB]
-    .map((channel) => Math.round(base + (channel - base) * weight)).join(', ');
+  const mixed = [analysis.avgR, analysis.avgG, analysis.avgB]
+    .map((channel) => Math.round(base + (channel - base) * weight));
+  // A dark wallpaper keeps its hue in light mode, but must not turn the panels grey.
+  const lift = light ? Math.max(0, 246 - Math.max(...mixed)) : 0;
+  const tint = mixed.map((channel) => channel + lift).join(', ');
   const contrastNeeded = light ? 1 - analysis.luminance : analysis.luminance;
   const readingTint = (0.05 + contrastNeeded * 0.25).toFixed(3);
   return { tint, readingTint };

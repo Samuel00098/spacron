@@ -45,33 +45,33 @@ export default function AutomationSettingsSection() {
 
   return <div className="automation-settings">
     <Section title="Scheduling">
-      <Row title="Run automations on schedule" detail="When off, nothing starts on its own. Run now still works on any automation.">
+      <Row title="Run automations on schedule" detail="Run now still works when this is off.">
         <Toggle label="Run automations on schedule" checked={settings.enabled} onChange={enabled => updateAutomationSettings({ enabled })} />
       </Row>
-      <Row title="Catch up missed runs" detail="If Spacron was closed or the project wasn't open at the scheduled time, a run can still start this long afterwards.">
+      <Row title="Catch up missed runs" detail="If Spacron or the project was closed.">
         <Dropdown ariaLabel="Catch up missed runs" value={String(settings.catchUpMinutes)} onChange={v => updateAutomationSettings({ catchUpMinutes: Number(v) })}
           options={[{ value: '0', label: 'Never' }, { value: '15', label: 'Within 15 minutes' }, { value: '60', label: 'Within 1 hour' }, { value: '240', label: 'Within 4 hours' }]} />
       </Row>
-      <Row title="Stop a run after" detail="A box run still going after this long is stopped, so a stuck automation can't burn through your usage. Choose any time from 1 minute to 12 hours.">
+      <Row title="Stop a run after" detail="Box runs only. 1 minute to 12 hours.">
         <RunLimitControl ariaLabel="Stop an automation run after" value={settings.maxRunMinutes} onChange={maxRunMinutes => updateAutomationSettings({ maxRunMinutes })} />
       </Row>
-      <Row title="Time zone" detail="Schedules follow this computer's time zone setting.">
+      <Row title="Time zone">
         <span className="automation-settings-value">{timezone}</span>
       </Row>
     </Section>
 
     <Section title="Results">
-      <Row title="Notify when a run finishes" detail="Shows a notice when a run completes, fails or is waiting for your approval.">
+      <Row title="Notify when a run finishes" detail="Also when it fails or needs approval.">
         <Toggle label="Notify when a run finishes" checked={settings.notify} onChange={notify => updateAutomationSettings({ notify })} />
       </Row>
-      <Row title="Where results go" detail="Each run opens its own agent session named “Automation: …” with the full output. Run history lists every run with its status and an Open session link.">
+      <Row title="Where results go" detail="Each run opens its own session.">
         <button type="button" className="settings-secondary" onClick={() => setDialog(true)}>Open automations</button>
       </Row>
-      <Row title="Keep run history" detail="Older runs are removed once the list is longer than this.">
+      <Row title="Keep run history">
         <Dropdown ariaLabel="Keep run history" value={String(settings.historyLimit)} onChange={v => updateAutomationSettings({ historyLimit: Number(v) })}
           options={['25', '50', '100', '250'].map(v => ({ value: v, label: `Last ${v} runs` }))} />
       </Row>
-      <Row title="Clear run history" detail={`${finishedRuns} finished run${finishedRuns === 1 ? '' : 's'} saved. Runs still in progress are kept.`}>
+      <Row title="Clear run history" detail={`${finishedRuns} finished run${finishedRuns === 1 ? '' : 's'} saved.`}>
         <button type="button" className="settings-secondary" disabled={!finishedRuns} onClick={() => attempt(clearAutomationHistory)}>Clear history</button>
       </Row>
     </Section>

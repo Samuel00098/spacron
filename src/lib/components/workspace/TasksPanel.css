@@ -149,7 +149,7 @@
   min-width: 0;
   overflow: hidden;
   border-right: 1px solid var(--border-subtle);
-  padding: 13px 10px 0;
+  padding: 13px 14px 0;
 }
 
 .tasks-panel .kanban-col:last-child {

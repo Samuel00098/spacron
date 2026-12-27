@@ -2172,7 +2172,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           <input
             type="text"
             className="projects-search-input"
-            placeholder="Search chats, messages or projects"
+            placeholder="Search chats"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="Search projects and chats"

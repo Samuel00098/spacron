@@ -83,12 +83,6 @@
   -webkit-backdrop-filter: none;
 }
 
-/* Non-reporting provider rows are intentionally muted, but their account
-   popover must remain a solid surface rather than inheriting row opacity. */
-.usage-row[data-reporting='false'] .account-switch-menu {
-  opacity: 1;
-}
-
 .account-switch-item {
   display: flex;
   align-items: center;

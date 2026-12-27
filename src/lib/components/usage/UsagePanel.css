@@ -1,570 +1,13 @@
-/* The usage disclosure: the expanded half of the Navigator footer's readout.
-   Still one screenful of "who, how much, when does it reset" — every element
-   here answers one of those three — but it is an INLINE SECTION of the left
-   sidebar's Bento card, not a floating popover.
-
-   That distinction is the whole reason this file was rewritten. It used to
-   carry a full `position: fixed` popover design — viewport anchoring, its own
-   frost recipe, two drop shadows, a travelling rim light — and then
-   `AppShell.css` spent ~100 lines undoing every one of those declarations for
-   the only place the panel is ever mounted (`<UsagePanel />` in the sidebar
-   column, and nowhere else). Two files describing one widget, the second
-   cancelling the first, is how a 5px meter ends up with three different
-   backgrounds depending on theme. One owner now: this file.
-
-   The sidebar card supplies the surface, the border, the blur and the rim, so
-   this section paints almost nothing — a radial accent wash with no rectangular
-   perimeter, so the disclosure reads as a lit part of the card rather than a
-   panel boxed inside it. */
-
-.usage-panel {
-  /* Its own query container. The panel lives in a rail the user can drag
-     between 180px and 600px, so every "is there room for this?" decision below
-     has to ask the RAIL, not the window. The viewport media queries this
-     replaced asked the wrong thing in both directions: they fired on a 1920px
-     screen with a 180px rail, and stayed quiet on an 800px window with a 600px
-     one. */
-  container-type: inline-size;
-  container-name: usage;
-
-  position: fixed;
-  z-index: 11000;
-  width: min(440px, calc(100vw - 24px));
-  border: 1px solid color-mix(in srgb, var(--text-primary) 13%, transparent);
-  border-radius: 12px;
-  background: rgb(var(--bg-secondary-rgb, 18, 18, 22));
-  box-shadow: var(--surface-outline), 0 18px 44px rgba(0, 0, 0, 0.55);
-  color: var(--text-primary);
-
-  /* The panel is anchored to the sidebar trigger but sized against the window. */
-  display: flex;
-  flex-direction: column;
-  flex: none;
-  min-height: 0;
-
-  /* A FIXED opening height, carried in from the store, not a shrink-to-fit.
-     Two things were wrong with sizing it from content. The old cap was 240px —
-     under the height of one two-window provider row (~165px) plus this header —
-     so the panel could never show a whole agent; the second meter was always
-     cut off at the fold. And it was only ever a cap: the real height came out
-     of a flex negotiation with the project tree, whose basis is its own
-     content, so the panel opened a different size depending on how many
-     projects were in the rail that day.
-
-     `--usage-panel-height` is the stored preference (see `usagePanelHeight` in
-     stores/usage.ts) and the drag handle writes it. 68% is not a second opinion
-     about the height — it is the guard that keeps a preference set on a tall
-     window from filling the whole rail on a short one. */
-  height: min(max(var(--usage-panel-height, 480px), 420px), calc(100dvh - 24px));
-  max-height: calc(100dvh - 24px);
-
-  /* The gutter that lines the meters up under the provider name rather than
-     under its brand mark. Declared once here because four rules share it and
-     the container queries below retire it as one decision. */
-  --usage-indent: 39px;
-
-  overflow: hidden;
-  /* A trackpad pan or touch drag anywhere on the panel scrolls the list rather
-     than panning the surface. */
-  touch-action: pan-y;
-
-  /* Opaque surface so the body-level popover stays readable over editor content. */
-  top: 12px;
-  left: 12px;
-  /* Opacity and offset only. Animating height here would relayout the whole
-     sidebar column — and re-measure any terminal in it — on every open. */
-  animation: usage-in var(--dur-base, 0.22s) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
-}
-
-.usage-panel-footer {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  padding: 3px 8px 6px;
-  border-top: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
-}
-
-.usage-panel-footer button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 34px;
-  padding: 0 3px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.usage-panel-footer button:hover { background: var(--bg-hover); }
-.usage-panel-footer button span { color: var(--text-tertiary, var(--text-secondary)); font-size: 16px; }
-
-@keyframes usage-in {
-  from {
-    opacity: 0;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .usage-panel {
-    animation: none;
-  }
-}
-
-/* ── Header ─────────────────────────────────────────────────────────────── */
-
-.usage-head {
-  flex: none;
-  display: grid;
-  /* Row 1 is the drag handle (full width), row 2 the title, row 3 the caption;
-     the actions column spans rows 2–3 beside them. */
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto;
-  align-items: center;
-  gap: 3px;
-  padding: 8px 10px 7px;
-}
-
-.usage-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.usage-toolbar-title {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.usage-toolbar-separator,
-.usage-toolbar-scope { color: var(--text-tertiary, var(--text-secondary)); }
-.usage-toolbar-scope { font-size: 10px; font-weight: 450; }
-
-.usage-refresh,
-.usage-sort {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 22px;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.usage-refresh:hover,
-.usage-sort:hover { color: var(--text-primary); background: var(--bg-hover); }
-.usage-refresh:disabled { opacity: 0.55; cursor: default; }
-.usage-sort { color: var(--text-tertiary, var(--text-secondary)); font-size: 10px; }
-.usage-sort span { color: var(--text-primary); font-size: 12px; }
-.usage-refresh .is-spinning { animation: usage-refresh-spin 1s linear infinite; }
-
-@keyframes usage-refresh-spin { to { transform: rotate(360deg); } }
-
-.usage-density {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  min-height: 26px;
-  padding: 2px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-}
-
-.usage-density button {
-  min-height: 22px;
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-tertiary, var(--text-secondary));
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.usage-density button.active {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  box-shadow: var(--surface-outline);
-  font-weight: 600;
-}
-
-/* Two-way, and bounded by what the sidebar can actually spare — the handle
-   used to be growth-only (`Math.max(startHeight, …)`), so a drag that overshot
-   could not be taken back without closing the panel. */
-.usage-drag-handle {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  justify-self: center;
-  width: 48px;
-  height: 12px;
-  margin: -4px 0 2px;
-  padding: 4px 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  cursor: ns-resize;
-  touch-action: none;
-}
-
-.usage-drag-handle span {
-  display: block;
-  width: 28px;
-  height: 3px;
-  margin: 0 auto;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-primary) 28%, transparent);
-  transition: background var(--dur-fast, 0.12s) var(--ease-out, ease);
-}
-
-.usage-drag-handle:hover span,
-.usage-drag-handle:focus-visible span {
-  background: color-mix(in srgb, var(--text-primary) 52%, transparent);
-}
-
-.usage-drag-handle:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent, #8ab4f8) 75%, transparent);
-  outline-offset: 2px;
-}
-
-.usage-title {
-  grid-column: 1;
-  grid-row: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--text-primary);
-}
-
-.usage-title-glyph {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  display: inline-grid;
-  place-items: center;
-  color: var(--text-secondary);
-}
-
-.usage-title-glyph svg {
-  width: 18px;
-  height: 18px;
-}
-
-/* "updated 4m ago" is the least-loaded fact in the header, and at 10.5px beside
-   an 11.5px title it was reading as a second title. It truncates before the
-   word "Usage" ever does. */
-.usage-head-age {
-  min-width: 0;
-  font-size: 9.5px;
-  font-weight: 400;
-  color: var(--text-tertiary, var(--text-secondary));
-  opacity: 0.75;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* One line, always. It wrapped to two at the default rail width, which pushed
-   the first meter below the fold in a panel whose entire job is to be glanced
-   at — and it is the one line here that says nothing the rows do not. */
-.usage-subtitle {
-  grid-column: 1;
-  grid-row: 3;
-  margin-top: 2px;
-  font-size: 10px;
-  line-height: 1.3;
-  color: var(--text-tertiary, var(--text-secondary));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.usage-head-actions {
-  grid-column: 2;
-  grid-row: 2 / span 2;
-  display: flex;
-  align-items: center;
-  justify-self: end;
-  gap: 3px;
-}
-
-.usage-head-actions .live-ticker {
-  flex: 0 0 auto;
-  margin: 0;
-}
-
-.usage-close {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition:
-    background-color var(--dur-fast, 0.15s) var(--ease-out, ease),
-    color var(--dur-fast, 0.15s) var(--ease-out, ease);
-}
-
-.usage-close:hover {
-  background: var(--bg-hover, rgba(255, 255, 255, 0.07));
-  color: var(--text-primary);
-}
-
-/* ── Rows ───────────────────────────────────────────────────────────────── */
-
-/* Sits outside the scroll area, so it must not be squeezed by the flex:1 list
-   above it. */
-.usage-empty {
-  flex: none;
-  margin: 0;
-  padding: 8px 14px 12px;
-  text-align: center;
-  font-size: 10.5px;
-  line-height: 1.45;
-  color: var(--text-tertiary, var(--text-secondary));
-}
-
-.usage-list {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  list-style: none;
-  margin: 0;
-  padding: 2px 6px 7px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-  /* A drag inside the panel is always a scroll, never a text selection being
-     swept across the meters — the rows are a readout, not a document. The two
-     bits worth copying opt back in below. */
-  user-select: none;
-}
-
-.usage-row-account,
-.usage-row-note {
-  user-select: text;
-}
-
-.usage-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 7px 8px 8px;
-  border-radius: 9px;
-  /* The sidebar's own colour with the flat Settings outline — not a black
-     card (--surface-* tokens in global.css). */
-  background: transparent;
-  box-shadow: var(--surface-outline);
-  transition: background var(--dur-fast, 0.12s) var(--ease-out, ease);
-}
-
-.usage-row:hover {
-  background: var(--bg-hover);
-}
-
-/* Wrap, rather than shrink. Without this the name is the only flexible item on
-   the line — the mark, the plan pill and the account switcher all opt out — so
-   at the default rail width "Claude Code" ellipsised down to "C" while a 108px
-   switcher kept its full size beside it. Wrapping settles it in the right
-   order: flex wraps on hypothetical sizes BEFORE it shrinks anything, so the
-   switcher drops to its own line and the name keeps its text. */
-.usage-row-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  width: 100%;
-}
-
-.usage-row-open {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-width: 0;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-/* Words stay black or white; the row's own highlight shows the hover. */
-.usage-row-open:hover .usage-row-name { color: var(--text-primary); }
-
-.usage-row-summary {
-  display: grid;
-  grid-template-columns: max-content minmax(40px, 1fr) 34px;
-  align-items: center;
-  gap: 8px;
-  flex: 0 1 52%;
-  min-width: 120px;
-  margin-left: auto;
-}
-
-.usage-row-summary.unpopulated {
-  opacity: 0.35;
-}
-
-.usage-row-account-slot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-height: 18px;
-  padding-left: var(--usage-indent, 28px);
-}
-
-.usage-row-reset {
-  color: var(--text-tertiary, var(--text-secondary));
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.usage-row-mini-track {
-  height: 10px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--text-primary) 22%, transparent) 0 1px, transparent 1px 4px);
-}
-
-.usage-row-mini-track span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-}
-
-.usage-row-summary[data-severity='warn'] .usage-row-mini-track span { background: var(--warning, #e2c08d); }
-.usage-row-summary[data-severity='critical'] .usage-row-mini-track span { background: var(--error, #c74e39); }
-
-.usage-row-percent {
-  color: var(--text-secondary);
-  font-size: 10px;
-  font-weight: 650;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.usage-row-summary[data-severity='warn'] .usage-row-percent { color: var(--warning, #e2c08d); }
-.usage-row-summary[data-severity='critical'] .usage-row-percent { color: var(--error, #c74e39); }
-
-/* An explicit pixel box is mandatory around <AgentBrandMark>: the mark paints
-   at 100%/100%, and against an unsized parent that resolves to the asset's
-   intrinsic size — a fetched favicon is routinely 256px square and would
-   destroy the row. See [[agent-brand-marks]]. */
-.usage-row-mark {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 6%, transparent);
-  overflow: hidden;
-}
-
-.usage-row-mark svg,
-.usage-row-mark img {
-  width: 18px;
-  height: 18px;
-  object-fit: contain;
-}
-
-.usage-row-name {
-  /* Doesn't grow: the plan pill sits right beside the name, and the summary's
-     `margin-left: auto` takes the slack instead. */
-  flex: 0 1 auto;
-  /* A floor, so the name is never reduced past the point of identifying the
-     agent — below this the switcher wraps away instead. */
-  min-width: 6ch;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.usage-row-plan {
-  flex: none;
-  padding: 3px 6px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-secondary);
-  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-}
-
-.usage-row-account {
-  margin-top: -3px;
-  padding-left: var(--usage-indent);
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--text-tertiary, var(--text-secondary));
-  opacity: 0.85;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  filter: blur(4.5px);
-  user-select: none;
-}
-
-.usage-row-meters {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-left: var(--usage-indent);
-}
+/* One agent's usage, opened above its ring in the sidebar footer. */
 
 .usage-row-note {
   margin: 0;
-  padding-left: var(--usage-indent);
   font-size: 11.5px;
   line-height: 1.45;
   color: var(--text-tertiary, var(--text-secondary));
 }
 
 .usage-row-credits {
-  margin-left: var(--usage-indent);
   padding-top: 9px;
   border-top: 1px solid color-mix(in srgb, var(--text-primary) 8%, transparent);
   font-size: 11px;
@@ -609,27 +52,13 @@
   gap: 8px;
 }
 
-.usage-row-credit-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
 .usage-row-credit-unavailable {
   font-size: 10px;
   color: var(--text-muted);
 }
 
-/* The Connect / Reconnect action on a web-session row. Sits inline at the end
-   of the explanation rather than on its own line: the sentence and the fix are
-   one thought, and a full-width button would outweigh every meter above it. */
+/* Connect, Reconnect and the reset-credit actions. Sits inline at the end of
+   the explanation: the sentence and the fix are one thought. */
 .usage-row-connect {
   display: inline-block;
   margin-left: 6px;
@@ -655,10 +84,10 @@
 }
 
 .usage-detail-popover {
+  /* Placed above the clicked ring by UsagePanel.tsx: left, bottom, max-height. */
   position: fixed;
   z-index: 12000;
   width: min(420px, calc(100vw - 24px));
-  max-height: min(480px, calc(100vh - 24px));
   overflow: auto;
   padding: 10px;
   border-radius: 13px;
@@ -666,6 +95,21 @@
   box-shadow: var(--surface-outline), 0 18px 44px rgba(0, 0, 0, 0.55);
   color: var(--text-primary);
   overscroll-behavior: none;
+  animation: usage-in var(--dur-base, 0.22s) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+@keyframes usage-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-detail-popover { animation: none; }
+}
+
+/* The panel sits low in the window and scrolls, so its menu opens upward. */
+.usage-detail-popover .account-switch-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 .usage-detail-head {
@@ -699,6 +143,7 @@
 
 .usage-detail-updated { color: var(--text-tertiary, var(--text-secondary)); font-size: 9px; white-space: nowrap; }
 
+.usage-refresh,
 .usage-detail-close {
   display: grid;
   place-items: center;
@@ -714,6 +159,11 @@
   cursor: pointer;
 }
 
+.usage-refresh:disabled { opacity: 0.55; cursor: default; }
+.usage-refresh .is-spinning { animation: usage-refresh-spin 1s linear infinite; }
+@keyframes usage-refresh-spin { to { transform: rotate(360deg); } }
+
+.usage-refresh:hover,
 .usage-detail-close:hover { color: var(--text-primary); background: var(--bg-hover); }
 
 .usage-detail-account-label,
@@ -806,72 +256,3 @@
 }
 
 .usage-detail-manage-link:hover { color: var(--text-primary); }
-
-/* ── Narrowing the rail ──────────────────────────────────────────────────
-   Three steps, each retiring the least useful thing left rather than scaling
-   everything down together: first the decoration, then the gutter, then the
-   type. The meter bar and its percentage survive all three, because they are
-   the answer the panel exists to give. */
-
-/* Below this the subtitle can no longer fit on one line, and it is a caption
-   for a header that already says "Usage". */
-@container usage (max-width: 272px) {
-  .usage-subtitle {
-    display: none;
-  }
-
-  .usage-head {
-    padding-bottom: 7px;
-  }
-}
-
-/* The 39px gutter buys alignment under the provider name. Past this point it
-   is spending a sixth of the rail on indentation while the meter it indents
-   runs out of room, so the meters move back to the row edge. */
-@container usage (max-width: 250px) {
-  .usage-panel {
-    --usage-indent: 0px;
-  }
-
-  .usage-row-open { flex-wrap: wrap; }
-  .usage-row-summary { flex: 1 1 100%; margin-left: 37px; }
-
-  .usage-row-account {
-    margin-top: 0;
-  }
-
-  .usage-row-mark {
-    width: 26px;
-    height: 26px;
-  }
-
-  .usage-row-mark svg,
-  .usage-row-mark img {
-    width: 16px;
-    height: 16px;
-  }
-}
-
-@container usage (max-width: 212px) {
-  .usage-row {
-    padding: 6px 7px 7px;
-  }
-
-  .usage-row-plan {
-    display: none;
-  }
-
-  .usage-row-name {
-    font-size: 12px;
-  }
-
-  .usage-row-account,
-  .usage-row-credits,
-  .usage-row-credit-list {
-    font-size: 10px;
-  }
-
-  .usage-row-note {
-    font-size: 10.5px;
-  }
-}

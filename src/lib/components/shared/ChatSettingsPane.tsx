@@ -219,11 +219,11 @@ function SchedulingCard() {
     setQuickPresets([...quickMinutes, candidateMinutes]);
   };
   return (
-    <Card title="Scheduling" subtitle="The clock on a chat puts it away and brings it back to your list at the time you pick. You can customize quick snooze options here or pick a custom date from the snooze menu.">
+    <Card title="Scheduling" subtitle="Hide a chat until the time you pick.">
       <div className="settings-control-row chat-settings-snooze-presets" data-settings-key="custom-snooze-presets">
         <div className="settings-control-copy">
           <span>Custom snooze presets</span>
-          <small>Quick durations shown in the Snooze menu on each chat.</small>
+          <small>Shown in each chat's Snooze menu.</small>
         </div>
         <div className="settings-control chat-settings-duration">
           <input
@@ -352,7 +352,7 @@ function AutoSettleCard() {
   return (
     <Card
       title="Auto-settle"
-      subtitle="Move idle threads into Settled automatically after the time you pick. Pinned, running, and open threads stay active."
+      subtitle="Pinned, running and open threads stay active."
     >
       <Row
         title="Auto-settle idle threads"
@@ -587,7 +587,7 @@ export function ChatAppearanceRows({ appearance, onChange, showMatchTerminal = t
         </div>
         <Row
           title="Text size"
-          detail={`Message and input font size (default: ${appSize}px).`}
+          detail={`Default: ${appSize}px`}
         >
           <PxInput
             label="Chat text size"
@@ -597,7 +597,7 @@ export function ChatAppearanceRows({ appearance, onChange, showMatchTerminal = t
             onChange={(n) => patch({ fontSize: n === appSize ? null : n })}
           />
         </Row>
-        <Row title="Code text size" detail={`Code block and output font size (default: ${DEFAULT_CHAT_APPEARANCE.codeFontSize}px).`}>
+        <Row title="Code text size" detail={`Default: ${DEFAULT_CHAT_APPEARANCE.codeFontSize}px`}>
           <PxInput
             label="Chat code text size"
             value={appearance.codeFontSize}
@@ -669,7 +669,7 @@ function SnapShotsCard() {
   return (
     <Card
       title="SnapShots"
-      subtitle="Press a global shortcut to capture a window, part of the screen or the whole screen, draw on it, and add it to your active chat."
+      subtitle="Capture your screen and add it to the active chat."
     >
       <Row
         title="Enable SnapShots"
@@ -689,7 +689,7 @@ function SnapShotsCard() {
               Conflicts with Spacron shortcut "{appConflict.label}" ({formatShortcutLabel(appConflict.keys)}). Pick a different key so it doesn&apos;t override it.
             </span>
           ) : (
-            'Pick a preset or click Record and press a key combination (Esc to cancel).'
+            'Pick one or record your own. Esc cancels.'
           )
         }
       >
@@ -709,7 +709,7 @@ function SnapShotsCard() {
           </button>
         </div>
       </Row>
-      <Row title="What to capture" detail="The window in front, a box you drag, or the whole screen the mouse is on.">
+      <Row title="What to capture">
         <Segmented<ChatSnapshotTarget>
           label="What to capture"
           value={settings.target}
@@ -721,14 +721,14 @@ function SnapShotsCard() {
           onChange={(target) => patch({ target })}
         />
       </Row>
-      <Row title="Draw on it first" detail="Open the picture to mark it up before it goes to the chat.">
+      <Row title="Draw on it first" detail="Mark it up before it goes to the chat.">
         <Toggle
           label="Toggle drawing on SnapShots"
           checked={settings.draw}
           onChange={(draw) => patch({ draw })}
         />
       </Row>
-      <Row title="Include app text" detail="For windows only. Also read the captured window's accessibility controls and text (falls back to screenshot-only on slow apps).">
+      <Row title="Include app text" detail="Also reads the window's text. Windows only.">
         <Toggle
           label="Toggle include app text"
           checked={settings.includeAppText}
@@ -742,14 +742,14 @@ function SnapShotsCard() {
           onChange={(sound) => patch({ sound })}
         />
       </Row>
-      <Row title="Capture flash" detail="Briefly highlight the window border when a SnapShot attaches.">
+      <Row title="Capture flash">
         <Toggle
           label="Toggle SnapShot flash"
           checked={settings.flash}
           onChange={(flash) => patch({ flash })}
         />
       </Row>
-      <Row title="Test SnapShot" detail="Tries your choices above. With Window, that is Spacron while this page is open.">
+      <Row title="Test SnapShot">
         <button
           type="button"
           className="settings-secondary"
@@ -801,7 +801,7 @@ function SavedPromptsCard() {
   );
 
   return (
-    <Card title="Saved prompts" subtitle="Messages you send often. Type / in any chat to pick one, or use the bookmark under a message you sent to save it.">
+    <Card title="Saved prompts" subtitle="Type / in a chat to use one.">
       {prompts.map((prompt) => form?.id === prompt.id ? editor : (
         <Row key={prompt.id} title={`/${prompt.name}`} detail={<span className="chat-settings-prompt-text">{prompt.text}</span>}>
           <div className="chat-settings-prompt-actions">
@@ -886,7 +886,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
       </Card>
 
       <Card title="Turn activity">
-        <Row title="Tool calls in chat" detail="Show all tool calls, or hide completed ones once they succeed and keep only running or failed calls.">
+        <Row title="Tool calls in chat" detail="Hide completed ones or show all.">
           <Segmented<ChatToolCallsVisibility>
             label="Tool calls in chat"
             value={toolCallsVisibility}
@@ -897,19 +897,19 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
             onChange={chatToolCallsVisibility.set}
           />
         </Row>
-        <Row title="Turn diffs" detail="Show file edits and line counts after each turn.">
+        <Row title="Turn diffs" detail="After each turn.">
           <Toggle label="Toggle turn diffs" checked={turnDiffs} onChange={chatTurnDiffs.set} />
         </Row>
         <Row title="Opened pull requests" detail="Show pull requests opened by agents.">
           <Toggle label="Toggle opened pull requests" checked={pullRequests} onChange={chatPullRequests.set} />
         </Row>
-        <Row title="CI result lines" detail="Show CI check results on opened pull requests.">
+        <Row title="CI result lines">
           <Toggle label="Toggle CI result lines" checked={ciLines} onChange={chatCiLines.set} />
         </Row>
       </Card>
 
       <Card>
-        <Row title="Inline visuals" detail="Allow agents to render inline charts and interactive mockups.">
+        <Row title="Inline visuals" detail="Charts and mockups in chat.">
           <Toggle label="Toggle inline visuals" checked={inlineVisuals} onChange={chatInlineVisuals.set} />
         </Row>
       </Card>
@@ -919,7 +919,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
       <SnapShotsCard />
 
       <Card title="Subagents">
-        <Row title="Open subagent chats in" detail="Ctrl-click or middle-click to open in the other view. Terminal agents always open in the main view.">
+        <Row title="Open subagent chats in" detail="Ctrl-click opens the other view.">
           <Dropdown
             options={[{ value: 'side', label: 'Side panel' }, { value: 'main', label: 'Main view' }]}
             value={openIn}
@@ -930,7 +930,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
       </Card>
 
       <Card title="No-project chat">
-        <Row userOnly title="No-project chat access" detail="Default for new no-project chats. You can change access for an individual chat in its composer. Available modes depend on the agent.">
+        <Row userOnly title="No-project chat access" detail="For chats without a project. Change it per chat in the composer.">
           <Dropdown
             options={[
               { value: 'ask', label: 'Ask for approval' },
@@ -949,8 +949,8 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
 
       <AutoSettleCard />
 
-      <Card title="Chat history" subtitle="Settled chats stay searchable. Choosing a deletion period permanently removes eligible chats based on their last activity, including chats already past that limit.">
-        <Row title="Settled chats per page" detail="Choose how many chats appear at first and each time you select Show more.">
+      <Card title="Chat history" subtitle="A deletion period permanently removes inactive chats, including ones already past it.">
+        <Row title="Settled chats per page">
           <Segmented<string>
             label="Settled chats per page"
             value={String(pageSize)}
@@ -958,7 +958,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
             onChange={(value) => settledPageSize.set(Number(value))}
           />
         </Row>
-        <Row title="Delete old project chats" detail="Keep project chats indefinitely or delete inactive ones automatically.">
+        <Row title="Delete old project chats">
           <Dropdown
             value={String(retentionDays)}
             options={CHAT_RETENTION_CHOICES.map((days) => ({ value: String(days), label: days ? `${days} days` : 'Never' }))}
@@ -966,7 +966,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
             ariaLabel="Delete project chats after"
           />
         </Row>
-        <Row title="Delete old no-project chats" detail="Permanently remove inactive conversations while keeping pinned chats, open chats, and files the agent created.">
+        <Row title="Delete old no-project chats" detail="Permanently deletes inactive chats. Pinned and open chats, and files, are kept.">
           <Dropdown
             value={String(standaloneRetentionDays)}
             options={CHAT_RETENTION_CHOICES.map((days) => ({ value: String(days), label: days ? `${days} days` : 'Never' }))}
@@ -980,7 +980,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         <Row
           userOnly
           title="Default access for new chats"
-          detail="Applied when a chat starts. Inherit uses the per-agent permissions below."
+          detail="Inherit uses the per-agent permissions below."
         >
           <Dropdown
             options={[
@@ -998,7 +998,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         </Row>
         <Row
           title="Answer safe read-only requests automatically"
-          detail="Auto-approves reads and searches in ACP, Claude and Pi chats; commands and edits still ask."
+          detail="Commands and edits still ask. ACP, Claude and Pi chats."
         >
           <Toggle
             label="Toggle automatic read-only answers"
@@ -1010,13 +1010,13 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
           title="Suggested follow-ups"
           detail={
             tokenSaverOn
-              ? 'Ask the active agent model for a next-message suggestion in chats and bots. Press Right Arrow in an empty composer to accept. Currently paused because Token saver is on in Settings → Agents.'
-              : 'Ask the active agent model for a next-message suggestion in chats and bots. Press Right Arrow in an empty composer to accept. Does not run while Token saver is on.'
+              ? 'Press Right Arrow to accept. Paused while Token saver is on.'
+              : 'Press Right Arrow to accept. Does not run while Token saver is on.'
           }
         >
           <Toggle label="Toggle suggested follow-ups" checked={followUpSuggestions} onChange={chatFollowUpSuggestions.set} />
         </Row>
-        <Row title="Permissions for new sessions" detail="Chat permissions follow Default access for new chats. CLI permissions come from Settings → Agents.">
+        <Row title="Permissions for new sessions" detail="CLI permissions are set in Settings → Agents.">
           <button type="button" className="chat-settings-link" onClick={onOpenAgents}>Settings → Agents</button>
         </Row>
         {agents.map(({ command: preset, name, permission }) => (
@@ -1031,41 +1031,41 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         ))}
         <Row
           title="Continue chats automatically when a usage limit resets"
-          detail="Automatically continue chats when quota limits reset."
+         
         >
           <Toggle label="Toggle continue after usage limits" checked={usageContinue} onChange={chatUsageAutoContinue.set} />
         </Row>
         <Row
           title="Queue follow-ups"
-          detail="Queue follow-up messages while an agent is actively working."
+          detail="Send when the agent finishes its turn."
         >
           <Toggle label="Toggle queue follow-ups" checked={queueFollowUps} onChange={chatQueueFollowUps.set} />
         </Row>
         <Row title="Scroll to latest when sending" detail="Jump to latest message when sending.">
           <Toggle label="Toggle scroll to latest when sending" checked={scrollOnSend} onChange={chatScrollToLatestOnSend.set} />
         </Row>
-        <Row title="Mark new messages when returning to a chat" detail="Mark unread messages received while away.">
+        <Row title="Mark new messages when returning to a chat">
           <Toggle label="Toggle mark new messages" checked={markNew} onChange={chatMarkNewMessages.set} />
         </Row>
-        <Row title="Chat names" detail="Name each new chat from its first message. Renaming always wins.">
+        <Row title="Chat names" detail="From the first message.">
           <Toggle label="Toggle automatic chat names" checked={autoNames} onChange={chatAutoNames.set} />
         </Row>
-        <Row title="Model-written chat names" detail="Ask your AI provider for a short title after the first message. Sends that message to the provider and uses a few credits per chat. Needs Chat names on. Chats outside a project are titled by their own agent instead, while Chat names is on.">
+        <Row title="Model-written chat names" detail="Sends the first message to your AI provider and uses a few credits. Needs Chat names on.">
           <Toggle label="Toggle model-written chat names" checked={modelNames} onChange={chatModelNames.set} />
         </Row>
-        <Row title="Link previews" detail="Show preview cards when hovering web links.">
+        <Row title="Link previews" detail="When you hover a link.">
           <Toggle label="Toggle link previews" checked={linkPreviews} onChange={chatLinkPreviews.set} />
         </Row>
         <Row title="Spellcheck and autocorrect" detail="Check spelling in the chat input.">
           <Toggle label="Toggle spellcheck and autocorrect" checked={spellcheck} onChange={chatComposerSpellcheck.set} />
         </Row>
-        <Row title="Show timestamps" detail="Keep dates and times visible instead of showing them on hover.">
+        <Row title="Show timestamps" detail="When off, hover to see them.">
           <Toggle label="Toggle timestamps" checked={timestamps} onChange={chatShowTimestamps.set} />
         </Row>
-        <Row title="Show worktree and branch" detail="Under the message box of project chats, show whether the chat works in a worktree or the main checkout, and its branch.">
+        <Row title="Show worktree and branch" detail="Worktree and branch, under the message box.">
           <Toggle label="Toggle worktree and branch" checked={showWorkspace} onChange={chatShowWorkspace.set} />
         </Row>
-        <Row title="Suggested prompts" detail="Show starter suggestions in empty chats.">
+        <Row title="Suggested prompts">
           <Toggle label="Toggle suggested prompts" checked={suggested} onChange={chatSuggestedPrompts.set} />
         </Row>
       </Card>

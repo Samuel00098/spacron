@@ -208,7 +208,7 @@ function TimeMachineSection({ projectId, rootPath }: { projectId: string; rootPa
     <SectionShell
       sectionId="time-machine"
       title="Time Machine"
-      description="Local snapshots of project text files, stored app-privately. Keeps up to 20 versions, 150 files, 256 KB per file and 2 MB total. Nothing is uploaded."
+      description="Keeps up to 20 local versions of your text files (150 files, 2 MB)."
       iconPath="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"
       status={snapshots.length > 0 ? `${snapshots.length} / 20 saved` : 'Empty'}
       statusTone={snapshots.length > 0 ? 'ok' : 'neutral'}
@@ -342,7 +342,7 @@ function ProjectMapSection({ projectId, rootPath }: { projectId: string; rootPat
     <SectionShell
       sectionId="project-map"
       title="Project Map"
-      description="Local incremental index of source files, imports and manifests. Unchanged files are reused between passes. Explanations are deterministic and only generated when you ask."
+      description="A local index of files and imports."
       iconPath="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6zm6-3v15m6-12v15"
       status={map ? `${map.stats.fileCount} files indexed` : 'Not indexed'}
       statusTone={map ? 'ok' : 'neutral'}
@@ -520,7 +520,7 @@ function SavedTestsSection({ projectId, rootPath }: { projectId: string; rootPat
     <SectionShell
       sectionId="saved-tests"
       title="Saved Tests"
-      description="Replay a local recording on the active preview tab with one button press. Replay runs locally and makes no model calls."
+      description="Replay a recording in the preview tab. Makes no model calls."
       iconPath="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
       status={tests.length > 0 ? `${tests.length} saved` : 'None saved'}
       statusTone={tests.length > 0 ? 'ok' : 'neutral'}
@@ -761,7 +761,7 @@ function DeploymentSection({ rootPath }: { rootPath: string }) {
     <SectionShell
       sectionId="deployment-center"
       title="Deployment Center"
-      description="Scans project manifests locally to suggest deployment providers and build commands. No network request is sent until you press a deployment or verification button."
+      description="Suggests where and how to deploy. Nothing is sent until you press deploy or verify."
       iconPath="M12 2L4 20l8-4 8 4L12 2z"
       status={plan ? `${plan.detected.length} detected` : 'Idle'}
       statusTone={plan ? 'ok' : 'neutral'}
@@ -969,7 +969,7 @@ function MarketplaceSection({ rootPath }: { rootPath: string }) {
     <SectionShell
       sectionId="integrations-marketplace"
       title="Integrations Marketplace"
-      description="Curated local catalog matched against your project manifests. Loading and matching are offline; a package registry lookup only runs when you press “Check npm”."
+      description="Integrations that fit your project. Offline until you press “Check npm”."
       iconPath="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.3 7l8.7 5 8.7-5M12 22V12"
       status={scan ? `${detectedCount} / ${MARKETPLACE_CATALOG.length} detected` : `${MARKETPLACE_CATALOG.length} catalog`}
       statusTone={scan && detectedCount > 0 ? 'ok' : 'neutral'}

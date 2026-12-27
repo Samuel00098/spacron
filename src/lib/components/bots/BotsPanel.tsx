@@ -418,7 +418,7 @@ function ConnectorPicker({ host, value, onChange }: { host: string; value: strin
   useStore(sharedSignIns);
   useStore(botSettings);
   const choices = connectorChoices(host);
-  if (!choices.length) return <p className="bots-helper">No connectors yet. Add Gmail, Google Drive, Notion and more in Settings &gt; MCP &amp; plugins.</p>;
+  if (!choices.length) return <p className="bots-helper">No connectors yet. Add Gmail, Google Drive, Notion and more in Settings &gt; Connections.</p>;
   return (
     <div className="bots-connectors">
       {choices.map((c) => {
@@ -552,6 +552,8 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
   const [name, setName] = useState(start?.name ?? '');
   const [instructions, setInstructions] = useState(start?.instructions ?? '');
   const [soul, setSoul] = useState(start?.soul ?? '');
+  // A new bot needs only a name and a job; an existing one opens with everything.
+  const [moreOpen, setMoreOpen] = useState(Boolean(bot) || focusSoul || !agents.length);
   const [soulOpen, setSoulOpen] = useState(focusSoul || Boolean(start?.soul?.trim()));
   const [starterPrompts, setStarterPrompts] = useState(start?.starterPrompts ?? []);
   const [avatar, setAvatar] = useState(() => bot?.avatar ?? suggestBotAvatar(template?.avatar));
@@ -625,6 +627,7 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
   function submit() {
     setError('');
     if (voiceOverEnabled && !voiceOverProvider) {
+      setMoreOpen(true);
       setError('Choose a voice-over provider.');
       return;
     }
@@ -663,6 +666,28 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
               <span className="bots-summary-muted">{scheduleSummary}</span>
             </div>
           </div>
+          {!bot && <details className="bots-template-picker">
+            <summary className="bots-template-summary">
+              <span className="bots-template-summary-left">
+                {template
+                  ? <BotAvatar avatar={template.avatar} size={32} />
+                  : <span className="bots-option-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+                    </span>}
+                <span className="bots-template-summary-copy">
+                  <span className="bots-template-summary-title">{template ? template.name : 'Start from a template'}</span>
+                  <span className="bots-template-summary-sub">{template ? template.blurb : 'Pick a preset or configure your own from scratch'}</span>
+                </span>
+              </span>
+              <span className="bots-template-summary-right">
+                <span className="bots-disclosure-pill">{template ? 'Template' : 'Browse'}</span>
+                <svg className="bots-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </span>
+            </summary>
+            <div className="bots-template-body">
+              <TemplateGrid onPick={applyTemplate} title="" selectedId={template?.id} />
+            </div>
+          </details>}
           {!bot && <label className="bots-template-picker bots-template-summary bots-import">
             <span className="bots-template-summary-left">
               <span className="bots-option-icon" aria-hidden="true">
@@ -691,36 +716,12 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
               } catch (err) { setError(String(err)); }
             }} />
           </label>}
-          {!bot && <details className="bots-template-picker">
-            <summary className="bots-template-summary">
-              <span className="bots-template-summary-left">
-                {template
-                  ? <BotAvatar avatar={template.avatar} size={32} />
-                  : <span className="bots-option-icon" aria-hidden="true">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
-                    </span>}
-                <span className="bots-template-summary-copy">
-                  <span className="bots-template-summary-title">{template ? template.name : 'Start from a template'}</span>
-                  <span className="bots-template-summary-sub">{template ? template.blurb : 'Pick a preset or configure your own from scratch'}</span>
-                </span>
-              </span>
-              <span className="bots-template-summary-right">
-                <span className="bots-disclosure-pill">{template ? 'Template' : 'Browse'}</span>
-                <svg className="bots-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-              </span>
-            </summary>
-            <div className="bots-template-body">
-              <TemplateGrid onPick={applyTemplate} title="" selectedId={template?.id} />
-            </div>
-          </details>}
           {error && <p role="alert" className="bots-error">{error}</p>}
-          <div className="bots-editor-grid">
-            <div className="bots-editor-main">
-              <section className="bots-editor-card">
+          <section className="bots-editor-card bots-editor-basics">
                 <div className="bots-card-head">
                   <div>
-                    <h4>Identity &amp; instructions</h4>
-                    <p className="bots-card-subtitle">Give this bot a clear role and optional standing personality.</p>
+                    <h4>Name &amp; job</h4>
+                    <p className="bots-card-subtitle">A name and a clear job are all it needs.</p>
                   </div>
                 </div>
                 <div className="bots-identity">
@@ -737,6 +738,26 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                   </div>
                   <textarea id="bot-job" aria-describedby="bot-job-help" required rows={7} maxLength={20_000} placeholder="What is this bot for? Say what result you want, and where to save it." value={instructions} onChange={(e) => setInstructions(e.target.value)} />
                   <p id="bot-job-help" className="bots-helper">Each run starts a fresh agent with access to the bot’s saved files and recent chat.</p>
+                </div>
+          </section>
+          {!moreOpen && missing.length > 0 && <p className="bots-helper bots-warn">This template works best with {missing.join(', ')}. Turn {missing.length > 1 ? 'them' : 'it'} on under More options.</p>}
+          <details className="bots-more" open={moreOpen} onToggle={(e) => { if (e.target === e.currentTarget) setMoreOpen(e.currentTarget.open); }}
+            onInvalidCapture={() => setMoreOpen(true)}>
+            <summary>
+              <span className="bots-disclosure-copy">
+                <span className="bots-disclosure-title">More options</span>
+                <span className="bots-disclosure-sub">{[selectedAgentName, ACCESS_OPTIONS.find((o) => o.value === access)?.label, scheduleSummary, activeToolCount ? `${activeToolCount} tool${activeToolCount > 1 ? 's' : ''} on` : ''].filter(Boolean).join(' · ')}</span>
+              </span>
+              <svg className="bots-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </summary>
+          <div className="bots-editor-grid">
+            <div className="bots-editor-main">
+              <section className="bots-editor-card">
+                <div className="bots-card-head">
+                  <div>
+                    <h4>Personality &amp; prompts</h4>
+                    <p className="bots-card-subtitle">How it sounds, and quick ways to start a chat.</p>
+                  </div>
                 </div>
                 <div className="bots-disclosures">
                   <details className="bots-disclosure bots-soul-settings" open={soulOpen} onToggle={(e) => setSoulOpen(e.currentTarget.open)}>
@@ -821,7 +842,7 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                     <button type="button" className="bots-section-action" onClick={() => openSettings('mcp')}>Manage in Settings</button>
                   </div>
                   <ConnectorPicker host={host} value={keys} onChange={setKeys} />
-                  {missing.length > 0 && <p className="bots-helper bots-warn">This template works best with {missing.join(', ')}. Add it in Settings &gt; MCP &amp; plugins{host === LOCAL_HOST ? '' : ', then share the sign-in with this box in Settings > Bots'}.</p>}
+                  {missing.length > 0 && <p className="bots-helper bots-warn">This template works best with {missing.join(', ')}. Add it in Settings &gt; Connections{host === LOCAL_HOST ? '' : ', then share the sign-in with this box in Settings > Automations & bots'}.</p>}
                   {GLOBAL_MCP_ONLY.has(program) && <p className="bots-helper bots-warn">This agent can use all globally configured connectors even when none are selected here.</p>}
                 </div>
                 <div className="bots-subsection">
@@ -868,7 +889,7 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                         </span>
                         <div className="bots-option-text">
                           <span className="bots-option-title">Image and video generation</span>
-                          {host === LOCAL_HOST && canGenerateVoiceOver && <p className="bots-option-desc bots-ability-description">Choose backup providers for when the selected model can't generate media. Keys are managed in Settings &gt; AI Providers.</p>}
+                          {host === LOCAL_HOST && canGenerateVoiceOver && <p className="bots-option-desc bots-ability-description">Choose backup providers for when the selected model can't generate media. Keys are managed in Settings &gt; Connections.</p>}
                         </div>
                       </div>
                       {higgsfield && <div className="bots-ability-connector">
@@ -933,7 +954,7 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                     ? pcComputer === 'unsupported'
                       ? 'Sees and operates apps on this PC\'s screen, but this session does not allow it. On Linux, sign in with an X11 (Xorg) session instead of Wayland.'
                       : pcComputer === 'off'
-                        ? 'Sees and operates apps on this PC\'s screen. Turn on Settings > Computer use first. Spacron asks you to allow each window it may control, unless Full access is on there too, so be there.'
+                        ? 'Sees and operates apps on this PC\'s screen. Turn on Settings > Agents > Computer use first. Spacron asks you to allow each window it may control, unless Full access is on there too, so be there.'
                         : 'Sees and operates apps on this PC\'s screen. Spacron asks you to allow each window it may control, unless Settings > Agents > Computer use has Full access on, so be there when it runs.'
                     : boxOs === 'macos'
                       ? `Operates this Mac box's own screen: screenshots, clicks, typing. ${access === 'full' ? 'It can start programs.' : 'It can start programs only with Full access.'} Allow spacron-server under Screen Recording and Accessibility in System Settings once, and keep a user logged in.`
@@ -1055,18 +1076,19 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                 </div>}
                 {schedule !== 'manual' && <div className="bots-next-run-pill">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
-                  <span>Next run <strong>{next || 'choose a time'}</strong> ({timezone}){settings.enabled ? '' : '. Schedules are paused in Settings > Bots.'}</span>
+                  <span>Next run <strong>{next || 'choose a time'}</strong> ({timezone}){settings.enabled ? '' : '. Schedules are paused in Settings > Automations & bots.'}</span>
                 </div>}
               </section>
             </aside>
           </div>
+          </details>
         </div>
       </div>
       <footer className="bots-editor-footer">
         <div className="bots-editor-content">
           <p className="bots-footer-note">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
-            <span>Bots run unattended. Each run stops after {settings.maxRunMinutes >= 60 ? `${settings.maxRunMinutes / 60} hour${settings.maxRunMinutes === 60 ? '' : 's'}` : `${settings.maxRunMinutes} minutes`} (Settings &gt; Bots), and you can stop it any time.</span>
+            <span>Bots run unattended. Each run stops after {settings.maxRunMinutes >= 60 ? `${settings.maxRunMinutes / 60} hour${settings.maxRunMinutes === 60 ? '' : 's'}` : `${settings.maxRunMinutes} minutes`} (Settings &gt; Automations &amp; bots), and you can stop it any time.</span>
           </p>
           <div className="bots-editor-actions">
             <button type="button" className="bots-action-btn" onClick={() => onDone(bot?.id ?? null)}>Cancel</button>

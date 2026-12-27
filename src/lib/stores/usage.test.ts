@@ -9,6 +9,7 @@ import {
   redeemResetCredit,
   resetAtMs,
   severityOf,
+  percentLeft,
   shortWindowLabel,
   type ProviderUsage,
   type UsageWindow,
@@ -249,5 +250,12 @@ describe('redeemCodexReset', () => {
     const second = invoke.mock.calls[1][1] as { creditId: string; idempotencyKey: string };
     expect(first.creditId).toBe('full-reset-2612');
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
+  });
+});
+
+describe('percentLeft', () => {
+  it('reads a limit as what remains, never below zero', () => {
+    expect(percentLeft(window({ usedPercent: 30 }))).toBe(70);
+    expect(percentLeft(window({ usedPercent: 130 }))).toBe(0);
   });
 });

@@ -1044,7 +1044,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       showToast(
-        `Failed to generate commit message: ${msg}. Configure your agent in Settings → Source Control.`,
+        `Failed to generate commit message: ${msg}. Configure your agent in Settings → Connections.`,
         'error'
       );
     } finally {

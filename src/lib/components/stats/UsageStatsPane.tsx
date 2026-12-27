@@ -875,12 +875,7 @@ export default function UsageStatsPane() {
   return (
     <div className="usage-stats">
       <div className="stats-head">
-        <div>
-          <h3 className="stats-title">Usage Analytics</h3>
-          <p className="stats-panel-sub">
-            Token and cost analytics across the agents.
-          </p>
-        </div>
+        <h3 className="stats-title">Show usage for</h3>
         <div className="stats-tab-select">
           <Dropdown
             options={providerOptions}

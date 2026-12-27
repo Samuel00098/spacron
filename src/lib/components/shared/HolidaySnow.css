@@ -18,10 +18,15 @@
   z-index: -1;
 }
 
+/* Snow falls behind the panel's words, never over them. */
+:has(> .panel-snow) {
+  isolation: isolate;
+}
+
 .panel-snow {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: -1;
   pointer-events: none;
   overflow: hidden;
 }

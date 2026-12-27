@@ -2,7 +2,7 @@ import type { ITheme } from '@xterm/xterm';
 
 /**
  * Enforce WCAG AA contrast in light mode so Windows ConPTY/PowerShell/agent CLI
- * white and pale truecolor output stays legible against `#efefef`, while keeping
+ * white and pale truecolor output stays legible against `#f5f5f6`, while keeping
  * dark-mode ANSI/truecolor colors untouched.
  */
 export function resolveTerminalMinimumContrastRatio(isLightTheme: boolean): number {
@@ -20,7 +20,7 @@ export function resolveTerminalBackground(
   renderer: string,
   cssSurfaceRgb?: string,
 ): string {
-  const fallback = isLightTheme ? '239, 239, 239' : '16, 16, 16';
+  const fallback = isLightTheme ? '245, 245, 246' : '16, 16, 16';
   let rgb = fallback;
   const match = cssSurfaceRgb?.match(/^\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*$/);
   if (match) {
@@ -44,7 +44,7 @@ export function buildTerminalThemePalette(isLightTheme: boolean, background: str
       background,
       foreground: '#171717',
       cursor: '#171717',
-      cursorAccent: '#efefef',
+      cursorAccent: '#f5f5f6',
       selectionBackground: 'rgba(0, 0, 0, 0.18)',
       selectionInactiveBackground: 'rgba(0, 0, 0, 0.10)',
       black: '#000000',

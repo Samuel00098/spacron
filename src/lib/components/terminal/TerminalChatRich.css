@@ -1017,7 +1017,7 @@
   --tc-surface-strong: rgba(0, 0, 0, 0.08);
   --tc-line: rgba(0, 0, 0, 0.1);
   --tc-line-strong: rgba(0, 0, 0, 0.17);
-  background: rgb(var(--terminal-surface-rgb, 239, 239, 239));
+  background: rgb(var(--terminal-surface-rgb, 245, 245, 246));
 }
 /* On the user's own image the terminal is see-through to the panel's glass, so
    matching it means no fill here: a solid one covered the glass and ignored

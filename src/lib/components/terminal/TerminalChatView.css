@@ -1505,6 +1505,10 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
 .terminal-chat-pill.access.full { color: #e2a336; }
 .terminal-chat-pill.access.full:hover:not(:disabled),
 .terminal-chat-pill.access.full.open { color: #f0b54a; }
+:root.light-theme .terminal-chat-pill.access.full,
+:root.light-theme .terminal-chat-pill.access.full:hover:not(:disabled),
+:root.light-theme .terminal-chat-access-item.full .terminal-chat-menu-label,
+:root.light-theme .terminal-chat-access-item.full .terminal-chat-access-icon { color: var(--warning); }
 
 .terminal-chat-menu.access {
   min-width: 280px;

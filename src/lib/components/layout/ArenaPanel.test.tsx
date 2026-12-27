@@ -28,6 +28,18 @@ vi.mock('$lib/react/useStore', () => ({ useStore: (store: unknown) => store && t
 
 afterEach(cleanup);
 
+it('keeps one VS between competitors as slots are added and removed', () => {
+  render(<ArenaPanel projectId="test" rootPath="/repo" />);
+  expect(screen.getAllByText('VS')).toHaveLength(1);
+  for (let count = 3; count <= 8; count++) {
+    fireEvent.click(screen.getByText('+ Add competitor'));
+    expect(screen.getAllByText('VS')).toHaveLength(count - 1);
+  }
+  fireEvent.click(screen.getByLabelText('Remove competitor 1'));
+  expect(screen.getAllByText('VS')).toHaveLength(6);
+  expect(screen.getByText('Competitor 1').closest('.arena-slot')?.querySelector('.arena-vs')).toBeNull();
+});
+
 it('compares two models from the same agent and prevents duplicate launches', async () => {
   catalogMock.cached = [];
   const panel = (mode: 'visible' | 'hidden') =>

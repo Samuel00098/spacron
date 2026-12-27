@@ -42,7 +42,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
+function Row({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
   return (
     <div className="settings-control-row" data-settings-key={key(title)}>
       <div className="settings-control-copy"><span>{title}</span><small>{detail}</small></div>
@@ -144,29 +144,29 @@ export default function ComputerAgentSettingsPane({ onOpenTab }: { onOpenTab: (t
       <strong>Experimental:</strong> Computer agent is still in active development and not yet fully ready for everyday use.
     </p>
     <Card title="The pill">
-      <Row title="Show the pill" detail={`A small bar above every app. Drag it to any edge, corner or the middle of your screen. Type or speak a task and the agent does it.${shortcut ? ` ${formatShortcutLabel(shortcut)} starts listening.` : ''} The title bar button does the same.`}>
+      <Row title="Show the pill" detail={`A small bar above every app for typing or speaking tasks.${shortcut ? ` ${formatShortcutLabel(shortcut)} starts listening.` : ''}`}>
         <Toggle label="Toggle the pill" checked={pillOn} onChange={toggleAgentPill} />
       </Row>
       <Row title="Allow computer use" detail={supported === false
         ? 'Not available in this session. On Linux, sign in with an X11 (Xorg) session to use it.'
-        : 'Needed for the agent to see your windows, click and type. Agents ask before each window, unless Full access is on below.'}>
+        : 'Agents ask before each window, unless Full access is on.'}>
         <Toggle label="Toggle computer use" checked={allowed && supported === true} disabled={supported !== true}
           onChange={() => computerUse.set(!allowed)} />
       </Row>
     </Card>
     <Card title="Who does the work">
-      <Row title="Name" detail="What it is called in the pill and when you talk to it.">
+      <Row title="Name">
         <input type="text" className="settings-input" aria-label="Name" value={name} maxLength={MAX_COMPUTER_AGENT_NAME}
           placeholder={DEFAULT_COMPUTER_AGENT_NAME} onChange={(event) => setName(event.target.value)}
           onBlur={() => { saveComputerAgentName(name); setName(getComputerAgentName()); }}
           onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
       </Row>
-      <Row title="Full access" detail="The computer agent runs commands and uses your windows without asking each time. Blocked apps stay blocked, and Ctrl+Alt+Esc or pressing Escape twice stops it. Turn this off to approve each step.">
+      <Row title="Full access" detail="Runs commands and uses windows without asking. Ctrl+Alt+Esc stops it.">
         <Toggle label="Toggle full access" checked={choice.access === 'full-access'}
           onChange={() => choose({ ...choice, access: choice.access === 'full-access' ? 'ask' : 'full-access', skipConfirm: undefined })} />
       </Row>
       {choice.access === 'full-access' && (
-        <Row title="Ask before risky actions" detail="Pauses for your OK before it clicks Send, Post, Buy, Pay, Delete or security actions. Turn this off and it does these by itself, and they often cannot be undone. Payments, passwords and account access are always asked. Used from the next new task or call.">
+        <Row title="Ask before risky actions" detail="Asks before Send, Post, Buy, Delete and security actions, which often cannot be undone. Payments, passwords and account access always ask.">
           <Toggle label="Toggle ask before risky actions" checked={!choice.skipConfirm}
             onChange={() => choose({ ...choice, skipConfirm: choice.skipConfirm ? undefined : true })} />
         </Row>
@@ -182,7 +182,7 @@ export default function ComputerAgentSettingsPane({ onOpenTab }: { onOpenTab: (t
             if (value !== choice.provider) choose({ ...choice, provider: value as ComputerAgentChoice['provider'], model: null, thinking: undefined, fast: undefined });
           }} />
       </Row>
-      <Row title="Model" detail="Changing the agent or model starts a new chat with the next task.">
+      <Row title="Model" detail="A change starts a new chat.">
         <Dropdown ariaLabel="Model" value={choice.model ?? ''}
           options={[
             { value: '', label: 'Default model' },
@@ -194,7 +194,7 @@ export default function ComputerAgentSettingsPane({ onOpenTab }: { onOpenTab: (t
           }} />
       </Row>
       {thinkingCanBeSet(choice.provider) && (
-        <Row title="Thinking" detail="How long it thinks before each step. Quick is fastest. Pick more if it makes mistakes on difficult tasks. Used from the next new task.">
+        <Row title="Thinking" detail="Higher is slower but makes fewer mistakes.">
           <Dropdown ariaLabel="Thinking" value={thinking}
             options={withPicked(thinking, [
               { value: 'low', label: 'Quick' },
@@ -206,13 +206,13 @@ export default function ComputerAgentSettingsPane({ onOpenTab }: { onOpenTab: (t
       )}
       {hasFastMode && (
         <Row title="Fast mode" detail={fastUnavailable
-          ? 'Not supported by the selected model. Pick a model that supports Fast mode (such as Opus or a Codex priority model) to enable it.'
-          : 'Quicker answers from the same model, so less waiting between steps. Uses more of your plan and may cost extra. Used from the next new task.'}>
+          ? 'Not supported by the selected model.'
+          : 'Quicker, but uses more of your plan and may cost extra.'}>
           <Toggle label="Toggle fast mode" checked={choice.fast === true && !fastUnavailable} disabled={fastUnavailable}
             onChange={() => choose({ ...choice, fast: choice.fast ? undefined : true })} />
         </Row>
       )}
-      <Row title="Dictation" detail="The pill's microphone uses your voice input settings.">
+      <Row title="Dictation">
         <button type="button" className="settings-secondary" onClick={() => onOpenTab('voice')}>Voice settings</button>
       </Row>
     </Card>
@@ -220,20 +220,20 @@ export default function ComputerAgentSettingsPane({ onOpenTab }: { onOpenTab: (t
       <Row
         title="Voice control"
         detail={voiceControlMode === 'direct'
-          ? 'The live voice model clicks, types and runs shortcuts directly on your screen for fast live control, and only hands off shell, coding or app-launching tasks. Used from the next call.'
-          : 'The live voice model watches your screen and talks with you, then hands action tasks straight to the computer agent above. Used from the next call.'}
+          ? 'The voice model controls your screen itself. Used from the next call.'
+          : 'The voice model talks; the agent above does the work. Used from the next call.'}
       >
         <div className="option-cards voice-control-options" role="radiogroup" aria-label="Voice control mode">
           {([
             {
               id: 'direct' as const,
               label: 'Voice acts directly on screen',
-              desc: 'Fast live control — voice clicks, types and navigates open windows itself.',
+              desc: 'Fastest. Voice clicks and types itself.',
             },
             {
               id: 'delegate' as const,
               label: 'Voice hands tasks to the computer agent',
-              desc: 'Full delegation — voice watches your screen and passes tasks to the agent above.',
+              desc: 'Voice listens; the agent above acts.',
             },
           ]).map((opt) => (
             <button
@@ -252,7 +252,7 @@ export default function ComputerAgentSettingsPane({ onOpenTab }: { onOpenTab: (t
           ))}
         </div>
       </Row>
-      <Row title="Voice provider" detail="The realtime voice service you talk to. Vision and desktop control adapt automatically to each model's live capabilities — models with vision see your windows directly (pictures go to that provider until the call ends), and other realtime models read windows via their UI controls.">
+      <Row title="Voice provider" detail="Models with vision see your windows: pictures go to this provider until the call ends.">
         <Dropdown ariaLabel="Voice provider" value={provider}
           options={[
             ...liveVoiceProviders.map(({ id, label }) => ({ value: id, label })),
@@ -278,7 +278,7 @@ export default function ComputerAgentSettingsPane({ onOpenTab }: { onOpenTab: (t
               options={withPicked(voiceId, voices)}
               onChange={(value) => chooseVoice({ ...voice, provider, model, voice: value })} />}
       </Row>
-      <Row title="Preview voice" detail={inUseProblem || 'Hear this voice say a short sample. Your microphone stays off.'}>
+      <Row title="Preview voice" detail={inUseProblem || 'Your microphone stays off.'}>
         <LiveAgentVoice key={`${inUse?.provider ?? ''}:${inUse?.model ?? ''}:${inUse?.voice ?? ''}`} disabled={!inUse} preview={inUse ?? getLiveVoiceSettings()} />
       </Row>
     </Card>
