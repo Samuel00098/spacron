@@ -691,12 +691,18 @@ fn bot_agent_command(agent: &str, prompt: &str, model: Option<&str>) -> Result<V
 /// headers is skipped: Codex cannot carry them (the desktop's agent launcher
 /// skips the same ones).
 ///
-/// Headless `codex exec` runs with approval policy `never` unless it has full
-/// access, which would reject every MCP call with "MCP tool call requires
+/// A bot's `codex exec` runs with approval policy `never` unless it has full
+/// access (see `bot_command`), which would reject every MCP call with "MCP tool call requires
 /// approval, but approval policy is never". Each server this bot was explicitly
 /// given therefore gets `default_tools_approval_mode = "approve"`, while any
 /// tools disabled by the bot's switches (`desktop_*`, `browser_*`, box launch
 /// tools) are listed in `disabled_tools`.
+///
+/// Codex does not wait for a server that is still starting: its first turn
+/// goes ahead without those tools, and a bot's run is a single turn. Spacron's
+/// own server is therefore `required`, which makes Codex wait for it. That also
+/// fails the whole run when the server is down, so it is only asked for while
+/// the server answers.
 fn codex_mcp_flags(bot: &BoxBot, path: &Path) -> Vec<String> {
     let Some(servers) = std::fs::read_to_string(path).ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
@@ -740,6 +746,9 @@ fn codex_mcp_flags(bot: &BoxBot, path: &Path) -> Vec<String> {
         add(key, "default_tools_approval_mode", toml("approve"));
         let mut denied: Vec<&'static str> = Vec::new();
         if key == SPACRON_TOOLS_KEY {
+            if server.get("url").and_then(Value::as_str).is_some_and(answers_on_loopback) {
+                add(key, "required", "true".into());
+            }
             if bot.image_provider.is_some() || bot.video_provider.is_some() {
                 add(key, "tool_timeout_sec", "900".into());
             } else if bot.voice_over && matches!(bot.voice_over_provider.as_deref(), Some("ollama" | "lmstudio" | "local" | "kokoro")) {
@@ -769,6 +778,43 @@ fn codex_mcp_flags(bot: &BoxBot, path: &Path) -> Vec<String> {
         }
     }
     flags
+}
+
+/// Whether something is listening at this `127.0.0.1` address right now.
+fn answers_on_loopback(url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(url.trim()) else { return false };
+    if !matches!(url.host_str(), Some("127.0.0.1" | "localhost")) {
+        return false;
+    }
+    url.port_or_known_default().is_some_and(|port| {
+        std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)).is_ok()
+    })
+}
+
+/// Codex's Windows sandbox, for a bot that has limits. With none chosen, Codex
+/// turns `workspace-write` into read-only and wants approval for every command,
+/// even reading a file, which an unattended run can never get. A choice already
+/// in this account's `config.toml` stands: it may be the stricter `elevated`.
+fn codex_windows_sandbox_flags(bot: &BoxBot, codex_home: Option<&Path>) -> Vec<String> {
+    if bot.access == Access::Full {
+        return Vec::new();
+    }
+    let chosen = codex_home
+        .and_then(|home| std::fs::read_to_string(home.join("config.toml")).ok())
+        .is_some_and(|text| {
+            let mut table = String::new();
+            text.lines().any(|line| {
+                let line = line.split('#').next().unwrap_or_default().trim();
+                if let Some(name) = line.strip_prefix('[') {
+                    table = name.trim_end_matches(']').trim().to_string();
+                    return false;
+                }
+                let key: String = line.split('=').next().unwrap_or_default().split_whitespace().collect();
+                (table == "windows" && key == "sandbox") || (table.is_empty() && key == "windows.sandbox")
+                    || (table.is_empty() && key == "windows" && line.contains("sandbox"))
+            })
+        });
+    if chosen { Vec::new() } else { vec!["-c".into(), "windows.sandbox=\"unelevated\"".into()] }
 }
 
 /// Which of the run's connector tools a bot may call, as `(server, tool)`
@@ -1008,6 +1054,11 @@ pub(crate) fn bot_command(bot: &BoxBot, prompt: &str, mcp: Option<(&Path, &[Stri
                 Access::Folder => vec!["--sandbox".into(), "workspace-write".into()],
                 Access::Full => vec!["--dangerously-bypass-approvals-and-sandbox".into()],
             });
+            // Nobody can answer an approval request here, and Codex refuses the
+            // command when one goes unanswered. The sandbox is the limit instead.
+            if bot.access != Access::Full {
+                flags.extend(["-c".into(), "approval_policy=\"never\"".into()]);
+            }
             // A bot runs in its own home folder, which is not a git repository, and
             // `codex exec` refuses an untrusted folder with "Not inside a trusted
             // directory". The sandbox above is what limits the bot, not that check.
@@ -1899,6 +1950,13 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
     let mut account_env = crate::commands::agent_accounts::usage_account_env(account_provider(&argv[0]), None).await;
     crate::commands::agent_accounts::add_account_secrets(&mut account_env);
     crate::commands::agent_accounts::add_account_args(&mut argv, &account_env);
+    if cfg!(windows) && program_name(&argv[0]) == "codex" {
+        let home = account_env.iter().find(|(k, _)| k.as_str() == "CODEX_HOME").map(|(_, v)| PathBuf::from(v))
+            .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from))
+            .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
+        let at = argv.len() - 1;
+        argv.splice(at..at, codex_windows_sandbox_flags(bot, home.as_deref()));
+    }
     let mut env: Vec<(&str, &str)> = vec![("SPACRON_BOT", bot.name.as_str()), ("MCP_TIMEOUT", "120000")];
     env.extend(account_env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     let program = program_name(&argv[0]);
@@ -2558,9 +2616,13 @@ mod tests {
         assert_eq!(codex.last().unwrap(), "Summarise the news.", "the prompt stays last");
         let network = "sandbox_workspace_write.network_access=true".to_string();
         assert!(codex.windows(2).any(|w| w[0] == "-c" && w[1] == network), "{codex:?}");
+        let never = "approval_policy=\"never\"".to_string();
+        assert!(codex.contains(&never), "nobody can approve anything in an unattended run");
         for access in [Access::Research, Access::Full] {
             b.access = access;
-            assert!(!bot_command(&b, "p", None).unwrap().contains(&network));
+            let codex = bot_command(&b, "p", None).unwrap();
+            assert!(!codex.contains(&network));
+            assert_eq!(codex.contains(&never), access == Access::Research);
         }
         b.agent = "gemini".into();
         b.access = Access::Full;
@@ -2568,6 +2630,50 @@ mod tests {
         let n = gemini.len();
         assert_eq!(gemini[n - 3], "--yolo");
         assert_eq!(gemini[n - 2], "-p", "-p still sits right before its prompt");
+    }
+
+    #[test]
+    fn codex_gets_a_windows_sandbox_unless_one_is_already_chosen() {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("config.toml");
+        let mut b = parsed(bot("a", vec![]));
+        b.agent = "codex".into();
+        let on = ["-c", "windows.sandbox=\"unelevated\""];
+        for access in [Access::Research, Access::Folder] {
+            b.access = access;
+            assert_eq!(codex_windows_sandbox_flags(&b, None), on);
+            assert_eq!(codex_windows_sandbox_flags(&b, Some(home.path())), on, "no config file yet");
+        }
+        std::fs::write(&config, "model = \"x\"\n[windows]\nother = 1\n").unwrap();
+        assert_eq!(codex_windows_sandbox_flags(&b, Some(home.path())), on);
+        std::fs::write(&config, "[windows]\n# sandbox = \"elevated\"\n[other]\nsandbox = \"x\"\n").unwrap();
+        assert_eq!(codex_windows_sandbox_flags(&b, Some(home.path())), on, "a comment or another table is no choice");
+        for text in ["[windows]\nsandbox = \"elevated\"\n", "windows.sandbox = \"elevated\"\n", "windows = { sandbox = \"elevated\" }\n"] {
+            std::fs::write(&config, text).unwrap();
+            assert!(codex_windows_sandbox_flags(&b, Some(home.path())).is_empty(), "a stricter choice is kept: {text}");
+        }
+        b.access = Access::Full;
+        assert!(codex_windows_sandbox_flags(&b, None).is_empty());
+    }
+
+    #[test]
+    fn codex_waits_for_spacrons_server_only_while_it_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.json");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::fs::write(&path, json!({ "mcpServers": {
+            "spacron-mcp": { "type": "sse", "url": format!("http://127.0.0.1:{port}/sse?token=t") },
+            "other": { "type": "http", "url": format!("http://127.0.0.1:{port}/mcp") },
+        } }).to_string()).unwrap();
+        let mut b = parsed(bot("a", vec![]));
+        b.agent = "codex".into();
+        let required = "mcp_servers.spacron-mcp.required=true".to_string();
+        let flags = codex_mcp_flags(&b, &path);
+        assert!(flags.contains(&required));
+        assert!(!flags.iter().any(|f| f.starts_with("mcp_servers.other.required")), "someone else's server must not stop a run");
+        drop(listener);
+        assert!(!codex_mcp_flags(&b, &path).contains(&required), "a server that is down must not stop a run");
     }
 
     #[test]

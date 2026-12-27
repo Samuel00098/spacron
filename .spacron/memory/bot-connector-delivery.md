@@ -37,3 +37,13 @@ project config file into the bot's home for the run and restores it after.
   folder is untrusted. `--trust` would also run hooks found there, which a
   bot with folder access could write; not added.
 - Gemini gets no connector pre-approval yet (not installed to verify).
+- Codex 0.180.0 on Windows (2026-12-27, live): `codex exec` defaults to
+  approval `on-request` and then refuses its own requests, and with no
+  `windows.sandbox` set `workspace-write` becomes read-only, so a limited bot
+  could not even read its prompt file ("approval request failed"). It needs
+  both `approval_policy="never"` and `windows.sandbox="unelevated"`; `never`
+  alone is "blocked by policy". Containment was checked outside Temp, which
+  Codex always lets a bot write to.
+- Codex starts its turn without servers that are still starting ("startup
+  still pending"); only `required=true` makes it wait, and a dead required
+  server fails the run. Automations (`agent_command`) get none of these flags.
