@@ -3231,7 +3231,6 @@ struct ParsedForEachRefBranches {
     current: String,
     local: Vec<String>,
     remote: Vec<String>,
-    worktree_branches: Vec<String>,
     upstream: Option<String>,
     ahead: usize,
     behind: usize,
@@ -3241,7 +3240,6 @@ fn parse_for_each_ref_branches(stdout: &str) -> ParsedForEachRefBranches {
     let mut current = String::new();
     let mut local = Vec::new();
     let mut remote = Vec::new();
-    let mut worktree_branches = Vec::new();
     let mut upstream: Option<String> = None;
     let (mut ahead, mut behind) = (0usize, 0usize);
     for line in stdout.lines() {
@@ -3277,12 +3275,6 @@ fn parse_for_each_ref_branches(stdout: &str) -> ParsedForEachRefBranches {
                 ahead = a;
                 behind = b;
             }
-        } else if parts
-            .get(5)
-            .map(|wt| !wt.trim().is_empty())
-            .unwrap_or(false)
-        {
-            worktree_branches.push(name.clone());
         }
         local.push(name);
     }
@@ -3290,7 +3282,6 @@ fn parse_for_each_ref_branches(stdout: &str) -> ParsedForEachRefBranches {
         current,
         local,
         remote,
-        worktree_branches,
         upstream,
         ahead,
         behind,
@@ -4835,7 +4826,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_for_each_ref_worktree_branches_without_marking_current() {
+    fn parses_for_each_ref_branches_and_current_upstream() {
         let stdout = "\
 refs/heads/master|||master|||*|||origin/master|||[ahead 1]|||C:/repo
 refs/heads/feature/free|||feature/free||| |||||||||
@@ -4846,7 +4837,6 @@ refs/remotes/origin/master|||origin/master||| |||||||||
         let parsed = parse_for_each_ref_branches(stdout);
         assert_eq!(parsed.current, "master");
         assert_eq!(parsed.local, vec!["master", "feature/free", "thread/agent-5f4178"]);
-        assert_eq!(parsed.worktree_branches, vec!["thread/agent-5f4178"]);
         assert_eq!(parsed.remote, vec!["origin/master"]);
         assert_eq!(parsed.upstream.as_deref(), Some("origin/master"));
         assert_eq!((parsed.ahead, parsed.behind), (1, 0));
