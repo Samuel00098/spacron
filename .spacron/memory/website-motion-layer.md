@@ -10,6 +10,6 @@ animations: do not add `data-reveal` attributes, nothing reads them.
 - Full-bleed bands use `--bleed` and need `.page-clip`, or the page pans sideways.
 - The home page match (`BlindMatch.tsx`) is a real Arena run; its times and costs
   come from `docs/workspace-preview.jpg`. Do not invent figures or user quotes.
-- `public/spacron-walkthrough.mp4` was taken off the page because it shows
-  private chat titles. Do not embed it again.
+- `public/spacron-walkthrough.mp4` was deleted because it shows
+  private chat titles. Do not restore or embed it.
 - Related: [[website-logo-sync]].

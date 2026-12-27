@@ -12,8 +12,6 @@ Give Codex and Claude Code separate Git worktrees, compare their changes, and br
 
 [![Agent Arena showing three working previews of the same car detailing website brief](docs/workspace-preview.jpg)](https://www.spacron.app)
 
-[Watch the desktop walkthrough on the Spacron website](https://www.spacron.app), or [open the walkthrough video in this repository](website/public/spacron-walkthrough.mp4).
-
 ## Try Agent Arena
 
 Open **Agent Arena**, choose two available agents and give them the same small task. Each agent may incur usage charges with its provider. Try this prompt in a fresh workspace.
