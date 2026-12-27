@@ -3475,8 +3475,6 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   useLayoutEffect(() => {
     if (!active || settingsQuery) return;
     const item = settingsNavRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
-    const group = item?.closest('details');
-    if (group) group.open = true;
     item?.scrollIntoView?.({ block: 'nearest' });
   }, [active, activeTab, currentSelectedProj?.id, settingsQuery]);
 
@@ -4215,8 +4213,8 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
               {settingsNavGroups.map((group) => {
                 if (group.label === 'Projects') {
                   return (
-                    <details open className="settings-nav-group" key="projects">
-                      <summary>Projects</summary>
+                    <section className="settings-nav-group" key="projects">
+                      <h3>Projects</h3>
                       {openProjectList.length > 0 ? (
                         openProjectList.map((p) => {
                           const pConfig = projectConfigFor(allProjectConfigs, p.root_path, p.id);
@@ -4270,13 +4268,13 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                           <span>Project Settings</span>
                         </button>
                       )}
-                    </details>
+                    </section>
                   );
                 }
 
                 return (
-                  <details open className="settings-nav-group" key={group.label}>
-                    <summary>{group.label}</summary>
+                  <section className="settings-nav-group" key={group.label}>
+                    <h3>{group.label}</h3>
                     {group.tabs.map((tabId) => {
                       const tab = tabs.find((item) => item.id === tabId)!;
                       return (
@@ -4305,7 +4303,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                         </button>
                       );
                     })}
-                  </details>
+                  </section>
                 );
               })}
             </nav>
@@ -4316,21 +4314,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
               <div className="settings-breadcrumb">
                 <span>Settings</span>
                 <span className="settings-breadcrumb-divider">/</span>
-                {activeTab === 'project' ? (
-                  <>
-                    <span>Projects</span>
-                    <span className="settings-breadcrumb-divider">/</span>
-                    <strong>{currentSelectedProj?.name || 'Project'}</strong>
-                  </>
-                ) : activeTab === 'computer-agent' ? (
-                  <>
-                    <span>Experimental</span>
-                    <span className="settings-breadcrumb-divider">/</span>
-                    <strong>{tabs.find((tab) => tab.id === activeTab)?.label}</strong>
-                  </>
-                ) : (
-                  <strong>{tabs.find((tab) => tab.id === activeTab)?.label}</strong>
-                )}
+                <strong>{(activeTab === 'project' && currentSelectedProj?.name) || tabs.find((tab) => tab.id === activeTab)?.label}</strong>
               </div>
               <button className="settings-topbar-close agent-ok" type="button" onClick={onclose} aria-label="Close settings" title="Close settings (Esc)">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
