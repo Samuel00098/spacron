@@ -217,8 +217,8 @@ export default async function HomePage() {
               <p>Scan a code to pair your phone, then reply to agents and see how much of each plan is left.</p>
             </div>
             <img
-              src="/screens/phone.webp" width={720} height={1451} loading="lazy"
-              alt="Spacron on a phone with sample data, showing how much of the Codex and Claude Code limits has been used"
+              src="/screens/phone.webp" width={720} height={1412} loading="lazy"
+              alt="Spacron on a phone, showing how much of each plan is left for Claude Code, Antigravity, Codex and Cursor"
             />
           </article>
           <article className="shot shot-picker">
