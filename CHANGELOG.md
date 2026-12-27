@@ -2,6 +2,24 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.11] - 2026-12-27
+
+Spacron 6.0.11 keeps your editor tabs and unsaved changes with the project or No Project chat where you opened them. You can also read a settled conversation without moving it back into your active list.
+
+### Fixed
+
+- **Separate editor tabs.** Switch between a project and No Project chats and return to your own tabs, selected file and unsaved edits. Files that finish loading in the background stay out of the newly opened workspace.
+- **File actions follow the visible folder.** New files and folders no longer use a selection left behind in another project. Delete ignores selected rows hidden by a filter or a collapsed folder.
+- **Settled chats stay put.** Opening a thread in Settled keeps its place in the list, including when it settled automatically. Choose **Return to active** to bring it back.
+
+### Security
+
+- **Extension archive handling.** Updated the ZIP library used to unpack browser extensions to address security advisories. The development test environment also uses a patched HTML parser.
+
+### Android
+
+- **Android 1.0.14 is unchanged.** The download is the same signed APK as v6.0.10. If you already have 1.0.14 installed, no Android update is needed.
+
 ## [v6.0.10] - 2026-12-26
 
 Spacron 6.0.10 makes switching chats feel steady. The layout stays where it is and only the chat inside it changes, and the right sidebar can now expand across the workspace. Browser tabs have a new look. Android stays on 1.0.14.
