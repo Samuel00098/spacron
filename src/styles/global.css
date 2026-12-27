@@ -2027,13 +2027,14 @@ input[type='range']::-webkit-slider-thumb:active {
 
 /* ══ Custom-image glass ═════════════════════════════════════════════════════
    With the user's own background image showing (`html.has-bg-media`, set by
-   `applyBackgroundImage`), every panel is frosted glass over the image instead
-   of the flat --app-surface fill, in both modes.
+   `applyBackgroundImage`), every panel is clear tinted glass over the image
+   instead of the flat --app-surface fill, in both modes.
 
-   Readability rests on three things together, so do not drop one:
-   - the blur, which turns any image behind a panel into soft colour fields;
-   - the fill, tinted by the wallpaper at the configured panel opacity;
-   - the text palette, chosen by the active appearance mode.
+   Every panel shows the image the same way: one tint at the configured panel
+   opacity (--wallpaper-glass-surface) and no blur of its own
+   (--wallpaper-glass-filter). The Settings image blur softens the picture for
+   all of them at once. Only surfaces that float over other panels' text blur
+   what is behind them (--wallpaper-float-filter).
 
    Menus, popovers and dialogs are deliberately NOT glass: they open over busy
    panel content, where a second translucent layer would put text over text.
@@ -2048,12 +2049,13 @@ input[type='range']::-webkit-slider-thumb:active {
   --app-surface-rgb: var(--wallpaper-tint-rgb, var(--app-surface-base-rgb));
   --wallpaper-panel-rgb: var(--app-surface-rgb);
   --wallpaper-glass-surface: rgba(var(--wallpaper-panel-rgb), var(--wallpaper-glass-dark, 0.6));
-  --wallpaper-glass-filter: blur(28px) saturate(140%);
+  --wallpaper-glass-filter: none;
+  --wallpaper-float-filter: blur(28px) saturate(140%);
 }
 
 :root.has-bg-media.light-theme {
   --wallpaper-glass-surface: rgba(var(--wallpaper-panel-rgb), var(--wallpaper-glass-light, 0.7));
-  --wallpaper-glass-filter: blur(28px) saturate(160%);
+  --wallpaper-float-filter: blur(28px) saturate(160%);
 }
 
 /* Floating surfaces with component-specific fills still use the opaque
@@ -2092,23 +2094,11 @@ html:root.has-bg-media .hud-move-menu::before {
   background: var(--surface-menu) !important;
 }
 
-/* No working backdrop blur (some Linux compositors, old webviews): the image
-   would sit sharp behind text, so the fill carries readability on its own. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root.has-bg-media {
-    --wallpaper-glass-surface: rgba(var(--app-surface-rgb), 0.86);
-  }
-  :root.has-bg-media.light-theme {
-    --wallpaper-glass-surface: rgba(var(--app-surface-rgb), 0.9);
-  }
-}
-
 :root.has-bg-media.wallpaper-panels-minimum {
   --wallpaper-minimum-opacity: var(--wallpaper-glass-dark, 0.05);
   --wallpaper-glass-surface: linear-gradient(145deg,
     rgba(var(--wallpaper-panel-rgb), max(var(--wallpaper-minimum-opacity), var(--wallpaper-reading-tint, 0.17))),
     rgba(var(--wallpaper-panel-rgb), var(--wallpaper-minimum-opacity)));
-  --wallpaper-glass-filter: none;
   --clear-panel-shadow: 0 1px 2px rgb(0 0 0 / 52%);
   --clear-panel-muted: #e2e8f0;
   --clear-panel-muted-rgb: 226, 232, 240;
@@ -2142,13 +2132,19 @@ html:root.has-bg-media .app-shell .left-utility-panel,
 html:root.has-bg-media .app-shell .right-utility-panel,
 html:root.has-bg-media .app-shell .chat-mode-panel,
 html:root.has-bg-media .app-shell .bot-browser-surface,
-html:root.has-bg-media .app-shell .room-dock,
+html:root.has-bg-media .app-shell .room-dock {
+  background: var(--wallpaper-glass-surface) !important;
+  backdrop-filter: var(--wallpaper-glass-filter) !important;
+  -webkit-backdrop-filter: var(--wallpaper-glass-filter) !important;
+}
+
+/* These float over panel text, so they blur it. */
 html:root.has-bg-media .floating-prompt-shell .floating-prompt-bar:not(.voice-active):not(.transcribing),
 html:root.has-bg-media .app-shell .composer-strip .floating-prompt-bar:not(.voice-active):not(.transcribing),
 html:root.has-bg-media :is(.inbox-panel, .project-hud) {
   background: var(--wallpaper-glass-surface) !important;
-  backdrop-filter: var(--wallpaper-glass-filter) !important;
-  -webkit-backdrop-filter: var(--wallpaper-glass-filter) !important;
+  backdrop-filter: var(--wallpaper-float-filter) !important;
+  -webkit-backdrop-filter: var(--wallpaper-float-filter) !important;
 }
 
 /* Surfaces that sit INSIDE a glass panel and used to repeat its opaque fill.
@@ -2164,7 +2160,7 @@ html:root.has-bg-media :is(
   background: transparent !important;
 }
 
-/* The terminal toolbar sits inside an already-frosted panel; clear its own
+/* The terminal toolbar sits inside an already-tinted panel; clear its own
    chrome tint and blur so it follows the panel opacity instead of double-darkening. */
 html:root.has-bg-media .terminal-fullscreen .terminal-toolbar {
   background: transparent !important;
@@ -2188,9 +2184,7 @@ html:root.has-bg-media .bot-browser-stage .electron-browser-webview[data-blank-p
 /* Settings is a full page laid out like the workspace, over its own copy of
    the image (SettingsModal.css), so its sidebar and panel are glass too. The
    menus and dialogs it opens stay solid like everywhere else. */
-/* The header stays put while the page scrolls under it, so it blurs what
-   passes behind; it adds no tint of its own. The font preview just tints the
-   panel's glass. */
+/* The font preview just tints the panel's glass. */
 html:root.has-bg-media .settings-modal.settings-page .chat-settings-font-preview {
   background: color-mix(in srgb, var(--text-primary) 4%, transparent) !important;
 }
@@ -2201,15 +2195,23 @@ html:root.has-bg-media .settings-modal.settings-page :is(.settings-sidebar, .set
   -webkit-backdrop-filter: var(--wallpaper-glass-filter) !important;
 }
 
+/* The header stays put while the page scrolls under it, so it blurs what passes
+   behind. At the top nothing is behind it, and it stays as clear as the panel.
+   No !important on the filter: that would override the animation. */
 html:root.has-bg-media .settings-modal.settings-page .settings-topbar {
   background: transparent !important;
-  backdrop-filter: var(--wallpaper-glass-filter) !important;
-  -webkit-backdrop-filter: var(--wallpaper-glass-filter) !important;
+  backdrop-filter: var(--wallpaper-float-filter);
+  -webkit-backdrop-filter: var(--wallpaper-float-filter);
 }
-
-/* Minimum opacity has no blur, so rows would show sharp behind the title. */
-html:root.has-bg-media.wallpaper-panels-minimum .settings-modal.settings-page .settings-topbar {
-  background: var(--app-surface) !important;
+@supports (animation-timeline: scroll()) {
+  html:root.has-bg-media .settings-modal.settings-page .settings-topbar {
+    animation: settings-topbar-frost linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: 0 24px;
+  }
+}
+@keyframes settings-topbar-frost {
+  from { backdrop-filter: blur(0) saturate(100%); }
 }
 
 /* The main panel's frost comes from a layer beside it, not from the panel: a

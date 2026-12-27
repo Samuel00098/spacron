@@ -3,7 +3,6 @@ import { ArenaDeleteConfirm } from './ArenaDelete';
 import ChatRowMenu from './ChatRowMenu';
 import { ThreadTitleInput } from './ThreadTitle';
 import MachineGlyph from './MachineGlyph';
-import { NoProjectGlyph } from './ProjectsScopePopover';
 import { chatAge } from './chatRecency';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import { machineLabel } from '$lib/services/chat-machine';
@@ -152,25 +151,28 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
       const updated = Math.max(run.createdAt, ...chats.map(chat => chat.updatedAt || 0));
       const title = run.matchName ?? run.task;
       const editing = renaming === run.id;
+      const age = <span className="chat-card-right-slot">
+        {busy ? <span className="project-list-chat-status working">
+          <span className="standalone-chat-working" aria-hidden="true" />Working
+        </span> : <time title={new Date(updated).toLocaleString()}>{chatAge(updated, now)}</time>}
+      </span>;
+      // Most runs have no project, so those rows drop the project line and keep the age by the title.
       const body = <>
-          <div className="chat-card-meta-top">
+          {project && <div className="chat-card-meta-top">
             <span className="chat-card-project-wrap">
-              <span className={`chat-card-project-glyph${project ? '' : ' is-no-project'}`} aria-hidden="true">
-                {project ? <ProjectIconBadge icon={icons?.[project.id] ?? null} size={14} /> : <NoProjectGlyph size={14} />}
+              <span className="chat-card-project-glyph" aria-hidden="true">
+                <ProjectIconBadge icon={icons?.[project.id] ?? null} size={14} />
               </span>
-              <span className="chat-card-project-name">{project?.name ?? 'No Project'}</span>
+              <span className="chat-card-project-name">{project.name}</span>
             </span>
-            <span className="chat-card-right-slot">
-              {busy ? <span className="project-list-chat-status working">
-                <span className="standalone-chat-working" aria-hidden="true" />Working
-              </span> : <time title={new Date(updated).toLocaleString()}>{chatAge(updated, now)}</time>}
-            </span>
-          </div>
+            {age}
+          </div>}
           <div className="chat-card-title-row">
             {editing
               ? <ThreadTitleInput recordId={run.id} title={title} onDone={() => setRenaming(null)}
                   onSave={name => void renameArenaRun(run, name).catch(error => showToast(`Could not rename the run. ${String(error)}`, 'error'))} />
               : <span className="chat-card-title">{title}</span>}
+            {!project && age}
           </div>
           <div className="chat-card-meta-bottom">
             {machine && <span className="chat-card-machine" title={`Runs on ${machine.name}`}>

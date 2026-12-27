@@ -43,6 +43,8 @@ it('keeps competitors anonymous in the sidebar and on hover', async () => {
 it('resumes the selected run from the heading and only resets via New Arena run', async () => {
   render(<ArenaSidebar projects={new Map()} activeId={null} />);
   expect(await screen.findByText('Working')).toBeTruthy();
+  // This run has no project, and its row does not say so.
+  expect(screen.queryByText('No Project')).toBeNull();
   expect(screen.getByRole('button', { name: 'Agent Arena 1' })).toBeTruthy();
   fireEvent.click(screen.getByText('Dog Play Dates Challenge'));
   expect(get(arenaOpen)).toBe(true);

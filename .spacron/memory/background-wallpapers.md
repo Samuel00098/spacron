@@ -136,7 +136,7 @@ held to 4.5 — don't fail a new theme for matching that.
 ## A custom image (not a preset wallpaper) turns the panels to glass
 
 Since 2026-10-13, `html.has-bg-media` (the user's own image showing) makes the
-rooms, drawers (every tab), Library, Settings page, title bar, prompt bar, chat panel, inbox and HUD frosted glass;
+rooms, drawers (every tab), Library, Settings page, title bar, prompt bar, chat panel, inbox and HUD tinted glass;
 menus, popovers and dialogs stay solid on purpose. Two halves must agree:
 `background.ts` forces the frosted pipeline on (`applyInterfaceFrost` treats a
 transparency of 0 as 50 while a custom image is active — `.solid-theme` kills
@@ -144,3 +144,10 @@ every `backdrop-filter`), and the "Custom-image glass" block at the end of
 `global.css` paints the glass. The Settings "Panel opacity" slider
 (`backgroundGlassOpacity`) drives it through `--wallpaper-glass-dark/-light`.
 Preset-theme wallpapers (`has-bg-image` only) are unaffected.
+
+Since 2026-12-27 the panels do NOT blur the image: the user asked for all of them
+to match the left sidebar, which was only sharp by accident (its filled
+`left-sidebar-in` animation makes it a backdrop root, so its `::before` blurred
+nothing). `--wallpaper-glass-filter` is `none`; only surfaces that float over other
+panels' text (inbox, HUD, floating prompt bar, the Settings title once scrolled)
+blur, through `--wallpaper-float-filter`. The image blur slider softens the picture.
