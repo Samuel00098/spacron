@@ -221,18 +221,15 @@ export function ArenaList({
               <View style={s.itemCopy}>
                 <Text numberOfLines={2} style={s.itemTitle}>{item.matchName ?? item.task}</Text>
                 <View style={s.metaLine}>
-                  <Text numberOfLines={1} style={s.muted}>
+                  <Text numberOfLines={2} style={s.muted}>
                     {item.competitors.length} {item.competitors.length === 1 ? 'competitor' : 'competitors'}
                     {item.createdAt ? ` · ${formatArenaTimestamp(item.createdAt)}` : ''}
                   </Text>
                   {quiet && (
-                    <>
-                      <Text style={s.metaDot}>·</Text>
-                      <View style={s.quietStatus}>
-                        <View style={[s.dot, { backgroundColor: t.textMuted }]} />
-                        <Text style={s.quietStatusText}>{summary.status}</Text>
-                      </View>
-                    </>
+                    <View style={s.quietStatus}>
+                      <View style={[s.dot, { backgroundColor: t.textMuted }]} />
+                      <Text style={s.quietStatusText}>{summary.status}</Text>
+                    </View>
                   )}
                 </View>
                 {!quiet && (
@@ -2527,7 +2524,6 @@ function createStyles(t: Theme) {
     quietStatus: { flexDirection: 'row', alignItems: 'center', gap: 5 },
     quietStatusText: { color: t.textMuted, fontSize: 12, fontWeight: '500' },
     metaLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-    metaDot: { color: t.textMuted, fontSize: 12 },
     dot: { width: 6.5, height: 6.5, borderRadius: 4 },
     iconBtn: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
     btn: { borderRadius: 12, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },
