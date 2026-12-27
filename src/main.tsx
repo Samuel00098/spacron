@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/global.css';
 import './styles/ui.css';
+import './styles/compactLabels.css';
 import App from './App.tsx';
 import ReactErrorBoundary from '$lib/react/ReactErrorBoundary';
 import { isTauriRuntime, isWebkitGtk } from '$lib/utils/tauri';

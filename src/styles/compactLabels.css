@@ -1,0 +1,43 @@
+/* Layered important declarations take precedence over the unlayered UI
+   typography reset, including in popovers mounted outside #app. */
+@layer compactLabels {
+  :is(span, em, small):is(
+    .settings-tab-beta, .settings-sc-default-pill, .settings-github-scope,
+    .agent-accounts-badge, .agents-row-badge, .apm-option-tag,
+    .branch-selected-badge, .branch-worktree-badge, .cwt-option-tag,
+    .cr-repo-badge, .rfp-badge, .project-active-badge, .project-status-pill,
+    .cleanup-always-kept-tag, .cleanup-recommended-badge, .cleanup-status-pill,
+    .operations-status-pill, .conn-pill, .conn-status-badge,
+    .mcp-badge, .mcp-catalog-badge, .mcp-checked-tag, .mcp-status-pill,
+    .ctx-section-tag, .ac-tag
+  ):not([role="button"]) {
+    font-size: max(10px, calc(var(--ui-font-size, 14px) * .76)) !important;
+    font-weight: 500 !important;
+    line-height: 1.35 !important;
+    padding: 1px 5px !important;
+    border-radius: 4px !important;
+    border: 0 !important;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 15%, transparent) !important;
+  }
+
+  :is(.settings-tab-beta, .settings-sc-default-pill, .settings-github-scope) {
+    background: color-mix(in srgb, var(--text-primary) 7%, transparent) !important;
+    color: var(--text-secondary) !important;
+  }
+
+  .settings-tab-beta {
+    margin-left: 0 !important;
+    opacity: 1 !important;
+    letter-spacing: normal !important;
+  }
+
+  .global-tooltip, .usage-meter-reset {
+    font-size: max(11px, calc(var(--ui-font-size, 14px) * .84)) !important;
+    border-radius: 4px !important;
+    padding: 3px 6px !important;
+  }
+
+  .usage-detail-popover {
+    border-radius: 8px !important;
+  }
+}
