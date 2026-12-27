@@ -27,21 +27,15 @@ vi.mock('$lib/services/project-state', () => ({
   }] }),
 }));
 
-vi.mock('$lib/components/shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
 
-it('shows a run like a thread card: project, opponents by name and machine', async () => {
+it('keeps competitors anonymous in the sidebar and on hover', async () => {
   const { container, unmount } = render(<ArenaSidebar projects={new Map()} activeId={null} names={new Map([['site', { name: 'My site' }]])} />);
   expect(await screen.findByText('My site')).toBeTruthy();
-  expect(screen.getByText('Claude vs Codex')).toBeTruthy();
+  expect(screen.getByText('2 competitors')).toBeTruthy();
   expect(screen.getByText('Build box')).toBeTruthy();
-  expect([...container.querySelectorAll('[data-agent]')].map(el => el.getAttribute('data-agent'))).toEqual(['claude', 'codex']);
-  // Hovering shows the details, without saying which seat an agent has.
-  expect(screen.queryByRole('tooltip')).toBeNull();
-  fireEvent.mouseOver(screen.getByText('Claude vs Codex'));
-  const details = screen.getByRole('tooltip');
-  for (const text of ['My site', 'Claude', 'Codex', 'Build box', 'Dog play dates', 'Working now']) expect(details.textContent).toContain(text);
-  expect(details.textContent!.indexOf('Claude')).toBeLessThan(details.textContent!.indexOf('Codex'));
-  fireEvent.contextMenu(screen.getByText('Claude vs Codex'));
+  fireEvent.mouseOver(screen.getByText('Dog Play Dates Challenge'));
+  expect(container.querySelector('[data-agent]')).toBeNull();
+  expect(document.body.textContent).not.toMatch(/Claude|Codex/);
   expect(screen.queryByRole('tooltip')).toBeNull();
   unmount();
 });

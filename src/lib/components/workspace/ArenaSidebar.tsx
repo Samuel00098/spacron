@@ -6,15 +6,12 @@ import MachineGlyph from './MachineGlyph';
 import { NoProjectGlyph } from './ProjectsScopePopover';
 import { chatAge } from './chatRecency';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
-import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { machineLabel } from '$lib/services/chat-machine';
 import { remoteConnections } from '$lib/stores/remoteWorkspace';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
 import './ArenaSidebar.css';
 import { useEffect, useState, type MouseEvent } from 'react';
-import { createPortal } from 'react-dom';
-import { hoverCardPlace } from './hoverCardPlace';
 import { serverProjectId, serverProjects } from '$lib/stores/serverProjects';
 import { showToast } from '$lib/stores/notification';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
@@ -32,21 +29,6 @@ const MENU_ICONS = {
   delete: <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />,
 };
 
-function HoverGlyph({ d }: { d: string }) {
-  return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
-}
-
-/** Who competed, by name: the run's own order would give away who is which before the reveal. */
-function opponents(run: ArenaRun) {
-  return run.competitors
-    .map(({ command, name, model, effort }, index) => ({
-      command, name, index,
-      detail: [name, model, effort !== 'default' && effort].filter(Boolean).join(' · '),
-      label: model && run.competitors.some((other, i) => i !== index && other.command === command) ? `${name} ${model}` : name,
-    }))
-    .sort((a, b) => a.label.localeCompare(b.label) || a.detail.localeCompare(b.detail));
-}
-
 export default function ArenaSidebar({ projects, activeId, names, icons }: {
   projects: ReadonlyMap<string, { id: string; root_path: string }>;
   activeId: string | null;
@@ -59,7 +41,6 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
   const sessions = useStore(structuredSessions);
   const servers = useStore(remoteConnections);
   const serverFolders = useStore(serverProjects);
-  const [hovered, setHovered] = useState<({ id: string } & ReturnType<typeof hoverCardPlace>) | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number }; row: HTMLElement } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -76,13 +57,6 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
     for (const server of servers) void preloadArenaHistory(`remote:${server.id}`);
     for (const project of serverFolders) void preloadArenaHistory(serverProjectId(project.connId, project.root));
   }, [servers, serverFolders]);
-
-  useEffect(() => {
-    if (!hovered) return;
-    const clear = () => setHovered(null);
-    window.addEventListener('scroll', clear, true);
-    return () => window.removeEventListener('scroll', clear, true);
-  }, [hovered]);
 
   useEffect(() => {
     void arenaHistoryId().then(id => { if (id) void preloadArenaHistory(id); });
@@ -113,7 +87,6 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
   }
 
   function openRun(run: ArenaRun) {
-    setHovered(null);
     selectedArenaRun.set(run.id);
     show();
   }
@@ -176,8 +149,6 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
       const busy = chats.some(chat => chat.lifecycle === 'working');
       const project = projectOf(run, chats[0]?.projectId);
       const machine = chats[0] ? machineLabel(chats[0], servers) : null;
-      const agents = opponents(run);
-      const versus = agents.map(agent => agent.label).join(' vs ');
       const updated = Math.max(run.createdAt, ...chats.map(chat => chat.updatedAt || 0));
       const title = run.matchName ?? run.task;
       const editing = renaming === run.id;
@@ -200,24 +171,17 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
               ? <ThreadTitleInput recordId={run.id} title={title} onDone={() => setRenaming(null)}
                   onSave={name => void renameArenaRun(run, name).catch(error => showToast(`Could not rename the run. ${String(error)}`, 'error'))} />
               : <span className="chat-card-title">{title}</span>}
-            <span className="arena-card-agents" aria-hidden="true">
-              {agents.map(agent => <span key={agent.index} className="chat-card-agent-badge" data-agent={agent.command}>
-                <AgentBrandMark command={agent.command} name={agent.name} className="chat-card-agent-icon" />
-              </span>)}
-            </span>
           </div>
           <div className="chat-card-meta-bottom">
             {machine && <span className="chat-card-machine" title={`Runs on ${machine.name}`}>
               <MachineGlyph remote={machine.remote} size={11} />
               <span>{machine.name}</span>
             </span>}
-            <span className="chat-card-agent-label">{versus}</span>
+            <span className="chat-card-agent-label">{run.competitors.length} {run.competitors.length === 1 ? 'competitor' : 'competitors'}</span>
           </div>
       </>;
       return <div key={run.id}
         className={`standalone-chat-row chat-card-row arena-card${active ? ' active' : ''}${menu?.id === run.id ? ' menu-open' : ''}${editing ? ' is-renaming' : ''}`}
-        onMouseEnter={event => setHovered({ id: run.id, ...hoverCardPlace(event.currentTarget) })}
-        onMouseLeave={() => setHovered(null)}
         onContextMenu={event => openMenu(event, run.id)}>
         {editing ? (
           // A field cannot sit in a button, so the card is a plain box until the title is saved.
@@ -242,39 +206,6 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
             { label: 'Delete…', icon: MENU_ICONS.delete, danger: true, separated: true, onSelect: () => setDeleting(run.id) },
           ]}
         />}
-        {/* A card with its own menu or question open does not need the details over it. */}
-        {hovered?.id === run.id && ![menu?.id, renaming, deleting].includes(run.id) && createPortal(
-          <div className="chat-slim-hover-card" role="tooltip" style={{ left: hovered.left, top: hovered.top, bottom: hovered.bottom }}>
-            <div className="chat-slim-hover-title">{title}</div>
-            {run.task !== title && <div className="arena-hover-task">{run.task}</div>}
-            <div className="chat-slim-hover-meta">
-              <div className="chat-slim-hover-row">
-                <span className="chat-slim-hover-icon">
-                  {project ? <ProjectIconBadge icon={icons?.[project.id] ?? null} size={14} /> : <NoProjectGlyph size={14} />}
-                </span>
-                <span>{project?.name ?? 'No Project'}</span>
-              </div>
-              {agents.map(agent => <div key={agent.index} className="chat-slim-hover-row">
-                <span className="chat-slim-hover-icon"><AgentBrandMark command={agent.command} name={agent.name} /></span>
-                <span>{agent.detail}</span>
-              </div>)}
-              <div className="chat-slim-hover-divider" />
-              {machine && <div className="chat-slim-hover-row">
-                <span className="chat-slim-hover-icon"><MachineGlyph remote={machine.remote} size={13} /></span>
-                <span>{machine.name}</span>
-              </div>}
-              <div className="chat-slim-hover-row">
-                <span className="chat-slim-hover-icon"><HoverGlyph d="M3 6h6l2 2h10v11H3z" /></span>
-                <span>{run.competitors.some(c => c.branch) ? 'Separate Git worktrees' : 'Separate Arena folders'}</span>
-              </div>
-              <div className="chat-slim-hover-row">
-                <span className="chat-slim-hover-icon"><HoverGlyph d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2" /></span>
-                <span>{busy ? 'Working now' : `Updated ${chatAge(updated, now)}`}</span>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
         {deleting === run.id && <ArenaDeleteConfirm run={run} onClose={() => setDeleting(null)} />}
       </div>;
     })}</div>}
