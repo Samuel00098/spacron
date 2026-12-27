@@ -66,7 +66,7 @@ export class SnowPile {
     this.shown = this.shown.map((h, i) => h + (this.landed[i] - h) * ease);
   }
 
-  draw(ctx: CanvasRenderingContext2D, height: number, rgb: string, alpha: number): void {
+  draw(ctx: CanvasRenderingContext2D, height: number, rgb: string, alpha: number, left = 0): void {
     if (this.shown.every((h) => h < 0.1)) return;
     // Brightest along the top, fading into the panel below.
     const fill = ctx.createLinearGradient(0, height - this.depth * 1.3, 0, height);
@@ -74,10 +74,37 @@ export class SnowPile {
     fill.addColorStop(1, `rgba(${rgb}, ${alpha * 0.3})`);
     ctx.fillStyle = fill;
     ctx.beginPath();
-    ctx.moveTo(0, height);
-    this.shown.forEach((h, i) => ctx.lineTo(Math.min(this.width, i * COLUMN), height - h));
-    ctx.lineTo(this.width, height);
+    ctx.moveTo(-left, height);
+    this.shown.forEach((h, i) => ctx.lineTo(Math.min(this.width, i * COLUMN) - left, height - h));
+    ctx.lineTo(this.width - left, height);
     ctx.closePath();
     ctx.fill();
+  }
+}
+
+/** Each canvas clips the same viewport-wide drift. Sample snowfall across the
+ * whole window so overlapping panels don't double the rate and hidden areas
+ * still accumulate snow before a divider moves. */
+export class WindowSnow {
+  readonly pile = new SnowPile();
+  private width = 0;
+  private lastFrame: number | undefined;
+  private pending = 0;
+
+  advance(frameMs: number, width: number): void {
+    if (frameMs === this.lastFrame) return;
+    const dt = this.lastFrame === undefined ? 0 : Math.min(0.08, (frameMs - this.lastFrame) / 1000);
+    this.lastFrame = frameMs;
+    const rate = width / 400;
+    if (width !== this.width) {
+      this.width = width;
+      this.pile.resize(width, 22, rate);
+    }
+    this.pending += dt * rate;
+    while (this.pending >= 1) {
+      this.pile.land(Math.random() * width);
+      this.pending -= 1;
+    }
+    this.pile.step(dt);
   }
 }

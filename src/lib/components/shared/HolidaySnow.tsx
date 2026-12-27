@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { persisted, bool } from '$lib/stores/chatViewSettings';
 import { useStore } from '$lib/react/useStore';
-import { SnowPile } from './snowPile';
+import { WindowSnow } from './snowPile';
 import './HolidaySnow.css';
 
 /**
@@ -53,6 +53,9 @@ function dotRgb(): string {
   return light ? '95, 112, 138' : '255, 255, 255';
 }
 
+let snow = new WindowSnow();
+let activeCanvases = 0;
+
 export function HolidaySnow() {
   const enabled = useStore(holidaySnowEnabled);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -78,40 +81,38 @@ export function HolidaySnow() {
     let width = 0;
     let height = 0;
     let flakes: Flake[] = [];
-    const pile = new SnowPile();
-    // Snow lies over a panel's own controls and over terminal text, so it stays lower there.
-    const [depth, alpha] = canvas.closest('.pane-snow') ? [12, 0.2] : canvas.closest('.panel-snow') ? [22, 0.32] : [36, 0.34];
+    activeCanvases++;
+    const { pile } = snow;
+    // Terminal snow overlays text, so keep it translucent at the same height.
+    const alpha = canvas.closest('.pane-snow') ? 0.2 : 0.32;
     let rafId: number | null = null;
     let lastTime = 0;
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
-      const nextW = Math.max(1, Math.floor(rect.width));
-      const nextH = Math.max(1, Math.floor(rect.height));
+      const nextW = Math.max(1, rect.width);
+      const nextH = Math.max(1, rect.height);
       if (nextW === width && nextH === height) return;
       width = nextW;
       height = nextH;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
-      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx!.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
       flakes = seedFlakes(width, height);
-      const fallSpeed = flakes.reduce((sum, f) => sum + f.vy, 0);
-      pile.resize(width, Math.min(depth, height * 0.06), fallSpeed / height);
     };
 
     const draw = (dt: number, nowSec: number) => {
       if (!width || !height) return;
       ctx!.clearRect(0, 0, width, height);
       const rgb = dotRgb();
-      if (dt > 0) pile.step(dt);
-      pile.draw(ctx!, height, rgb, alpha);
+      const left = canvas.getBoundingClientRect().left;
+      pile.draw(ctx!, height, rgb, alpha, left);
       for (const f of flakes) {
         if (dt > 0) {
           f.y += f.vy * dt;
           f.x += (f.vx + Math.sin(nowSec * 0.65 + f.phase) * f.sway * 0.25) * dt;
-          if (f.y + f.r > height - pile.heightAt(f.x)) {
-            pile.land(f.x);
+          if (f.y + f.r > height - pile.heightAt(left + f.x)) {
             f.y = -f.r;
             f.x = Math.random() * width;
           }
@@ -139,6 +140,7 @@ export function HolidaySnow() {
       }
       const dt = lastTime ? Math.min(0.08, (now - lastTime) / 1000) : 0;
       lastTime = now;
+      snow.advance(now, window.innerWidth);
       draw(dt, now / 1000);
       rafId = requestAnimationFrame(tick);
     };
@@ -178,6 +180,7 @@ export function HolidaySnow() {
 
     return () => {
       stopLoop();
+      if (--activeCanvases === 0) snow = new WindowSnow();
       ro?.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       motionQuery?.removeEventListener?.('change', onMotionChange);

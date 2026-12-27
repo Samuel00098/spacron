@@ -1,9 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { SnowPile } from './snowPile';
+import { SnowPile, WindowSnow } from './snowPile';
 
 const WIDTH = 600;
 const DEPTH = 30;
 const settle = (pile: SnowPile, seconds: number) => { for (let t = 0; t < seconds; t += 0.05) pile.step(0.05); };
+
+describe('WindowSnow', () => {
+  it('advances once per frame even when several panels draw', () => {
+    const snow = new WindowSnow();
+    snow.advance(0, WIDTH);
+    snow.pile.land(300);
+    snow.advance(50, WIDTH);
+    const height = snow.pile.heightAt(300);
+    expect(height).toBeGreaterThan(0);
+    snow.advance(50, WIDTH);
+    expect(snow.pile.heightAt(300)).toBe(height);
+    snow.advance(100, WIDTH);
+    expect(snow.pile.heightAt(300)).toBeGreaterThan(height);
+  });
+
+  it('aligns the drift across a moving divider and unequal panel heights', () => {
+    const snow = new WindowSnow();
+    snow.advance(0, WIDTH);
+    snow.pile.land(300);
+    snow.advance(50, WIDTH);
+    const profile = (left: number, height: number) => {
+      const points: number[][] = [];
+      const ctx = {
+        createLinearGradient: () => ({ addColorStop() {} }),
+        beginPath() {}, moveTo() {}, closePath() {}, fill() {},
+        lineTo(x: number, y: number) { points.push([x + left, height - y]); },
+      } as unknown as CanvasRenderingContext2D;
+      snow.pile.draw(ctx, height, '255,255,255', 0.32, left);
+      return points;
+    };
+    const full = profile(0, 800);
+    expect(full[50][1]).toBeGreaterThan(0);
+    for (const left of [300, 314.5]) {
+      const right = profile(left, 550);
+      expect(right).toEqual(full);
+    }
+  });
+});
 
 describe('SnowPile', () => {
   it('builds up where a flake lands', () => {
