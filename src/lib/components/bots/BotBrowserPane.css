@@ -1,3 +1,5 @@
+@import '../preview/BrowserTabs.css';
+
 /* Dedicated Bot Browser side pane — mounted alongside Bots inside `.rooms-table`,
    completely independent of each project's PreviewPanel. */
 
@@ -50,6 +52,7 @@
 }
 
 .bot-browser-surface {
+  container-type: inline-size;
   position: relative;
   isolation: isolate;
   flex: 1;
@@ -88,6 +91,8 @@
 }
 
 .bot-browser-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
@@ -137,93 +142,13 @@
   color: var(--text-primary);
 }
 
-.bot-browser-tabs {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-secondary);
-}
-
-.bot-browser-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 210px;
-  min-width: 48px;
-  padding: 4px 6px 4px 8px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.bot-browser-tab:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.bot-browser-tab.is-active {
-  background: var(--bg-tertiary);
-  border-color: var(--border);
-  color: var(--text-primary);
-}
-
-.bot-browser-tab-bot {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-  white-space: nowrap;
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 0;
-}
-
-.bot-browser-tab-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bot-browser-tab-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.bot-browser-tab-close:hover {
-  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
-  color: var(--text-primary);
-}
-
 .bot-browser-toolbar {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg-secondary);
+  background: var(--tab-surface);
 }
 
 .bot-browser-nav-btn {
@@ -254,18 +179,18 @@
 .bot-browser-url {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: 30px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-tertiary);
+  border-radius: 999px;
+  background: transparent;
   color: var(--text-primary);
   font-size: 12px;
-  font-family: var(--font-mono, inherit);
+  font-family: inherit;
 }
 
 .bot-browser-url:focus {
-  outline: none;
+  outline: 1px solid var(--accent);
   border-color: var(--accent);
 }
 

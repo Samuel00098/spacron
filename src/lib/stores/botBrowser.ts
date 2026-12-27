@@ -13,6 +13,7 @@ export interface BotBrowserTab {
   id: string;
   url: string;
   title: string;
+  favicon?: string;
   partition: string;
   botName?: string;
   isLoading: boolean;
@@ -180,7 +181,7 @@ export function updateBotBrowserTabNav(tabId: string, url: string, title?: strin
 export function updateBotBrowserTabLoading(
   tabId: string,
   isLoading: boolean,
-  nav: { canGoBack: boolean; canGoForward: boolean },
+  nav: { canGoBack: boolean; canGoForward: boolean; favicon?: string },
 ): void {
   botBrowserTabs.update((tabs) =>
     tabs.map((tab) =>
@@ -188,6 +189,7 @@ export function updateBotBrowserTabLoading(
         ? {
             ...tab,
             isLoading,
+            favicon: nav.favicon,
             canGoBack: nav.canGoBack,
             canGoForward: nav.canGoForward,
           }

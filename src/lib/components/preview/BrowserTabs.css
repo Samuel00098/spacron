@@ -1,0 +1,142 @@
+:is(.preview-panel, .bot-browser-surface) {
+  --tab-strip: var(--app-surface);
+  --tab-ink: var(--app-text-primary);
+  --tab-surface: color-mix(in srgb, var(--tab-ink) 7%, var(--tab-strip));
+}
+
+:is(.preview-panel, .bot-browser-surface) .preview-tabs {
+  height: 40px;
+  background: var(--tab-strip);
+  color: var(--tab-ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  flex-shrink: 0;
+}
+
+:is(.preview-panel, .bot-browser-surface) .preview-tab-list {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+}
+
+:is(.preview-panel, .bot-browser-surface) .preview-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 1 232px;
+  width: 232px;
+  min-width: 106px;
+  height: 34px;
+  padding: 0 7px 4px 10px;
+  border-radius: 11px 11px 0 0;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--tab-ink) 85%, transparent);
+  cursor: pointer;
+}
+
+:is(.preview-panel, .bot-browser-surface) .preview-tab:not(.active):has(+ .preview-tab:not(.active))::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  height: 16px;
+  width: 1px;
+  background: color-mix(in srgb, var(--tab-ink) 22%, transparent);
+}
+
+:is(.preview-panel, .bot-browser-surface) .preview-tab:hover {
+  background: color-mix(in srgb, var(--tab-ink) 4%, transparent);
+}
+
+:is(.preview-panel, .bot-browser-surface) .preview-tab.active {
+  z-index: 1;
+  background: var(--tab-surface);
+  color: var(--tab-ink);
+}
+
+/* The active tab curves out into the toolbar at both bottom corners. */
+:is(.preview-panel, .bot-browser-surface) .preview-tab.active::before,
+:is(.preview-panel, .bot-browser-surface) .preview-tab.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  background: radial-gradient(circle at top left, transparent 8.5px, var(--tab-surface) 9px);
+}
+:is(.preview-panel, .bot-browser-surface) .preview-tab.active::before { right: 100%; }
+:is(.preview-panel, .bot-browser-surface) .preview-tab.active::after { left: 100%; transform: scaleX(-1); }
+
+:is(.preview-panel, .bot-browser-surface) .preview-tab-icon {
+  display: grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+:is(.preview-panel, .bot-browser-surface) .preview-tab-icon > * { width: 16px; height: 16px; object-fit: contain; }
+:is(.preview-panel, .bot-browser-surface) .preview-tab-icon img:not([hidden]) + svg { display: none; }
+
+:is(.preview-panel, .bot-browser-surface) .preview-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+:is(.preview-panel, .bot-browser-surface) :is(.preview-tab-close, .preview-tab-add) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--tab-ink);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+:is(.preview-panel, .bot-browser-surface) .preview-tab-add {
+  width: 28px;
+  height: 28px;
+}
+
+:is(.preview-panel, .bot-browser-surface) :is(.preview-tab-close, .preview-tab-add):hover {
+  background: color-mix(in srgb, var(--tab-ink) 14%, transparent);
+}
+
+@container (max-width: 480px) {
+  :is(.preview-panel, .bot-browser-surface) .preview-tabs {
+    padding-right: 6px;
+    gap: 6px;
+  }
+
+  :is(.preview-panel, .bot-browser-surface) .preview-tab {
+    max-width: 150px;
+  }
+}
+
+@container (max-width: 380px) {
+  :is(.preview-panel, .bot-browser-surface) .preview-tab {
+    max-width: 110px;
+  }
+}

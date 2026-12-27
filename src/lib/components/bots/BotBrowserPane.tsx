@@ -34,6 +34,12 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
   const themeMode = useStore(browserThemeMode);
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? null;
 
+  const selectedTab = useRef<HTMLDivElement>(null);
+  const address = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (visible) selectedTab.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [visible, activeTab?.id]);
+
   const [urlDraft, setUrlDraft] = useState(activeTab?.url ?? '');
   const [urlFocused, setUrlFocused] = useState(false);
   const agentAddress = useAgentBrowserAddress(visible && !urlFocused ? activeTab?.id ?? null : null);
@@ -136,7 +142,7 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
         <header className="bot-browser-header">
           <div className="bot-browser-heading">
             <span className="bot-browser-dot" aria-hidden="true" />
-            <span className="bot-browser-title">Bot Browser</span>
+            <span className="bot-browser-title">Bot Browser{activeTab?.botName && ' · ' + activeTab.botName}</span>
           </div>
           <div className="bot-browser-header-actions">
             {tabs.length > 1 && (
@@ -161,36 +167,70 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
           </div>
         </header>
 
-        <div className="bot-browser-tabs" role="tablist" aria-label="Bot browser tabs">
-          {tabs.map((tab) => {
-            const isActive = tab.id === activeTab?.id;
-            return (
-              <div
-                key={tab.id}
-                role="tab"
-                aria-selected={isActive}
-                className={`bot-browser-tab${isActive ? ' is-active' : ''}`}
-                onClick={() => selectBotBrowserTab(tab.id)}
-              >
-                {tab.botName && <span className="bot-browser-tab-bot">{tab.botName}</span>}
-                <span className="bot-browser-tab-label" title={tab.url}>
-                  {tab.isLoading ? 'Loading…' : tab.title}
-                </span>
-                <button
-                  type="button"
-                  className="bot-browser-tab-close"
-                  aria-label={`Close ${tab.title}`}
-                  title="Close tab"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeBotBrowserTab(tab.id);
+        <div className="preview-tabs">
+          <div className="preview-tab-list" role="tablist" aria-label="Bot browser tabs">
+            {tabs.map((tab) => {
+              const isActive = tab.id === activeTab?.id;
+              return (
+                <div
+                  key={tab.id}
+                  role="tab"
+                  ref={isActive ? selectedTab : undefined}
+                  title={[tab.botName, tab.title, tab.url].filter(Boolean).join('\n')}
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      selectBotBrowserTab(tab.id);
+                    }
                   }}
+                  aria-selected={isActive}
+                  className={`preview-tab${isActive ? ' active' : ''}`}
+                  onClick={() => selectBotBrowserTab(tab.id)}
                 >
-                  ×
-                </button>
-              </div>
-            );
-          })}
+                  <span className="preview-tab-icon" aria-hidden="true">
+                    {tab.favicon && /^(https:\/\/|data:image\/)/i.test(tab.favicon) && (
+                      <img key={tab.favicon} src={tab.favicon} alt="" referrerPolicy="no-referrer"
+                        onError={(event) => { event.currentTarget.hidden = true; }} />
+                    )}
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                      <circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" />
+                    </svg>
+                  </span>
+                  <span className="preview-tab-title">
+                    {tab.isLoading ? 'Loading…' : tab.title}
+                  </span>
+                  <button
+                    type="button"
+                    className="preview-tab-close"
+                    aria-label={`Close ${tab.title}`}
+                    title="Close tab"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeBotBrowserTab(tab.id);
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            className="preview-tab-add"
+            aria-label="New bot browser tab"
+            title="New tab"
+            disabled={!activeTab}
+            onClick={() => {
+              if (!activeTab) return;
+              openBotBrowserTab('about:blank', { partition: activeTab.partition, botName: activeTab.botName });
+              setUrlDraft('');
+              address.current?.focus();
+            }}
+          >
+            +
+          </button>
         </div>
 
         <form className="bot-browser-toolbar" onSubmit={handleUrlSubmit}>
@@ -226,6 +266,7 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
           </button>
           <input
             type="text"
+            ref={address}
             className="bot-browser-url"
             value={agentAddress ?? urlDraft}
             placeholder="Waiting for bot navigation…"

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openBotBrowserTab, resetBotBrowserState } from '$lib/stores/botBrowser';
+import { get } from '$lib/stores/storeCompat';
+import { botBrowserTabs, openBotBrowserTab, resetBotBrowserState } from '$lib/stores/botBrowser';
 import BotBrowserPane from './BotBrowserPane';
 
 vi.mock('$lib/components/preview/ElectronBrowserHost', () => ({
@@ -26,6 +27,21 @@ describe('BotBrowserPane', () => {
   });
 
   afterEach(cleanup);
+
+  it('adds a tab in the same bot session and switches back', () => {
+    const view = render(<BotBrowserPane visible />);
+    fireEvent.click(view.getByLabelText('New bot browser tab'));
+    expect(get(botBrowserTabs)[1]).toMatchObject({
+      partition: 'spacron-bot-test', botName: 'Research Bot', url: 'about:blank',
+    });
+    expect(document.activeElement).toBe(view.getByLabelText('Bot browser address'));
+    const tabs = view.getAllByRole('tab');
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(tabs[0]);
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(view.getAllByTitle('Close tab')[1]);
+    expect(view.getAllByRole('tab')).toHaveLength(1);
+  });
 
   it('renders PanelSnow inside the browser surface only while visible', () => {
     const { container, rerender } = render(<BotBrowserPane visible={false} />);

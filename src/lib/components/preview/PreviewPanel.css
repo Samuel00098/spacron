@@ -1,8 +1,7 @@
+@import './BrowserTabs.css';
+
 .preview-panel {
   --preview-accent-ink: var(--accent);
-  --tab-strip: var(--app-surface);
-  --tab-ink: var(--app-text-primary);
-  --tab-surface: color-mix(in srgb, var(--tab-ink) 7%, var(--tab-strip));
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -17,126 +16,6 @@
      stop at this pane instead of scrolling the surrounding Split/Fleet stage. */
   overscroll-behavior: none;
   container-type: inline-size;
-}
-
-.preview-panel .preview-tabs {
-  height: 40px;
-  background: var(--tab-strip);
-  color: var(--tab-ink);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-right: 8px;
-  flex-shrink: 0;
-}
-
-.preview-panel .preview-tab-list {
-  min-width: 0;
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-  padding: 0 6px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior: none;
-  scrollbar-width: none;
-}
-
-.preview-panel .preview-tab {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: 0 1 232px;
-  width: 232px;
-  min-width: 106px;
-  height: 34px;
-  padding: 0 7px 4px 10px;
-  border-radius: 11px 11px 0 0;
-  border: 0;
-  background: transparent;
-  color: color-mix(in srgb, var(--tab-ink) 85%, transparent);
-  cursor: pointer;
-}
-
-.preview-panel .preview-tab:not(.active):has(+ .preview-tab:not(.active))::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  height: 16px;
-  width: 1px;
-  background: color-mix(in srgb, var(--tab-ink) 22%, transparent);
-}
-
-.preview-panel .preview-tab:hover {
-  background: color-mix(in srgb, var(--tab-ink) 4%, transparent);
-}
-
-.preview-panel .preview-tab.active {
-  z-index: 1;
-  background: var(--tab-surface);
-  color: var(--tab-ink);
-}
-
-/* The active tab curves out into the toolbar at both bottom corners. */
-.preview-panel .preview-tab.active::before,
-.preview-panel .preview-tab.active::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  width: 9px;
-  height: 9px;
-  pointer-events: none;
-  background: radial-gradient(circle at top left, transparent 8.5px, var(--tab-surface) 9px);
-}
-.preview-panel .preview-tab.active::before { right: 100%; }
-.preview-panel .preview-tab.active::after { left: 100%; transform: scaleX(-1); }
-
-.preview-panel .preview-tab-icon {
-  display: grid;
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-.preview-panel .preview-tab-icon > * { width: 16px; height: 16px; object-fit: contain; }
-.preview-panel .preview-tab-icon img:not([hidden]) + svg { display: none; }
-
-.preview-panel .preview-tab-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: left;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.preview-panel :is(.preview-tab-close, .preview-tab-add) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: 50%;
-  border: 0;
-  background: transparent;
-  color: var(--tab-ink);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.preview-panel .preview-tab-add {
-  width: 28px;
-  height: 28px;
-}
-
-.preview-panel :is(.preview-tab-close, .preview-tab-add):hover {
-  background: color-mix(in srgb, var(--tab-ink) 14%, transparent);
 }
 
 /* Local dev preview toggle, pinned to the far right of the tab row. */
@@ -1824,15 +1703,6 @@
 }
 
 @container (max-width: 480px) {
-  .preview-panel .preview-tabs {
-    padding-right: 6px;
-    gap: 6px;
-  }
-
-  .preview-panel .preview-tab {
-    max-width: 150px;
-  }
-
   /* Hide viewport selectors on small screens to save space */
   .preview-panel .viewport-nav {
     display: none;
@@ -1848,10 +1718,6 @@
 }
 
 @container (max-width: 380px) {
-  .preview-panel .preview-tab {
-    max-width: 110px;
-  }
-
   .preview-panel .protocol-badge {
     display: none;
   }
