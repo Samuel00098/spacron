@@ -1,6 +1,6 @@
 import { writable, derived, get } from '$lib/stores/storeCompat';
 import type { Project, Workspace } from '$lib/types/workspace';
-import { openFiles, activeFile, fileCache, activeLine, activeColumn, restoreEditorFiles, resetEditorSession } from './editor';
+import { openFiles, activeFile, fileCache, activeLine, activeColumn, restoreEditorFiles, resetEditorSession, projectEditorSession, setProjectEditorSession } from './editor';
 import { isNewStructuredChatPane, structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { sessions, activeSessionId, gridLayout, paneAssignments, activePaneIndex, createTerminalSession, attachTerminalSession, setSessionOwnerTask, killSession, getTerminalProjectState, restoreTerminalProjectState, setActiveTerminalProject, setTerminalProjectRoot, setSessionCwd, applyRestoredSessionMetadata, relaunchRestoredAgentSession } from './terminal';
 import { getSessionVisuals, setSessionVisuals, type ChatVisualsSpot } from './sessionVisuals';
@@ -209,13 +209,7 @@ export function seedProjectRoomsFromStorage(projectIds: Iterable<string>) {
 }
 
 interface ProjectWorkspaceState {
-  editor: {
-    openFiles: string[];
-    activeFile: string | null;
-    fileCache: Map<string, any>;
-    activeLine: number;
-    activeColumn: number;
-  };
+  editor: ReturnType<typeof projectEditorSession>;
   terminal: {
     sessions: any[];
     activeSessionId: number | null;
@@ -586,9 +580,10 @@ function saveProjectStateToStorage(projectId: string) {
       };
     });
   const currentLayout = get(layout);
+  const editor = projectEditorSession();
   const state: PersistedProjectState = {
-    openFiles: get(openFiles).slice(0, 100),
-    activeFile: get(activeFile),
+    openFiles: editor.openFiles.slice(0, 100),
+    activeFile: editor.activeFile,
     expandedPaths: Array.from(get(expandedPaths)).slice(0, 500),
     selectedPath: get(selectedPath),
     terminalLayout: 'single',
@@ -917,13 +912,7 @@ export function saveProjectState(projectId: string) {
   if (isRestoringProjectState) return;
   const terminalState = getTerminalProjectState(projectId);
   projectStateCache.set(projectId, {
-    editor: {
-      openFiles: get(openFiles),
-      activeFile: get(activeFile),
-      fileCache: new Map(get(fileCache)),
-      activeLine: get(activeLine),
-      activeColumn: get(activeColumn),
-    },
+    editor: projectEditorSession(),
     terminal: {
       sessions: terminalState.sessions.filter((session) => !session.hidden),
       activeSessionId: terminalState.activeSessionId,
@@ -1039,11 +1028,7 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
     const cached = projectStateCache.get(projectId);
     if (cached) {
       if (generation !== restoreProjectStateGeneration) return;
-      openFiles.set(cached.editor.openFiles);
-      activeFile.set(cached.editor.activeFile);
-      fileCache.set(new Map(cached.editor.fileCache));
-      activeLine.set(cached.editor.activeLine);
-      activeColumn.set(cached.editor.activeColumn);
+      setProjectEditorSession(cached.editor);
 
       const currentTerminalState = getTerminalProjectState(projectId);
       const hasLiveTerminalState =

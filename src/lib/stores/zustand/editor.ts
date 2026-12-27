@@ -13,6 +13,7 @@ export interface OpenFileEntry {
 }
 
 interface EditorState {
+  sessionGeneration: number;
   openFiles: string[];
   activeFile: string | null;
   fileCache: Map<string, EditorFile>;
@@ -42,6 +43,7 @@ interface EditorState {
 }
 
 export const useEditorStore = create<EditorState>((set, getState) => ({
+  sessionGeneration: 0,
   openFiles: [],
   activeFile: null,
   fileCache: new Map(),
@@ -79,6 +81,7 @@ export const useEditorStore = create<EditorState>((set, getState) => ({
   },
 
   saveActiveFile: async () => {
+    const generation = getState().sessionGeneration;
     const { activeFile: file, fileCache, activeLine } = getState();
     if (!file) return;
     const entry = fileCache.get(file);
@@ -89,6 +92,7 @@ export const useEditorStore = create<EditorState>((set, getState) => ({
     if (useSettingsStore.getState().formatOnSave) {
       try {
         const formatted = await formatCode(entry.content, entry.path);
+        if (generation !== getState().sessionGeneration) return;
         if (formatted !== null && formatted !== entry.content) {
           contentToSave = formatted;
         }
@@ -99,6 +103,7 @@ export const useEditorStore = create<EditorState>((set, getState) => ({
 
     try {
       await backendInvoke('fs_write_file', { path: file, content: contentToSave });
+      if (generation !== getState().sessionGeneration) return;
       const updated: EditorFile = {
         ...entry,
         content: contentToSave,
@@ -116,6 +121,7 @@ export const useEditorStore = create<EditorState>((set, getState) => ({
   },
 
   formatActiveFile: async () => {
+    const generation = getState().sessionGeneration;
     const { activeFile: file, fileCache } = getState();
     if (!file) return;
     const entry = fileCache.get(file);
@@ -124,6 +130,7 @@ export const useEditorStore = create<EditorState>((set, getState) => ({
     if (!formatOnSave) return;
     try {
       const formatted = await formatCode(entry.content, entry.language);
+      if (generation !== getState().sessionGeneration) return;
       if (formatted !== null && formatted !== entry.content) {
         const updated: EditorFile = { ...entry, content: formatted };
         const nextCache = new Map(fileCache);
@@ -136,8 +143,10 @@ export const useEditorStore = create<EditorState>((set, getState) => ({
   },
 
   openFile: async (path: string) => {
+    const generation = getState().sessionGeneration;
     if (/\.(pdf|docx)$/i.test(path)) {
       const documents = await import('$lib/stores/editor');
+      if (generation !== getState().sessionGeneration) return;
       await documents.openFile(path);
       return;
     }
@@ -148,12 +157,14 @@ export const useEditorStore = create<EditorState>((set, getState) => ({
       useLayoutStore.getState().setActiveView('editor');
       if (/\.(html?|htm)$/i.test(path)) {
         const { previewLocalFile } = await import('$lib/stores/preview');
+        if (generation !== getState().sessionGeneration) return;
         void previewLocalFile(path);
       }
       return;
     }
     try {
       const file: EditorFile = await invoke('file_open', { path });
+      if (generation !== getState().sessionGeneration) return;
       const nextCache = new Map(fileCache);
       nextCache.set(path, file);
       const nextOpen = getState().openFiles.includes(path)
@@ -170,6 +181,7 @@ export const useEditorStore = create<EditorState>((set, getState) => ({
       useLayoutStore.getState().setActiveView('editor');
       if (/\.(html?|htm)$/i.test(path)) {
         const { previewLocalFile } = await import('$lib/stores/preview');
+        if (generation !== getState().sessionGeneration) return;
         void previewLocalFile(path);
       }
     } catch (err: any) {

@@ -1,3 +1,4 @@
+import { selectedStandaloneChatId, standaloneChatOpen } from './projectListChatOpen';
 import { writable, get } from '$lib/stores/storeCompat';
 // Route file reads/writes through the backend seam so they follow a remote
 // workspace when active (docs/remote-workspace.md). Local mode is a pass-through
@@ -53,18 +54,54 @@ export const activeSelection = syncWritable<string>('selectedText', '');
 
 // Async file work belongs to the editor session that started it.
 let editorGeneration = 0;
-export function resetEditorSession() {
+let projectGeneration = 0;
+
+function editorSnapshot(state = useEditorStore.getState()) {
+  const { openFiles, activeFile, fileCache, activeLine, activeColumn, selectedText,
+    jumpToLine, openFileHistory, markdownCodeModePaths, markdownPreviewPaths } = state;
+  return { openFiles, activeFile, fileCache, activeLine, activeColumn, selectedText,
+    jumpToLine, openFileHistory, markdownCodeModePaths, markdownPreviewPaths };
+}
+
+type EditorSession = ReturnType<typeof editorSnapshot>;
+const standaloneSessions = new Map<string, EditorSession>();
+let visibleChat: string | null = null;
+let hiddenProject: EditorSession | null = null;
+
+function displaySession(session: EditorSession) {
   editorGeneration++;
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
   autoSaveTimer = null;
   autoSavePendingPath = null;
-  openFiles.set([]);
-  activeFile.set(null);
-  fileCache.set(new Map());
-  activeLine.set(1);
-  activeColumn.set(1);
-  activeSelection.set('');
-  jumpToLine.set(null);
+  useEditorStore.setState({ ...session, sessionGeneration: editorGeneration });
+}
+
+// A standalone chat overlays the project. Project persistence and background
+// restores must keep targeting the underlying project while the overlay is open.
+export function projectEditorSession(): EditorSession {
+  return hiddenProject ?? editorSnapshot();
+}
+
+export function setProjectEditorSession(session: EditorSession) {
+  if (hiddenProject) hiddenProject = session;
+  else displaySession(session);
+}
+
+export function resetEditorSession() {
+  projectGeneration++;
+  setProjectEditorSession(editorSnapshot(useEditorStore.getInitialState()));
+}
+
+function syncEditorScope() {
+  const next = get(standaloneChatOpen) ? get(selectedStandaloneChatId) ?? '' : null;
+  if (next === visibleChat) return;
+  if (visibleChat === null) hiddenProject = editorSnapshot();
+  else standaloneSessions.set(visibleChat, editorSnapshot());
+  visibleChat = next;
+  const session = next === null ? hiddenProject! : standaloneSessions.get(next);
+  if (next === null) hiddenProject = null;
+  else standaloneSessions.delete(next);
+  displaySession(session ?? editorSnapshot(useEditorStore.getInitialState()));
 }
 
 const IMAGE_EXTENSIONS = new Set([
@@ -328,6 +365,9 @@ export function updateContent(path: string, newContent: string) {
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let autoSavePendingPath: string | null = null;
 
+standaloneChatOpen.subscribe(syncEditorScope);
+selectedStandaloneChatId.subscribe(syncEditorScope);
+
 const AUTO_SAVE_DELAY_MS = 1000;
 
 function scheduleAutoSave(path: string) {
@@ -393,8 +433,8 @@ export async function saveActiveFile() {
 }
 
 export async function restoreEditorFiles(filePaths: string[], activeFilePath: string | null) {
-  const generation = editorGeneration;
-  const previousCache = get(fileCache);
+  const generation = projectGeneration;
+  const previousCache = projectEditorSession().fileCache;
   const newCache = new Map<string, EditorFile>();
   const validPaths: string[] = [];
 
@@ -415,7 +455,7 @@ export async function restoreEditorFiles(filePaths: string[], activeFilePath: st
       }
     }));
 
-    if (generation !== editorGeneration) {
+    if (generation !== projectGeneration) {
       loaded.forEach((file) => { if (file) revokeEditorAsset(file); });
       return;
     }
@@ -427,12 +467,10 @@ export async function restoreEditorFiles(filePaths: string[], activeFilePath: st
     });
     previousCache.forEach((file, path) => { if (!newCache.has(path)) revokeEditorAsset(file); });
 
-    fileCache.set(newCache);
-    openFiles.set(validPaths);
     const restoredActive = validPaths.includes(activeFilePath ?? '') ? activeFilePath : (validPaths[0] ?? null);
-    activeFile.set(restoredActive);
+    setProjectEditorSession({ ...projectEditorSession(), fileCache: newCache, openFiles: validPaths, activeFile: restoredActive });
   } finally {
-    if (generation !== editorGeneration) newCache.forEach(revokeEditorAsset);
+    if (generation !== projectGeneration) newCache.forEach(revokeEditorAsset);
   }
 }
 

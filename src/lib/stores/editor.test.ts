@@ -12,7 +12,8 @@ vi.mock('./notification', () => ({
 
 import { formatOnSave } from './settings';
 import { invoke } from '@tauri-apps/api/core';
-import { openFile, restoreEditorFiles, resetEditorSession, saveFile, activeFile, fileCache, onFileDeleted, onFileRenamed, openFiles } from './editor';
+import { standaloneChatOpen, selectedStandaloneChatId } from './projectListChatOpen';
+import { projectEditorSession, openFile, restoreEditorFiles, resetEditorSession, saveFile, activeFile, fileCache, onFileDeleted, onFileRenamed, openFiles } from './editor';
 import { useEditorStore } from './zustand/editor';
 import type { EditorFile } from '$lib/types/editor';
 
@@ -212,5 +213,66 @@ describe('document previews', () => {
     expect(file?.isDirty).toBe(false);
     expect(invoke).toHaveBeenCalledWith('fs_read_binary', { path });
     expect(invoke).not.toHaveBeenCalledWith('fs_read_file', expect.anything());
+  });
+});
+
+describe('No Project editor isolation', () => {
+  it('ignores a project tab that finishes loading after entering No Project', async () => {
+    resetEditorSession();
+    let finish!: (file: EditorFile) => void;
+    vi.mocked(invoke).mockReset().mockImplementationOnce(() => new Promise<EditorFile>((resolve) => { finish = resolve; }));
+    const pending = useEditorStore.getState().openFile('slow.ts');
+    selectedStandaloneChatId.set('chat-slow');
+    standaloneChatOpen.set(true);
+    try {
+      finish(textFile('slow.ts'));
+      await pending;
+      expect(get(openFiles)).toEqual([]);
+      expect(get(fileCache).size).toBe(0);
+    } finally {
+      standaloneChatOpen.set(false);
+      selectedStandaloneChatId.set(null);
+    }
+  });
+
+  it('keeps dirty buffers and tabs separate across chats and the underlying project', () => {
+    resetEditorSession();
+    const edit = (path: string) => useEditorStore.setState({
+      openFiles: [path], activeFile: path,
+      fileCache: new Map([[path, { ...textFile(path), content: path, isDirty: true }]]),
+    });
+    edit('project.ts');
+    selectedStandaloneChatId.set('chat-one');
+    standaloneChatOpen.set(true);
+    try {
+      expect(get(openFiles)).toEqual([]);
+      edit('chat.ts');
+      expect(projectEditorSession().openFiles).toEqual(['project.ts']);
+      selectedStandaloneChatId.set('chat-two');
+      expect(get(fileCache).size).toBe(0);
+      selectedStandaloneChatId.set('chat-one');
+      expect(get(fileCache).get('chat.ts')).toMatchObject({ content: 'chat.ts', isDirty: true });
+    } finally {
+      standaloneChatOpen.set(false);
+      selectedStandaloneChatId.set(null);
+    }
+    expect(get(activeFile)).toBe('project.ts');
+    expect(get(fileCache).get('project.ts')?.isDirty).toBe(true);
+  });
+
+  it('restores project files behind a standalone chat without replacing its tabs', async () => {
+    selectedStandaloneChatId.set('chat-three');
+    standaloneChatOpen.set(true);
+    try {
+      openFiles.set(['standalone.ts']);
+      resetEditorSession();
+      vi.mocked(invoke).mockResolvedValueOnce('restored');
+      await restoreEditorFiles(['project.ts'], 'project.ts');
+      expect(get(openFiles)).toEqual(['standalone.ts']);
+    } finally {
+      standaloneChatOpen.set(false);
+      selectedStandaloneChatId.set(null);
+    }
+    expect(get(openFiles)).toEqual(['project.ts']);
   });
 });
