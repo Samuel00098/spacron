@@ -26,6 +26,12 @@
   overflow: hidden;
 }
 
+/* Settings covers the workspace with two opaque columns. Keep one
+   click-through layer above both, below menus and dialogs. */
+.settings-page > .panel-snow {
+  z-index: 4;
+}
+
 .panel-snow .holiday-snow-canvas {
   z-index: 0;
 }
