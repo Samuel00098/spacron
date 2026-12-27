@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import type { ArenaRun } from '$lib/stores/agentArena';
 import { requestAgentVerdict } from '$lib/services/arena-judge';
@@ -15,7 +15,10 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
     { command: 'codex', agent: 'codex', name: 'Codex', installed: true },
     { command: 'other', name: 'Unsupported', installed: true },
   ],
-  loadStructuredAgentModels: async (agent: string) => [{ id: agent + '-1', label: agent + ' model' }],
+  loadStructuredAgentModels: async (agent: string) => [
+    { id: agent + '-1', label: agent + ' model' },
+    ...Array.from({ length: 6 }, (_, i) => ({ id: agent + '-' + (i + 2), label: 'Alternative ' + i })),
+  ],
   resolveStructuredAgentModels: () => [],
 }));
 vi.mock('$lib/stores/agentArena', () => ({ arenaSending: mock.sending }));
@@ -34,6 +37,17 @@ const run: ArenaRun = {
     name, command: name, chatId: name, worktreePath: null, branch: null, sessionId: null,
   })),
 };
+
+async function openChoices(label: string) {
+  const trigger = screen.getByLabelText(label) as HTMLButtonElement;
+  await waitFor(() => expect(trigger.disabled).toBe(false));
+  fireEvent.click(trigger);
+}
+
+async function pick(label: string, name: string) {
+  await openChoices(label);
+  fireEvent.click(await screen.findByRole('option', { name }));
+}
 
 it('requires output from each entry and excludes identities, reasoning and sensitive file diffs', () => {
   mock.items.mockReturnValue([]);
@@ -62,8 +76,8 @@ it('only requests a verdict on explicit submission and keeps the manual result',
   fireEvent.click(screen.getByText('Refresh submissions'));
   expect(screen.queryByText('Default')).toBeNull();
   expect((screen.getByText('Judge this match') as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByText('Claude Code'));
-  await screen.findByText('claude model');
+  await pick('Judge', 'Claude Code');
+  await waitFor(() => expect((screen.getByLabelText('Model') as HTMLButtonElement).disabled).toBe(false));
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Judge this match'));
   expect((await screen.findByText('Competitor 1 wins')).closest('pre, code')).toBeNull();
@@ -80,12 +94,16 @@ it('switches agents and submits only the chosen model in restricted mode', async
   const view = render(<ArenaJudge run={{ ...run, id: 'another' }} />);
   fireEvent.click(screen.getByRole('button', { name: 'AI judge' }));
   expect(screen.queryByText('Unsupported')).toBeNull();
-  fireEvent.click(screen.getByText('Claude Code'));
-  fireEvent.click(await screen.findByText('claude model'));
-  fireEvent.click(screen.getByText('Codex'));
-  const model = await screen.findByText('codex model');
+  await pick('Judge', 'Claude Code');
+  await pick('Model', 'claude model');
+  await pick('Judge', 'Codex');
+  await openChoices('Model');
+  const search = screen.getByLabelText('Search models');
+  fireEvent.change(search, { target: { value: 'codex-1' } });
+  expect(screen.getAllByRole('option')).toHaveLength(1);
+  const model = await screen.findByRole('option', { name: 'codex model' });
   expect(screen.queryByText('Agent default')).toBeNull();
-  expect(model.getAttribute('aria-pressed')).toBe('false');
+  expect(model.getAttribute('aria-selected')).toBe('false');
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(model);
   fireEvent.click(screen.getByText('Judge this match'));
@@ -115,11 +133,11 @@ it('keeps the judge inside its match and restores a pending verdict after naviga
   const view = render(match);
   fireEvent.click(screen.getByText('AI judge'));
   expect(screen.getByRole('dialog').parentElement?.parentElement?.className).toBe('arena-match');
-  fireEvent.click(screen.getByText('Codex'));
-  fireEvent.click(await screen.findByText('codex model'));
+  await pick('Judge', 'Codex');
+  await pick('Model', 'codex model');
   view.unmount();
   const back = render(match);
-  expect((await screen.findByText('codex model')).getAttribute('aria-pressed')).toBe('true');
+  await waitFor(() => expect(screen.getByLabelText('Model').textContent).toContain('codex model'));
   fireEvent.click(screen.getByText('Judge this match'));
   back.unmount();
   finish('Saved answer');

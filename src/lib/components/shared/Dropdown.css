@@ -215,3 +215,13 @@
 .stats-tab-select :is(.dropdown, .dd-trigger) {
   width: 100%;
 }
+
+.dd-menu .dd-search {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}

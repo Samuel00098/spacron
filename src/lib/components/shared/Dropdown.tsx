@@ -24,6 +24,7 @@ interface DropdownProps {
   onChange?: (value: string) => void;
   placeholder?: string;
   ariaLabel?: string;
+  searchPlaceholder?: string;
   disabled?: boolean;
   /** CSS selector for a container element to bound the dropdown within.
    *  When set, the menu will not extend past this element's edges. */
@@ -69,6 +70,7 @@ export default function Dropdown({
   onChange,
   placeholder = 'Select…',
   ariaLabel = 'Select an option',
+  searchPlaceholder,
   disabled = false,
   boundarySelector,
   direction = 'auto',
@@ -77,6 +79,11 @@ export default function Dropdown({
   disableTooltips = false,
 }: DropdownProps) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const term = searchPlaceholder && query.trim().toLowerCase();
+  const visibleOptions = term
+    ? options.filter(o => (o.label + ' ' + o.value).toLowerCase().includes(term))
+    : options;
   const [dropUp, setDropUp] = useState(false);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const rootEl = useRef<HTMLDivElement | null>(null);
@@ -196,6 +203,10 @@ export default function Dropdown({
     setOpen(false);
   }
 
+  useEffect(() => {
+    if (!open) setQuery('');
+  }, [open]);
+
   function onKeydown(e: React.KeyboardEvent) {
     if (e.key === 'Escape' && open) {
       e.stopPropagation();
@@ -215,7 +226,7 @@ export default function Dropdown({
         setOpen(true);
         return;
       }
-      const enabled = options.filter((o) => !o.disabled);
+      const enabled = visibleOptions.filter((o) => !o.disabled);
       if (enabled.length === 0) return;
       const idx = enabled.findIndex((o) => o.value === value);
       const next =
@@ -308,7 +319,23 @@ export default function Dropdown({
               rootEl.current?.querySelector('button')?.focus();
             }}
           >
-            {options.map((option) => (
+            {searchPlaceholder && (
+              <input type="search" autoFocus className="dd-search" aria-label={searchPlaceholder}
+                placeholder={searchPlaceholder} value={query} onChange={event => setQuery(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    menuEl.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+                  }
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    const first = visibleOptions.find(o => !o.disabled);
+                    if (first) choose(first);
+                  }
+                }} />
+            )}
+            {term && !visibleOptions.length && <span className="dd-item">No matches</span>}
+            {visibleOptions.map((option) => (
               <button
                 key={option.value}
                 type="button"
