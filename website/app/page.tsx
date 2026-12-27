@@ -228,7 +228,6 @@ export default async function HomePage() {
             </div>
             <div className="phones">
               <figure className="phone-front">
-                <figcaption>Know what&apos;s left<br />on every plan.</figcaption>
                 <img
                   src="/screens/phone.webp" width={720} height={1412} loading="lazy"
                   alt="The Usage screen of Spacron on a phone, showing how much of each plan is left for Claude Code, Antigravity, Codex and Cursor"
@@ -239,7 +238,6 @@ export default async function HomePage() {
                   src="/screens/phone-chats.webp" width={720} height={1356} loading="lazy"
                   alt="The Chats screen of Spacron on a phone, listing recent chats with their project and agent, one of them still working"
                 />
-                <figcaption>See who&apos;s still working, <br />from anywhere.</figcaption>
               </figure>
             </div>
           </article>

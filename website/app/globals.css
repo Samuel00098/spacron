@@ -391,15 +391,12 @@ a:focus-visible {
 /* Two tilted phones, sized from the stage's width so they keep their places.
    The front one is cropped above the app's tab bar, so the panel cuts it off. */
 .shot-phone > .phones { flex: none; width: 62%; padding: 0; container-type: inline-size; }
-.phones::before { content: ''; display: block; padding-top: 97%; }
+.phones::before { content: ''; display: block; padding-top: 92%; }
 .phones { position: relative; }
 .phones figure { position: absolute; width: 42cqw; }
-.phone-front { z-index: 1; top: 9cqw; left: 5cqw; transform: rotate(-3deg); }
-.phone-back { top: 5cqw; left: 51cqw; transform: rotate(6deg); }
+.phone-front { z-index: 1; top: 16cqw; left: 5cqw; transform: rotate(-3deg); }
+.phone-back { top: 6cqw; left: 51cqw; transform: rotate(6deg); }
 .phones img { width: 100%; border: 1.1cqw solid #2c2e35; border-radius: 6cqw; }
-.phones figcaption { padding: 0 1cqw; font: 700 clamp(1rem, 3.1cqw, 1.5rem)/1.2 var(--font-heading); letter-spacing: -0.02em; }
-.phone-front figcaption { margin-bottom: 2.5cqw; }
-.phone-back figcaption { margin-top: 2.5cqw; padding-left: 6cqw; }
 .shot-picker { border: 1px solid var(--line); background: #101010; }
 .shot-picker img { width: 100%; }
 
@@ -572,10 +569,6 @@ a:focus-visible {
   .shot-picker { flex-direction: column; align-items: stretch; }
   /* The back phone runs off the edge, so the front one stays readable. */
   .shot-phone > .phones { width: 118%; max-width: none; margin: 0; padding: 0; }
-  .phones::before { padding-top: 103%; }
-  .phone-front { top: 14cqw; }
-  .phone-back figcaption { width: 37cqw; padding-left: 6.5cqw; }
-  .phone-back br { display: none; }
   .shot-picker img { width: 100%; }
   /* Swipe between entries; the next one always peeks in. */
   .match-lanes { grid-template-columns: repeat(3, 78%); gap: 0.9rem; margin: 0 -1.25rem; padding: 1rem 1.25rem 2rem; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 1.25rem; }
