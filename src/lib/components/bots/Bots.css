@@ -867,6 +867,9 @@
   z-index: 120;
   display: flex;
 }
+.bots-layer > .side-files-dock-host > .side-files-dock {
+  width: var(--chat-file-viewer-px, 500px);
+}
 .bots-layer > .bots-panel {
   flex: 1;
   min-width: 0;

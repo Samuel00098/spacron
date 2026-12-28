@@ -35,6 +35,32 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('keeps the last visible bot viewport while the dock is hidden', () => {
+  let resize!: (entries: { contentRect: { width: number; height: number } }[]) => void;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: typeof resize) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  const { container, unmount } = render(
+    <div className="bot-browser-dock">
+      <ElectronBrowserHost scope="bot" tabs={[{ id: 'bot', url: 'https://example.com/' }]}
+        activeTabId="bot" deviceMode={false} inspectMode={false} pageTheme="light"
+        viewportSize={{ width: 1280, height: 800 }} />
+    </div>,
+  );
+  const page = container.querySelector<HTMLElement>('.electron-browser-webview')!;
+  resize([{ contentRect: { width: 612, height: 700 } }]);
+  container.firstElementChild!.classList.add('is-hidden');
+  resize([{ contentRect: { width: 320, height: 400 } }]);
+  expect(page.style.getPropertyValue('--last-page-width')).toBe('612px');
+  expect(page.style.getPropertyValue('--last-page-height')).toBe('700px');
+  container.firstElementChild!.classList.remove('is-hidden');
+  resize([{ contentRect: { width: 530, height: 600 } }]);
+  expect(page.style.getPropertyValue('--last-page-width')).toBe('530px');
+  unmount();
+});
+
 it('assigns storage profiles before navigation and keeps bot routing separate', () => {
   const profile = 'persist:spacron-profile-' + crypto.randomUUID();
   const { container, unmount } = render(

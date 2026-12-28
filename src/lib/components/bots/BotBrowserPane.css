@@ -3,13 +3,19 @@
 /* Dedicated Bot Browser side pane — mounted alongside Bots inside `.rooms-table`,
    completely independent of each project's PreviewPanel. */
 
+/* Keep the saved pixel width until the chat needs its minimum space.
+   The dock and the chat inset must always resolve to the same size. */
+.bot-browser-dock,
+.bots-layer.with-bot-browser {
+  --bot-dock-size: min(100%, clamp(300px, 100% - 280px, var(--bot-browser-width, 500px)));
+}
+
 .bot-browser-dock {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(var(--bot-browser-width, 500px), 55%);
-  min-width: 300px;
+  width: var(--bot-dock-size);
   z-index: 121;
   display: flex;
 }
@@ -210,5 +216,5 @@
 
 /* When the Bot Browser side pane is open beside Bots, leave room on the right. */
 .bots-layer.with-bot-browser {
-  right: calc(min(var(--bot-browser-width, 500px), 55%));
+  right: var(--bot-dock-size);
 }

@@ -83,7 +83,8 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
 
   const handleResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
-    dragRef.current = { startX: e.clientX, startWidth: width };
+    // A narrow workspace can constrain the saved width. Drag from the visible edge.
+    dragRef.current = { startX: e.clientX, startWidth: e.currentTarget.parentElement?.offsetWidth || width };
     setResizing(true);
   };
 

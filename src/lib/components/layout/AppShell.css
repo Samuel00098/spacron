@@ -167,6 +167,8 @@
 }
 
 /* Keep hidden Chromium pages at their last visible size across thread switches. */
+.bot-browser-dock.is-hidden .electron-browser-webview,
+.bot-browser-dock .electron-browser-webview:not(.is-active),
 .right-sidebar-preview .electron-browser-webview:not(.is-active),
 .right-sidebar.is-parked .right-sidebar-preview .electron-browser-webview,
 .right-sidebar-preview.is-parked .electron-browser-webview {

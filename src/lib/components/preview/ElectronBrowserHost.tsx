@@ -137,10 +137,10 @@ function ElectronWebviewTab({
   // page's own viewport so Chromium needn't reflow it while it's off screen.
   useLayoutEffect(() => {
     const page = webviewRef.current;
-    if (!page || !isActive || !page.closest('.right-sidebar-preview')) return;
+    if (!page || !isActive || !page.closest('.right-sidebar-preview, .bot-browser-dock')) return;
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
-      if (!width || !height || page.closest('.is-parked')) return;
+      if (!width || !height || page.closest('.is-parked, .bot-browser-dock.is-hidden')) return;
       page.style.setProperty('--last-page-width', `${width}px`);
       page.style.setProperty('--last-page-height', `${height}px`);
     });
