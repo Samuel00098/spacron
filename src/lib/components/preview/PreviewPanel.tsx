@@ -58,7 +58,9 @@ import {
 import { showToast } from '$lib/stores/notification';
 import {
   browsingHistory,
+  recordHistoryFavicon,
   recordHistoryVisit,
+  visitedSites,
   removeHistoryEntry,
   clearProfileHistory,
   saveScrollPosition,
@@ -71,6 +73,7 @@ import BugRecorderPanel from './BugRecorderPanel';
 import { BrowserProfiles } from './BrowserProfiles';
 import { browserProfiles, isProfilePartition, sharedPartition } from '$lib/stores/browserProfiles';
 import ElectronBrowserHost, { type BrowserTabNav } from './ElectronBrowserHost';
+import NewTabSites from './NewTabSites';
 import { startBugRecording } from '$lib/stores/bugRecorder';
 import { isLocalAppUrl } from '$lib/services/bugRecorderTypes';
 import PreviewAnnotationOverlay from './PreviewAnnotationOverlay';
@@ -742,6 +745,11 @@ export default function PreviewPanel() {
   );
 
   const activeIframeSrc = activeTab ? buildIframeSrc(committedUrl || desiredUrl) : '';
+
+  // "/" is a real page while the dev server is connected.
+  const showNewTabSites = electronMode && Boolean(activeTab) && !switchingProject &&
+    ['', '/', 'about:blank'].includes(currentUrlValue.trim()) &&
+    (!activeIframeSrc || activeIframeSrc === 'about:blank');
 
   const showYoutubeHomepageWarning =
     !electronMode &&
@@ -2702,6 +2710,8 @@ export default function PreviewPanel() {
                         }
                       }}
                       onTabLoadingChange={(tabId, isLoadingNow, nav) => {
+                        const partition = tabs.find((tab) => tab.id === tabId)?.partition;
+                        recordHistoryFavicon(nav.url, nav.favicon, isProfilePartition(partition) ? partition : undefined);
                         setElectronNavState((prev) => {
                           const existing = prev[tabId];
                           if (
@@ -2776,6 +2786,9 @@ export default function PreviewPanel() {
                         ></iframe>
                       );
                     })
+                  )}
+                  {showNewTabSites && (
+                    <NewTabSites sites={visitedSites(browsingHistoryValue)} theme={effectivePreviewTheme} onOpen={(url) => void navigateTo(url)} />
                   )}
                 </div>
 

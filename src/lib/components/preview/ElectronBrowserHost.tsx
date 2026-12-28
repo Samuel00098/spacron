@@ -41,6 +41,8 @@ export interface BrowserTabNav {
   canGoForward: boolean;
   title?: string;
   favicon?: string;
+  /** Address the favicon belongs to. */
+  url?: string;
 }
 
 function tabNav(info: SpacronBrowserTabInfo): BrowserTabNav {
@@ -49,6 +51,7 @@ function tabNav(info: SpacronBrowserTabInfo): BrowserTabNav {
     canGoForward: Boolean(info.canGoForward),
     title: info.title?.trim(),
     favicon: info.favicon,
+    url: info.url,
   };
 }
 

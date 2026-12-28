@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from '$lib/stores/storeCompat';
 import { botBrowserTabs, openBotBrowserTab, resetBotBrowserState, updateBotBrowserTabNav } from '$lib/stores/botBrowser';
+import { browsingHistory, recordHistoryVisit } from '$lib/stores/previewHistory';
 import BotBrowserPane from './BotBrowserPane';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
@@ -43,6 +44,19 @@ describe('BotBrowserPane', () => {
     expect(get(botBrowserTabs)).toMatchObject([{ id, url, navNonce: 0 }]);
     fireEvent.click(view.getByLabelText('New bot browser tab'));
     expect(view.queryByLabelText('Open in system browser')).toBeNull();
+  });
+
+  it('offers visited sites on a new tab and opens one in that tab', () => {
+    browsingHistory.set([]);
+    recordHistoryVisit('https://mine.example/page', 'Mine');
+    recordHistoryVisit('https://private.example/', 'Other profile', 'persist:spacron-profile-x');
+    const view = render(<BotBrowserPane visible />);
+    expect(view.queryByLabelText('Most visited sites')).toBeNull();
+    fireEvent.click(view.getByLabelText('New bot browser tab'));
+    expect(view.queryByText('private.example')).toBeNull();
+    fireEvent.click(view.getByText('mine.example'));
+    expect(get(botBrowserTabs)[1].url).toBe('https://mine.example/');
+    expect(view.queryByLabelText('Most visited sites')).toBeNull();
   });
 
   it('adds a tab in the same bot session and switches back', () => {

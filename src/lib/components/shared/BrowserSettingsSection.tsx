@@ -424,7 +424,7 @@ export default function BrowserSettingsSection() {
 
         <SettingRow
           title="Browsing history"
-          detail="Default profile only."
+          detail="Default profile and bot browser."
         >
           <button
             type="button"

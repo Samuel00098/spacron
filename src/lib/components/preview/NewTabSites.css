@@ -1,0 +1,106 @@
+/* Sits on the blank page, so it follows the page theme rather than the app's. */
+.new-tab-sites {
+  --tile-bg: #ffffff;
+  --box-bg: #f4f4f6;
+  --box-border: #dedee3;
+  --box-text: #1d1d21;
+  --box-muted: #5c5c66;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  padding: 16px;
+  overflow: auto;
+}
+
+.new-tab-sites[data-theme='dark'] {
+  --tile-bg: #2b2b31;
+  --box-bg: #1d1d21;
+  --box-border: #34343b;
+  --box-text: #f1f1f4;
+  --box-muted: #a5a5b0;
+}
+
+.new-tab-sites-box {
+  width: min(440px, 100%);
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--box-border);
+  border-radius: 14px;
+  background: var(--box-bg);
+  color: var(--box-text);
+  text-shadow: none;
+}
+
+.new-tab-sites-box h2 {
+  margin: 0 0 10px;
+  color: var(--box-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.new-tab-sites-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 4px;
+}
+
+.new-tab-sites-grid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.new-tab-sites-grid button:hover {
+  background: var(--box-border);
+}
+
+.new-tab-sites-grid button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.new-tab-sites-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--tile-bg);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* Covers the letter once it loads. */
+.new-tab-sites-icon img {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  border-radius: inherit;
+  background: var(--tile-bg);
+  object-fit: contain;
+}
+
+.new-tab-sites-icon img[hidden] {
+  display: none;
+}
+
+.new-tab-sites-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

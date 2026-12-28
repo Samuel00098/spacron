@@ -22,6 +22,8 @@ import {
   updateBotBrowserTabNav,
 } from '$lib/stores/botBrowser';
 import ElectronBrowserHost from '$lib/components/preview/ElectronBrowserHost';
+import NewTabSites from '$lib/components/preview/NewTabSites';
+import { BOT_HISTORY, browsingHistory, recordHistoryFavicon, recordHistoryVisit, visitedSites } from '$lib/stores/previewHistory';
 import { PanelSnow } from '$lib/components/shared/HolidaySnow';
 import './BotBrowserPane.css';
 
@@ -37,6 +39,11 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
   const themeMode = useStore(browserThemeMode);
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? null;
   const pageUrl = activeTab?.url;
+  const history = useStore(browsingHistory);
+  // Bots use the default profile's sign-ins, so its sites belong here as well.
+  const sites = activeTab?.url === 'about:blank'
+    ? visitedSites(history.filter((entry) => !entry.profile || entry.profile === BOT_HISTORY))
+    : [];
 
   const selectedTab = useRef<HTMLDivElement>(null);
   const address = useRef<HTMLInputElement>(null);
@@ -309,16 +316,23 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
             pageTheme={pageTheme}
             deviceMode={false}
             viewportSize={{ width: 1280, height: 800 }}
-            onTabNavigated={(tabId, url, title) => updateBotBrowserTabNav(tabId, url, title)}
-            onTabLoadingChange={(tabId, isLoading, nav) =>
-              updateBotBrowserTabLoading(tabId, isLoading, nav)
-            }
+            onTabNavigated={(tabId, url, title) => {
+              updateBotBrowserTabNav(tabId, url, title);
+              recordHistoryVisit(url, title ?? '', BOT_HISTORY);
+            }}
+            onTabLoadingChange={(tabId, isLoading, nav) => {
+              updateBotBrowserTabLoading(tabId, isLoading, nav);
+              recordHistoryFavicon(nav.url, nav.favicon, BOT_HISTORY);
+            }}
             onNewTabRequested={(url, partition, agentName) => {
               if (!partition) return;
               const opts = { partition, botName: agentName };
               openOrFocusBotBrowserUrl(url, opts) ?? openBotBrowserTab(url, opts);
             }}
           />
+          {activeTab && (
+            <NewTabSites sites={sites} theme={pageTheme} onOpen={(url) => navigateBotBrowserTab(activeTab.id, url)} />
+          )}
         </div>
         {visible && <PanelSnow />}
       </div>

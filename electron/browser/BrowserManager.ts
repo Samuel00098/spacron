@@ -56,6 +56,8 @@ interface ManagedTab {
   pendingUrl: string | null;
   title: string;
   favicon?: string;
+  /** Page the favicon came from; another site must not show it. */
+  faviconPage?: string;
   isLoading: boolean;
   designMode: boolean;
   pageTheme: PageTheme;
@@ -78,6 +80,14 @@ const DESIGN_CANCEL_TOKEN = '__SPACRON_DESIGN_CANCEL__';
 const DEFAULT_PARTITION = 'persist:spacron-browser';
 const BOT_PARTITION_PREFIX = 'spacron-bot-';
 const STANDALONE_CHAT_PARTITION_PREFIX = 'spacron-chat-';
+
+function sameOrigin(a: string, b?: string): boolean {
+  try {
+    return Boolean(b) && new URL(a).origin === new URL(b!).origin;
+  } catch {
+    return false;
+  }
+}
 
 /** Bot tabs live in their own pane; a No Project chat's tabs are ordinary Browser tabs. */
 function isDedicatedPartition(partition?: string | null): boolean {
@@ -576,7 +586,7 @@ export class BrowserManager {
       id: t.id,
       url: reportedUrl,
       title: alive ? wc.getTitle() || t.title : t.title,
-      favicon: t.favicon,
+      favicon: sameOrigin(reportedUrl, t.faviconPage) ? t.favicon : undefined,
       isLoading: t.isLoading,
       canGoBack: alive ? wc.navigationHistory.canGoBack() : false,
       canGoForward: alive ? wc.navigationHistory.canGoForward() : false,
@@ -689,6 +699,7 @@ export class BrowserManager {
 
     wc.on('page-favicon-updated', (_e, favicons) => {
       tab.favicon = favicons[0];
+      tab.faviconPage = wc.getURL();
       this.emitTabUpdate(tab);
     });
 
