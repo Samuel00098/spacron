@@ -2,6 +2,20 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.13] - 2026-12-28
+
+Spacron 6.0.13 keeps visible bots from opening duplicate tabs when they return to a website. It also fixes a case where a bot could navigate a tab after you paused control.
+
+### Desktop
+
+- **Bots reuse open sites.** When a visible bot returns to a site, it can pick up its existing tab from a previous run. If it needs another page on that site, it opens the page in the same tab. The Bot Browser brings that tab into view.
+- **Pausing protects the current page.** When a bot asks to open a page in a new tab, Spacron checks whether control is paused before navigating an existing tab. It checks again after navigation in case you paused while the page was loading.
+- **Dependency and build fixes.** Updated the WebSocket library and the Linux D-Bus dependency, fixed the Linux desktop test build and made the Codex connection test more reliable when several tests run together.
+
+### Android
+
+- **Android stays on 1.0.15.** This release includes the same APK as desktop v6.0.12. If you already have Android 1.0.15, you can keep using it.
+
 ## [v6.0.12] - 2026-12-28
 
 Spacron 6.0.12 makes it easier to see how much of each agent's limit is left. Every agent now has its own usage ring in the sidebar, and Settings lists all its pages in one place. Bots can make longer videos, and Antigravity and Codex bots work more reliably. Android moves to 1.0.15 with the same cleaner look.
