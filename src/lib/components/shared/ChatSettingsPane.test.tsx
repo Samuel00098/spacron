@@ -21,7 +21,7 @@ it('expands saved prompts independently and allows editing while collapsed', () 
   fireEvent.click(title);
   expect(prompt.open).toBe(false);
   fireEvent.click(view.getByRole('button', { name: 'Edit release' }));
-  expect(view.getByLabelText<HTMLTextAreaElement>('Prompt text').value).toBe(text);
+  expect((view.getByLabelText('Prompt text') as HTMLTextAreaElement).value).toBe(text);
   view.unmount();
   savedPrompts.set([]);
 });
