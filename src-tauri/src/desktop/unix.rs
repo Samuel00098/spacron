@@ -1119,12 +1119,12 @@ mod tests {
         assert!(win.process == "xterm" && win.bounds.width > 100, "{win:?}");
         let (_, shot) = capture(&win.id).expect("window screenshot");
         assert!(shot.width() as i32 >= win.bounds.width - 2 && shot.height() > 50, "{}x{}", shot.width(), shot.height());
-        act("test", &win, &Act::Click { at: Point::At(0.5, 0.5), button: MouseButton::Left, double: false }).expect("click");
-        act("test", &win, &Act::Type { at: None, text: format!("echo computer-use-ok > {proof}"), replace: false }).expect("type");
-        act("test", &win, &Act::Key { keys: "enter".into() }).expect("enter");
+        act("test", &win, &Act::Click { at: Point::At(0.5, 0.5), button: MouseButton::Left, double: false }, &|| true).expect("click");
+        act("test", &win, &Act::Type { at: None, text: format!("echo computer-use-ok > {proof}"), replace: false }, &|| true).expect("type");
+        act("test", &win, &Act::Key { keys: "enter".into() }, &|| true).expect("enter");
         std::thread::sleep(Duration::from_millis(800));
         assert_eq!(std::fs::read_to_string(&proof).unwrap_or_default().trim(), "computer-use-ok");
-        assert!(act("test", &win, &Act::Key { keys: "ctrl+v".into() }).is_err(), "paste is refused");
+        assert!(act("test", &win, &Act::Key { keys: "ctrl+v".into() }, &|| true).is_err(), "paste is refused");
         // A blocked app disappears from every tool.
         set_user_denylist(vec!["xterm".into()]);
         assert!(list_windows().unwrap().iter().all(|w| w.process != "xterm"));
