@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { showToast } from '$lib/stores/notification';
 import { useStore } from '$lib/react/useStore';
 import { useAgentBrowserAddress } from '$lib/react/useAgentBrowserAddress';
 import { getElectronBridge } from '$lib/platform/bridge';
@@ -34,6 +36,7 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
   const theme = useStore(activeTheme);
   const themeMode = useStore(browserThemeMode);
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? null;
+  const pageUrl = activeTab?.url;
 
   const selectedTab = useRef<HTMLDivElement>(null);
   const address = useRef<HTMLInputElement>(null);
@@ -277,6 +280,23 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
             onBlur={() => setUrlFocused(false)}
             onChange={(e) => setUrlDraft(e.target.value)}
           />
+          {pageUrl && /^https?:\/\//i.test(pageUrl) && (
+            <button
+              type="button"
+              className="bot-browser-nav-btn"
+              aria-label="Open in system browser"
+              title="Open in system browser to sign in or complete verification"
+              onClick={() => {
+                void invoke('preview_open_in_browser', { url: pageUrl }).catch(() =>
+                  showToast('Could not open the page in your system browser.', 'error'),
+                );
+              }}
+            >
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" />
+              </svg>
+            </button>
+          )}
         </form>
 
         <div className="bot-browser-stage">
