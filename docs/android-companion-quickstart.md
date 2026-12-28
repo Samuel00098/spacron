@@ -32,6 +32,8 @@ On the phone, tap **Settings → CONNECTION → Unpair this phone** to clear its
 
 ## Verification
 
+**v6.0.12 UI check, 2026-12-28.** The desktop and Android source still use the pairing, chat filter and disconnect labels above. The [desktop settings tests](../src/lib/components/shared/ConnectionsSettings.test.tsx) passed, including QR display and retrying after a port conflict. The v6.0.12 APK differs from the one below and has not been paired in this check.
+
 On 2026-12-27, the [v6.0.10 release](https://github.com/Samuel00098/spacron-releases/releases/tag/v6.0.10) APK matched GitHub’s SHA-256 digest and installed as **1.0.14** on a fresh Android 17 x86_64 emulator. It paired with **Spacron 6.0.10 on Windows 11 Pro x64**. The app showed **Connected** and **online**, listed the desktop’s **No Project** thread, opened it, and returned to **Unpaired** after disconnecting. The desktop device list was empty after revocation.
 
 The test used an isolated desktop profile, the desktop pairing API and a virtual camera with the emulator host address. The desktop settings labels were checked against the UI source. Physical cameras, LAN discovery, Tailscale, remote control, push delivery and sending an agent message remain untested. The [historical implementation plan](mobile-companion-app.md) is separate from this guide.

@@ -45,6 +45,7 @@ Each package format is tracked separately. Mark a row **Passed** only after some
 | OS | Architecture | Package | Status | Release | OS version | Result |
 | --- | --- | --- | --- | --- | --- | --- |
 | Windows | x64 | Setup.exe | Partial | 6.0.10 | Windows 11 Pro 10.0.26300 | [Installed app passed](#windows-x64-run), installer wizard untested |
+| Windows | x64 | Setup.exe | Partial | 6.0.12 | Windows 11 Pro 10.0.26300 | [Upgrade files verified](#windows-x64-upgrade), wizard and app checklist untested |
 | Windows | ARM64 | Setup.exe | Untested | — | — | — |
 | macOS | Apple Silicon (ARM64) | DMG | Untested | — | — | — |
 | Linux | x64 | AppImage | Untested | — | — | — |
@@ -61,6 +62,10 @@ On 2026-12-27, the cached [v6.0.10](https://github.com/Samuel00098/spacron-relea
 Using a separate profile on Windows 11 Pro x64 (10.0.26300), the installed app launched, opened a disposable `spacron-smoke` project and wrote and read back `index.html`. Its terminal printed the expected HTML with `type index.html`. The embedded browser rendered **Hello from Spacron** from a Python server on `127.0.0.1:4173`. After quitting and relaunching, the same project reopened and the saved file matched.
 
 This run drove the installed app through its desktop bridge. The installer wizard, OS prompts, keyboard shortcuts and manual editor interactions still need a separate run. The existing installation was left in place.
+
+### Windows x64 upgrade
+
+On 2026-12-28, Windows listed Spacron 6.0.12 as installed and the app was running. Both the updater’s cached installer and `Spacron-Setup-6.0.12-x64.exe` matched the [official v6.0.12 release](https://github.com/Samuel00098/spacron-releases/releases/tag/v6.0.12) SHA-256. The installed `Spacron.exe`, `resources/app.asar` and `resources/bin/spacron-daemon.exe` each matched the corresponding file extracted from the installer. This check left the running installation in place. A clean installation and the project, terminal, preview and restart steps remain unverified for this version.
 
 ## 4. Share results or file a bug
 
