@@ -2684,12 +2684,15 @@ mod tests {
         assert!(codex_windows_sandbox_flags(&b, None).is_empty());
     }
 
-    #[test]
-    fn codex_waits_for_spacrons_server_only_while_it_answers() {
+    #[tokio::test]
+    async fn codex_waits_for_spacrons_server_only_while_it_answers() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("m.json");
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        // Reserve the port throughout the test so no parallel test can claim it.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.set_reuseaddr(false).unwrap();
+        socket.bind(([127, 0, 0, 1], 0).into()).unwrap();
+        let port = socket.local_addr().unwrap().port();
         std::fs::write(&path, json!({ "mcpServers": {
             "spacron-mcp": { "type": "sse", "url": format!("http://127.0.0.1:{port}/sse?token=t") },
             "other": { "type": "http", "url": format!("http://127.0.0.1:{port}/mcp") },
@@ -2697,11 +2700,11 @@ mod tests {
         let mut b = parsed(bot("a", vec![]));
         b.agent = "codex".into();
         let required = "mcp_servers.spacron-mcp.required=true".to_string();
+        assert!(!codex_mcp_flags(&b, &path).contains(&required), "a server that is down must not stop a run");
+        let _listener = socket.listen(1).unwrap();
         let flags = codex_mcp_flags(&b, &path);
         assert!(flags.contains(&required));
         assert!(!flags.iter().any(|f| f.starts_with("mcp_servers.other.required")), "someone else's server must not stop a run");
-        drop(listener);
-        assert!(!codex_mcp_flags(&b, &path).contains(&required), "a server that is down must not stop a run");
     }
 
     #[test]
