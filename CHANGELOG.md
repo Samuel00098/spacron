@@ -8,7 +8,7 @@ Spacron 6.0.14 puts the sites you visit most on every new browser tab. It also f
 
 ### Desktop
 
-- **Most visited sites on a new tab.** A new tab shows a row of icons for the sites you go to most, with recent ones first when visits are equal. Click one to open it in that tab, or **Show more** to see up to 18. It works in the project browser and the Bot Browser. Each browser profile keeps its own list, and clearing your browsing history clears it.
+- **Most visited sites on a new tab.** A new tab shows a box with the icons of up to eight sites you go to most, with recent ones first when visits are equal. Click one to open it in that tab. It works in the project browser and the Bot Browser. Each browser profile keeps its own list, and clearing your browsing history clears it.
 - **Links finish loading.** Opening a link that redirects, such as a shortened one, no longer restarts the page partway through or sends the tab back to the old address. Links now open in the browser panel they belong to.
 - **Open a bot's page in your own browser.** The Bot Browser has a button that opens the current page in your system browser, for sites that need you to sign in or complete a verification yourself.
 - **Read full saved prompts.** Click a saved prompt in Chat settings to expand it.

@@ -110,20 +110,10 @@ export function recordHistoryFavicon(url: string | undefined, favicon: string | 
   browsingHistory.update((entries) => entries.map((entry) => (entry === visit ? { ...entry, favicon } : entry)));
 }
 
-/** "github.com" becomes "GitHub" when a page title spells it that way. */
-function siteLabel(host: string, title: string): string {
-  const parts = host.split('.');
-  if (parts.length !== 2) return host;
-  const [name] = parts;
-  const at = name.length > 2 ? title.toLowerCase().indexOf(name) : -1;
-  const spelled = at >= 0 ? title.slice(at, at + name.length) : name;
-  return spelled[0].toUpperCase() + spelled.slice(1);
-}
-
-export type VisitedSite = { url: string; name: string; label: string; favicon?: string; visits: number };
+export type VisitedSite = { url: string; name: string; favicon?: string; visits: number };
 
 /** Sites by number of visits, most recent first when tied. */
-export function visitedSites(entries: HistoryEntry[], limit = 18): VisitedSite[] {
+export function visitedSites(entries: HistoryEntry[], limit = 8): VisitedSite[] {
   const sites = new Map<string, VisitedSite>();
   for (const entry of [...entries].sort((a, b) => b.ts - a.ts)) {
     const parsed = siteUrl(entry.url);
@@ -134,7 +124,7 @@ export function visitedSites(entries: HistoryEntry[], limit = 18): VisitedSite[]
       site.visits += 1;
       site.favicon ??= entry.favicon;
     } else {
-      sites.set(name, { url: `${parsed.origin}/`, name, label: siteLabel(name, entry.title ?? ''), favicon: entry.favicon, visits: 1 });
+      sites.set(name, { url: `${parsed.origin}/`, name, favicon: entry.favicon, visits: 1 });
     }
   }
   return [...sites.values()].sort((a, b) => b.visits - a.visits).slice(0, limit);

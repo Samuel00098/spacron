@@ -1,9 +1,10 @@
 /* Sits on the blank page, so it follows the page theme rather than the app's. */
 .new-tab-sites {
-  --circle-bg: #ffffff;
-  --box-bg: #e9ebf0;
-  --box-hover: #d9dce4;
+  --tile-bg: #ffffff;
+  --box-bg: #ececf0;
+  --box-border: #dedee3;
   --box-text: #1d1d21;
+  --box-muted: #5c5c66;
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -13,32 +14,43 @@
 }
 
 .new-tab-sites[data-theme='dark'] {
-  --circle-bg: #17171b;
-  --box-bg: #2a2a31;
-  --box-hover: #3a3a43;
+  --tile-bg: #2b2b31;
+  --box-bg: #1d1d21;
+  --box-border: #34343b;
   --box-text: #f1f1f4;
+  --box-muted: #a5a5b0;
 }
 
 .new-tab-sites-box {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  max-width: 752px;
+  width: min(440px, 100%);
   margin: auto;
-  padding: 20px 16px;
+  padding: 16px;
+  border: 1px solid var(--box-border);
   border-radius: 14px;
   background: var(--box-bg);
   color: var(--box-text);
   text-shadow: none;
 }
 
-.new-tab-sites-box button {
+.new-tab-sites-box h2 {
+  margin: 0 0 10px;
+  color: var(--box-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.new-tab-sites-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 4px;
+}
+
+.new-tab-sites-grid button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  width: 96px;
+  gap: 7px;
+  min-width: 0;
   padding: 10px 4px;
   border: 0;
   border-radius: 10px;
@@ -47,63 +59,48 @@
   cursor: pointer;
 }
 
-.new-tab-sites-box button:hover {
-  background: var(--box-hover);
+.new-tab-sites-grid button:hover {
+  background: var(--box-border);
 }
 
-.new-tab-sites-box button:focus-visible {
+.new-tab-sites-grid button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
 .new-tab-sites-icon {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--circle-bg);
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--tile-bg);
+  font-size: 17px;
+  font-weight: 600;
 }
 
-.new-tab-sites-icon > * {
-  grid-area: 1 / 1;
-}
-
+/* Covers the letter once it loads. Light in both themes: many logos are black. */
 .new-tab-sites-icon img {
-  width: 24px;
-  height: 24px;
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 9px;
+  border-radius: inherit;
+  background: #f4f4f6;
   object-fit: contain;
 }
 
-.new-tab-sites-icon img:not([data-loaded]) {
-  opacity: 0;
-}
-
-/* Black logos would vanish on the dark circle. */
-.new-tab-sites[data-theme='dark'] .new-tab-sites-icon img {
-  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.85));
-}
-
-.new-tab-sites-icon img[hidden],
-.new-tab-sites-icon img[data-loaded] + .new-tab-sites-letter {
+.new-tab-sites-icon img[hidden] {
   display: none;
-}
-
-.new-tab-sites-letter {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
 }
 
 .new-tab-sites-name {
   max-width: 100%;
   overflow: hidden;
-  font-size: 12px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
