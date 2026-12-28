@@ -18,6 +18,12 @@
 
 [advisories]
 ignore = [
+  # keyring 3 locks optional async secret-service -> zbus 4.4.0 even though
+  # we use sync-secret-service (dbus). cargo tree --target all --all-features
+  # shows only zbus 6.9.0 via xcap. deny.toml bans every affected version in
+  # the resolved graph. Remove both entries when the unused copy leaves Cargo.lock.
+  "RUSTSEC-2026-0724",
+
   # Maintenance notices only. portable-pty pulls nix 0.25, which needs
   # pin-utils even at its final release. Recheck when portable-pty changes nix.
   "RUSTSEC-2026-0441", # pin-utils

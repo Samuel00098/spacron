@@ -66,6 +66,10 @@ confidence-threshold = 0.8
 private = { ignore = true }
 
 [bans]
+# Enforce RUSTSEC-2026-0724 on actual dependencies, including any future
+# activation of keyring's optional async backend. See .cargo/audit.toml.
+deny = [{ name = "zbus", version = "<6.9.0" }]
+
 # Duplicate versions are a size and audit-surface problem, not a correctness
 # one, and the Tauri/GTK graph guarantees a long tail of them. Warn so it stays
 # visible in the log without failing a build nobody can act on.
