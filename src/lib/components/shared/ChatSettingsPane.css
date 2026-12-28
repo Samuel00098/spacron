@@ -259,13 +259,17 @@
 }
 
 /* Saved prompts */
-.chat-settings-prompt-text {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+.chat-settings-disclosure {
   overflow-wrap: anywhere;
 }
+.chat-settings-disclosure summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  padding-block: 5px;
+}
+.chat-settings-disclosure summary:hover { color: var(--accent); }
+.chat-settings-disclosure summary > span { display: inline; }
+.chat-settings-disclosure small { white-space: pre-wrap; }
 .chat-settings-prompt-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .chat-settings-prompt-form { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
 .chat-settings-prompt-form input,

@@ -111,12 +111,21 @@ function Card({ title, subtitle, children }: { title?: string; subtitle?: string
 }
 
 /** `userOnly`: computer use may not change it (docs/computer-use.md). */
-function Row({ title, detail, userOnly, children }: { title: string; detail?: React.ReactNode; userOnly?: boolean; children?: React.ReactNode }) {
+function Row({ title, detail, collapsible, userOnly, children }: { title: string; detail?: React.ReactNode; collapsible?: boolean; userOnly?: boolean; children?: React.ReactNode }) {
   return (
     <div className={`settings-control-row${userOnly ? ' user-only' : ''}`} {...(userOnly ? { role: 'group', 'aria-label': title } : {})} data-settings-key={searchKey(title)}>
       <div className="settings-control-copy">
-        <span>{title}</span>
-        {detail && <small>{detail}</small>}
+        {collapsible ? (
+          <details className="chat-settings-disclosure">
+            <summary><span>{title}</span></summary>
+            <small>{detail}</small>
+          </details>
+        ) : (
+          <>
+            <span>{title}</span>
+            {detail && <small>{detail}</small>}
+          </>
+        )}
       </div>
       {children && <div className="settings-control">{children}</div>}
     </div>
@@ -764,7 +773,7 @@ function SnapShotsCard() {
 }
 
 /** The user's saved prompts: add, change or delete the ones in every chat's `/` menu. */
-function SavedPromptsCard() {
+export function SavedPromptsCard() {
   const prompts = useStore(savedPrompts);
   const [form, setForm] = useState<{ id: string | null; name: string; text: string } | null>(null);
   const [error, setError] = useState('');
@@ -803,7 +812,7 @@ function SavedPromptsCard() {
   return (
     <Card title="Saved prompts" subtitle="Type / in a chat to use one.">
       {prompts.map((prompt) => form?.id === prompt.id ? editor : (
-        <Row key={prompt.id} title={`/${prompt.name}`} detail={<span className="chat-settings-prompt-text">{prompt.text}</span>}>
+        <Row key={prompt.id} title={`/${prompt.name}`} detail={prompt.text} collapsible>
           <div className="chat-settings-prompt-actions">
             <button type="button" className="settings-secondary" aria-label={`Edit ${prompt.name}`} onClick={() => open({ ...prompt })}>Edit</button>
             <button type="button" className="settings-secondary" aria-label={`Delete ${prompt.name}`} onClick={() => deletePrompt(prompt.id)}>Delete</button>
