@@ -262,7 +262,8 @@ function ElectronWebviewTab({
     const navNonce = tab.navNonce ?? 0;
     const prev = lastCommandRef.current;
     if (prev.url === targetUrl && prev.navNonce === navNonce) return;
-    lastCommandRef.current = { url: targetUrl, navNonce };
+    const command = { url: targetUrl, navNonce };
+    lastCommandRef.current = command;
 
     if (prev.navNonce === navNonce && lastReportedUrlRef.current.get(tab.id) === targetUrl) {
       return;
@@ -277,7 +278,12 @@ function ElectronWebviewTab({
       const wv = webviewRef.current;
       try {
         if (typeof wv.loadURL === 'function') {
-          void wv.loadURL(targetUrl).catch(() => {
+          void wv.loadURL(targetUrl).catch((error) => {
+            // A redirect or newer navigation can cancel this load. Replaying it
+            // through src would send the tab back to the old address.
+            if (webviewRef.current !== wv || lastCommandRef.current !== command ||
+                error?.code === 'ERR_ABORTED' || error?.errno === -3 ||
+                /\bERR_ABORTED\b/.test(error?.message ?? '')) return;
             wv.setAttribute('src', targetUrl);
           });
         } else {
@@ -583,7 +589,9 @@ export default function ElectronBrowserHost({
       }),
       bridge.listen('browser:new-tab-requested', (raw) => {
         const payload = raw as { sourceTabId?: string; url?: string; partition?: string; agentName?: string };
-        if (!payload?.url || (payload.sourceTabId && parkedRef.current.has(payload.sourceTabId))) return;
+        if (!payload?.url) return;
+        if (payload.sourceTabId && (!tabIdsRef.current.has(payload.sourceTabId) ||
+            parkedRef.current.has(payload.sourceTabId))) return;
         const botScoped = isBotPartition(payload.partition);
         const targetScope = botScoped ? 'bot' : 'project';
         if (scopeRef.current !== targetScope) return;

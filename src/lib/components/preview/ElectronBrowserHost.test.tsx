@@ -58,6 +58,42 @@ it.each([true, false])('only retries an idle blank guest (isLoading=%s)', async 
   expect(browser.navigate).toHaveBeenCalledTimes(isLoading ? 0 : 1);
 });
 
+it('only handles links from this host while allowing requests without a source', () => {
+  const open = vi.fn();
+  const url = 'https://example.com/link';
+  const { unmount } = render(
+    <ElectronBrowserHost tabs={[{ id: 'mine', url }]} activeTabId="mine"
+      onNewTabRequested={open} deviceMode={false} inspectMode={false} pageTheme="light"
+      viewportSize={{ width: 900, height: 600 }} />,
+  );
+  const request = listeners.get('browser:new-tab-requested')!;
+  request({ sourceTabId: 'other', url });
+  request({ sourceTabId: 'mine', url });
+  request({ url, agentName: 'agent' });
+  unmount();
+  expect(open.mock.calls).toEqual([[url, undefined, undefined], [url, undefined, 'agent']]);
+});
+
+it.each(['aborted', 'superseded'])('does not restart navigation before attachment when %s', async (reason) => {
+  const host = (url: string) => (
+    <ElectronBrowserHost tabs={[{ id: 'link', url }]} activeTabId="link"
+      deviceMode={false} inspectMode={false} pageTheme="light"
+      viewportSize={{ width: 900, height: 600 }} />
+  );
+  const { container, rerender, unmount } = render(host('https://example.com/'));
+  const guest = container.querySelector('webview')!;
+  const loadURL = vi.fn().mockResolvedValue(undefined)
+    .mockRejectedValueOnce({ code: reason === 'aborted' ? 'ERR_ABORTED' : 'ERR_FAILED' });
+  Object.assign(guest, { loadURL });
+  const write = vi.spyOn(guest, 'setAttribute');
+  rerender(host('https://example.com/first'));
+  if (reason === 'superseded') rerender(host('https://example.com/next'));
+  await act(async () => {});
+  unmount();
+  expect(loadURL).toHaveBeenCalledWith('https://example.com/first');
+  expect(write).not.toHaveBeenCalledWith('src', 'https://example.com/first');
+});
+
 it('keeps the last visible bot viewport while the dock is hidden', () => {
   let resize!: (entries: { contentRect: { width: number; height: number } }[]) => void;
   vi.stubGlobal('ResizeObserver', class {
