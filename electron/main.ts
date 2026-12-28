@@ -26,6 +26,7 @@ import { DaemonRpcError, DaemonSupervisor } from './daemon/DaemonSupervisor';
 import { BinaryChannelBatcher } from './daemon/channelBatcher';
 import { configureWindowsNotificationIdentity, configureWindowsTaskbarIdentity } from './native/windowsNotificationIdentity';
 import { applyPendingFactoryReset, factoryResetMarker, hasPendingFactoryReset } from './native/factoryReset';
+import { prepareDevSessionData } from './native/devSession';
 import { AppPages, type DesktopGrantRoutingPayload } from './native/appPages';
 import { AgentPill } from './native/agentPill';
 import { BackgroundRun } from './native/backgroundRun';
@@ -211,6 +212,12 @@ if (gotInstanceLock) {
   } catch (error) {
     factoryResetError = error;
   }
+}
+
+// The installed app usually runs next to the development one, and holds the
+// Chromium profile. App files stay shared; only browser storage is separate.
+if (!app.isPackaged && !factoryResetError) {
+  app.setPath('sessionData', prepareDevSessionData(app.getPath('userData')));
 }
 
 // Notifications still in Windows' notification center. Each one adds to the
