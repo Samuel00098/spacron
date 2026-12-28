@@ -1,7 +1,7 @@
 /* Sits on the blank page, so it follows the page theme rather than the app's. */
 .new-tab-sites {
   --tile-bg: #ffffff;
-  --box-bg: #f4f4f6;
+  --box-bg: #ececf0;
   --box-border: #dedee3;
   --box-text: #1d1d21;
   --box-muted: #5c5c66;
@@ -80,16 +80,16 @@
   font-weight: 600;
 }
 
-/* Covers the letter once it loads. */
+/* Covers the letter once it loads. Light in both themes: many logos are black. */
 .new-tab-sites-icon img {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
   width: 100%;
   height: 100%;
-  padding: 10px;
+  padding: 9px;
   border-radius: inherit;
-  background: var(--tile-bg);
+  background: #f4f4f6;
   object-fit: contain;
 }
 
