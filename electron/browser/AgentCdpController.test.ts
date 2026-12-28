@@ -215,6 +215,24 @@ describe('agent browser screenshots', () => {
       expect(browser.requestOpenPreview).toHaveBeenCalledWith('about:blank',
         expect.objectContaining({ partition: 'spacron-bot-1', snapToSidebar: false }));
     });
+
+    it('refuses to navigate a paused bot tab when opening another page on its site', async () => {
+      const partition = 'spacron-bot-1';
+      const browser = {
+        ...fakeBrowser(),
+        listTabs: () => [{ id: 'paused', partition, url: 'https://example.com/' }],
+        wakeTab: vi.fn().mockResolvedValue(true),
+        isAgentPaused: (id: string) => id === 'paused',
+        navigate: vi.fn().mockResolvedValue(undefined),
+      };
+      const controller = new AgentCdpController(browser as unknown as BrowserManager);
+      const result = await controller.callTool('browser_tabs',
+        { action: 'new', url: 'https://example.com/docs' }, { ...chat, partition });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]).toMatchObject({ text: expect.stringContaining('User paused') });
+      expect(browser.navigate).not.toHaveBeenCalled();
+      expect(browser.setTabAgentControl).not.toHaveBeenCalled();
+    });
   });
 });
 

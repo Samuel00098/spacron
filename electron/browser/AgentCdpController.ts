@@ -879,11 +879,13 @@ export class AgentCdpController {
         ? (/^https?:/i.test(url) ? tabs.find((t) => AgentCdpController.sameSite(t.url, url))?.id ?? null : null)
         : await this.findProjectTab(url, ctx);
       if (idleId && (await this.browser.wakeTab(idleId))) {
+        // Waking and navigating both yield to the UI, where the user can pause control.
+        this.ensureAgentControl(idleId);
         const idleUrl = tabs.find((t) => t.id === idleId)?.url ?? '';
         if (!AgentCdpController.sameDestination(idleUrl, url)) {
           await this.browser.navigate(idleId, url).catch(() => {});
+          this.ensureAgentControl(idleId);
         }
-        this.ensureAgentControl(idleId);
         if (!offScreen) this.browser.selectTab(idleId);
         this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: idleId });
         this.bindTab(agentId, idleId);
