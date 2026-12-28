@@ -2,6 +2,23 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.14] - 2026-12-28
+
+Spacron 6.0.14 puts the sites you visit most on every new browser tab. It also fixes links that got stuck or went back to the wrong page in the built-in browser.
+
+### Desktop
+
+- **Most visited sites on a new tab.** A new tab shows a box with the icons of up to eight sites you go to most, with recent ones first when visits are equal. Click one to open it in that tab. It works in the project browser and the Bot Browser. Each browser profile keeps its own list, and clearing your browsing history clears it.
+- **Links finish loading.** Opening a link that redirects, such as a shortened one, no longer restarts the page partway through or sends the tab back to the old address. Links now open in the browser panel they belong to.
+- **Open a bot's page in your own browser.** The Bot Browser has a button that opens the current page in your system browser, for sites that need you to sign in or complete a verification yourself.
+- **Read full saved prompts.** Click a saved prompt in Chat settings to expand it.
+- **Steadier bot sidebar.** The bot sidebar keeps its width, and hidden browser pages keep their size.
+- **Clearing history covers bots.** **Clear history** in Browser settings also clears the sites visited in the Bot Browser.
+
+### Android
+
+- **Android stays on 1.0.15.** This release includes the same APK as desktop v6.0.13. If you already have Android 1.0.15, you can keep using it.
+
 ## [v6.0.13] - 2026-12-28
 
 Spacron 6.0.13 keeps visible bots from opening duplicate tabs when they return to a website. It also fixes a case where a bot could navigate a tab after you paused control.
