@@ -185,7 +185,8 @@ function ElectronWebviewTab({
           return;
         }
         attachedWcIdRef.current = wcId;
-        const desiredUrl = lastCommandRef.current === firstCommand ? initialUrl : lastCommandRef.current.url;
+        const command = lastCommandRef.current;
+        const desiredUrl = command === firstCommand ? initialUrl : command.url;
         void bridge.browser
           .attachTab(tab.id, wcId, {
             url: desiredUrl,
@@ -195,9 +196,13 @@ function ElectronWebviewTab({
             pageTheme: pageThemeRef.current,
           })
           .then((info) => {
-            if (attachedWcIdRef.current === wcId && info) setRegisteredWcId(wcId);
+            if (attachedWcIdRef.current !== wcId) return;
+            if (info) setRegisteredWcId(wcId);
             void bridge.browser.setPageTheme?.(tab.id, pageThemeRef.current).catch(() => {});
+            // Chromium can still report about:blank while the initial src is loading.
             if (
+              command === lastCommandRef.current &&
+              !info?.isLoading &&
               desiredUrl &&
               desiredUrl !== 'about:blank' &&
               (!info?.url || info.url === 'about:blank')

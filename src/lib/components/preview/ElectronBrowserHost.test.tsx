@@ -5,6 +5,9 @@ import ElectronBrowserHost from './ElectronBrowserHost';
 
 const { browser, listeners } = vi.hoisted(() => ({
   browser: {
+    attachTab: vi.fn(),
+    navigate: vi.fn().mockResolvedValue(undefined),
+    setDeviceEmulation: vi.fn().mockResolvedValue(undefined),
     selectTab: vi.fn(),
     detachTab: vi.fn().mockResolvedValue(undefined),
     setSleepingTabs: vi.fn().mockResolvedValue(undefined),
@@ -33,6 +36,26 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it.each([true, false])('only retries an idle blank guest (isLoading=%s)', async (isLoading) => {
+  const url = 'https://example.com/link';
+  browser.attachTab.mockResolvedValueOnce({ url: 'about:blank', isLoading });
+  const { container, unmount } = render(
+    <ElectronBrowserHost tabs={[{ id: 'link', url }]} activeTabId="link"
+      deviceMode={false} inspectMode={false} pageTheme="light"
+      viewportSize={{ width: 900, height: 600 }} />,
+  );
+  const guest = container.querySelector('webview')!;
+  expect(guest.getAttribute('src')).toBe(url);
+  Object.assign(guest, { getWebContentsId: () => 42 });
+  await act(async () => {
+    guest.dispatchEvent(new Event('did-attach'));
+    guest.dispatchEvent(new Event('dom-ready'));
+  });
+  unmount();
+  expect(browser.attachTab).toHaveBeenCalledTimes(1);
+  expect(browser.navigate).toHaveBeenCalledTimes(isLoading ? 0 : 1);
 });
 
 it('keeps the last visible bot viewport while the dock is hidden', () => {
