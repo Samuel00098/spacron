@@ -331,7 +331,7 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
             }}
           />
           {activeTab && (
-            <NewTabSites sites={sites} theme={pageTheme} onOpen={(url) => navigateBotBrowserTab(activeTab.id, url)} />
+            <NewTabSites key={activeTab.id} sites={sites} theme={pageTheme} onOpen={(url) => navigateBotBrowserTab(activeTab.id, url)} />
           )}
         </div>
         {visible && <PanelSnow />}

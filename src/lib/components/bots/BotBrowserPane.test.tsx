@@ -53,8 +53,8 @@ describe('BotBrowserPane', () => {
     const view = render(<BotBrowserPane visible />);
     expect(view.queryByLabelText('Most visited sites')).toBeNull();
     fireEvent.click(view.getByLabelText('New bot browser tab'));
-    expect(view.queryByText('private.example')).toBeNull();
-    fireEvent.click(view.getByText('mine.example'));
+    expect(view.queryByText('Private')).toBeNull();
+    fireEvent.click(view.getByText('Mine'));
     expect(get(botBrowserTabs)[1].url).toBe('https://mine.example/');
     expect(view.queryByLabelText('Most visited sites')).toBeNull();
   });

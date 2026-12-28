@@ -2788,7 +2788,7 @@ export default function PreviewPanel() {
                     })
                   )}
                   {showNewTabSites && (
-                    <NewTabSites sites={visitedSites(browsingHistoryValue)} theme={effectivePreviewTheme} onOpen={(url) => void navigateTo(url)} />
+                    <NewTabSites key={activeTabId} sites={visitedSites(browsingHistoryValue)} theme={effectivePreviewTheme} onOpen={(url) => void navigateTo(url)} />
                   )}
                 </div>
 
