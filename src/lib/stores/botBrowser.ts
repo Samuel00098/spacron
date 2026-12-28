@@ -111,13 +111,21 @@ export function openOrFocusBotBrowserUrl(
     return existing.id;
   }
   const activeId = get(activeBotBrowserTabId);
-  const blankTab =
-    tabs.find((tab) => tab.id === activeId && tab.url === 'about:blank')
-    ?? tabs.find((tab) => tab.url === 'about:blank');
-  if (blankTab) {
-    navigateBotBrowserTab(blankTab.id, url);
-    selectBotBrowserTab(blankTab.id);
-    return blankTab.id;
+  const ownTabs = tabs.filter((tab) => tab.partition === opts.partition);
+  const siteTab = ownTabs.find((tab) => {
+    try {
+      return new URL(tab.url).origin === new URL(url).origin;
+    } catch {
+      return false;
+    }
+  });
+  const reusable = siteTab
+    ?? ownTabs.find((tab) => tab.id === activeId && tab.url === 'about:blank')
+    ?? ownTabs.find((tab) => tab.url === 'about:blank');
+  if (reusable) {
+    navigateBotBrowserTab(reusable.id, url);
+    selectBotBrowserTab(reusable.id);
+    return reusable.id;
   }
   return openBotBrowserTab(url, opts);
 }

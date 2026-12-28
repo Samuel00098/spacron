@@ -731,6 +731,11 @@ export function initMcpBridge(): void {
     });
     electronBridge.listen('browser:agent-reveal-preview', (raw) => {
       const payload = raw as { tabId?: string; agentId?: string } | null;
+      const tabId = payload?.tabId;
+      if (tabId?.startsWith('bot-tab-')) {
+        void import('./botBrowser').then(({ selectBotBrowserTab }) => selectBotBrowserTab(tabId));
+        return;
+      }
       void import('./agentBrowserChats')
         .then(({ agentChats, revealAgentPreview }) => {
           if (!get(agentBrowserAutoShow)) return;

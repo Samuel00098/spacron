@@ -285,3 +285,27 @@ describe('agent browser typing', () => {
     expect(Math.ceil(10_000 / long.perStep) * long.stepMs).toBeLessThan(4_100);
   });
 });
+
+it('reuses visible bot tabs on first navigation and when switching sites', async () => {
+  const partition = 'spacron-bot-scout';
+  const ctx = { agentId: 'bot-run-next', partition, forceNewTab: true };
+  const tabs = [
+    { id: 'foreign', partition: 'spacron-bot-other', url: 'https://a.test/docs' },
+    { id: 'a', partition, url: 'https://a.test/' },
+    { id: 'b', partition, url: 'https://b.test/' },
+  ];
+  const browser = {
+    listTabs: ({ partition: key }: { partition?: string } = {}) =>
+      tabs.filter(t => !key || t.partition === key),
+    isAgentPaused: () => false,
+    isHostedTab: () => true,
+    isTabHidden: () => false,
+    getTabWebContents: () => ({ isDestroyed: () => false }),
+    requestRevealPreview: vi.fn(),
+    setTabAgentControl: vi.fn(),
+  };
+  const controller = new AgentCdpController(browser as unknown as BrowserManager);
+  expect(await controller['resolveTabForAgent'](ctx, true, 'https://a.test/docs')).toBe('a');
+  expect(await controller['resolveTabForAgent'](ctx, true, 'https://b.test/news')).toBe('b');
+  expect(browser.requestRevealPreview).toHaveBeenLastCalledWith(expect.objectContaining({ tabId: 'b' }));
+});

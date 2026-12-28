@@ -3122,11 +3122,13 @@ async fn handle_tool_call(
                     .as_deref()
                     .map(|run_id| format!("bot-run-{run_id}"))
                     .unwrap_or_else(|| format!("bot-{}", bot.bot_id));
-                let partition = bot
-                    .run_id
-                    .as_deref()
-                    .map(|run_id| format!("spacron-bot-{run_id}"))
-                    .unwrap_or_else(|| format!("spacron-bot-{}", bot.bot_id));
+                // Visible tabs outlive a run and use the same routing key as BotsPanel.
+                let owner = if bot.browser_visible {
+                    bot.bot_id.as_str()
+                } else {
+                    bot.run_id.as_deref().unwrap_or(&bot.bot_id)
+                };
+                let partition = format!("spacron-bot-{owner}");
                 browser_cdp::BrowserCallOptions {
                     agent_id,
                     agent_name: bot

@@ -12,6 +12,7 @@ import {
   closeBotBrowserTab,
   navigateBotBrowserTab,
   openBotBrowserTab,
+  openOrFocusBotBrowserUrl,
   selectBotBrowserTab,
   setBotBrowserOpen,
   setBotBrowserWidth,
@@ -293,7 +294,8 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
             }
             onNewTabRequested={(url, partition, agentName) => {
               if (!partition) return;
-              openBotBrowserTab(url, { partition, botName: agentName });
+              const opts = { partition, botName: agentName };
+              openOrFocusBotBrowserUrl(url, opts) ?? openBotBrowserTab(url, opts);
             }}
           />
         </div>

@@ -25,6 +25,15 @@ describe('botBrowser store', () => {
     resetBotBrowserState();
   });
 
+  it('opens another path in the same bot site tab before using a blank tab', () => {
+    const opts = { partition: 'spacron-bot-scout' };
+    const id = openBotBrowserTab('https://example.com/start', opts);
+    openBotBrowserTab('about:blank', opts);
+    expect(openOrFocusBotBrowserUrl('https://example.com/docs', opts)).toBe(id);
+    expect(get(activeBotBrowserTabId)).toBe(id);
+    expect(get(botBrowserTabs).map(t => t.url)).toEqual(['https://example.com/docs', 'about:blank']);
+  });
+
   it('recognises only spacron-bot-* partitions as bot partitions', () => {
     expect(isBotPartition('spacron-bot-run-123')).toBe(true);
     expect(isBotPartition('persist:spacron-browser')).toBe(false);
