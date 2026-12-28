@@ -58,6 +58,24 @@ it.each([true, false])('only retries an idle blank guest (isLoading=%s)', async 
   expect(browser.navigate).toHaveBeenCalledTimes(isLoading ? 0 : 1);
 });
 
+it.each([
+  ['about:blank', true],
+  ['https://example.com/redirected', false],
+] as const)('ignores a stale blank attach reply when guest is at %s (loading=%s)', async (url, loading) => {
+  browser.attachTab.mockResolvedValueOnce({ url: 'about:blank', isLoading: false });
+  const { container, unmount } = render(
+    <ElectronBrowserHost tabs={[{ id: 'link', url: 'https://example.com/start' }]} activeTabId="link"
+      deviceMode={false} inspectMode={false} pageTheme="light"
+      viewportSize={{ width: 900, height: 600 }} />,
+  );
+  const guest = container.querySelector('webview')!;
+  Object.assign(guest, { getWebContentsId: () => 42, getURL: () => url, isLoading: () => loading });
+  await act(async () => { guest.dispatchEvent(new Event('did-attach')); });
+  unmount();
+  expect(browser.attachTab).toHaveBeenCalledTimes(1);
+  expect(browser.navigate).not.toHaveBeenCalled();
+});
+
 it('only handles links from this host while allowing requests without a source', () => {
   const open = vi.fn();
   const url = 'https://example.com/link';

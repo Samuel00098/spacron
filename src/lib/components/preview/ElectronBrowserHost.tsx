@@ -88,6 +88,7 @@ interface ElectronWebviewElement extends HTMLElement {
   partition: string;
   getWebContentsId(): number;
   getURL(): string;
+  isLoading?(): boolean;
   loadURL(url: string): Promise<void>;
   isCurrentlyAudible?(): boolean;
 }
@@ -202,12 +203,21 @@ function ElectronWebviewTab({
             // Chromium can still report about:blank while the initial src is loading.
             if (
               command === lastCommandRef.current &&
-              !info?.isLoading &&
+              info && !info.isLoading &&
               desiredUrl &&
               desiredUrl !== 'about:blank' &&
-              (!info?.url || info.url === 'about:blank')
+              (!info.url || info.url === 'about:blank')
             ) {
-              void bridge.browser.navigate(tab.id, desiredUrl).catch(() => {});
+              // The attach reply is a snapshot. The guest may have started or
+              // completed a redirect while the reply travelled back over IPC.
+              try {
+                const liveUrl = wv.getURL?.();
+                if (!wv.isLoading?.() && (!liveUrl || liveUrl === 'about:blank')) {
+                  void bridge.browser.navigate(tab.id, desiredUrl).catch(() => {});
+                }
+              } catch {
+                // Guest is no longer available. Never replay a speculative load.
+              }
             }
             if (isActiveRef.current && inspectModeRef.current) {
               void bridge.browser.setDesignMode(tab.id, true);
