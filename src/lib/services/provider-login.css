@@ -12,7 +12,8 @@
 }
 .provider-login::backdrop { background: #0007; }
 .provider-login p { max-width: 52ch; font-size: 14px; line-height: 1.5; }
-.provider-login > div { background: black; overflow: auto; padding: 10px; }
+.provider-login > div { overflow: hidden; padding: 10px; border-radius: 8px; }
+.provider-login > div > div { height: min(44vh, 360px); }
 .provider-login button {
   margin: 14px 10px 0 0;
   padding: 7px 12px;
@@ -29,4 +30,4 @@
   margin: 0;
   z-index: 2147483646;
 }
-.provider-login.expanded[open] { inset: 0; margin: auto; }
+.provider-login.expanded[open] { inset: 0; margin: auto; width: min(92vw, 820px); box-sizing: border-box; }

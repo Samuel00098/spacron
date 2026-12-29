@@ -177,22 +177,19 @@ export function looksLikeAuthError(message: string): boolean {
   return /\bauth|sign.?in|log.?in|credential|unauthor|forbidden|401|api.?key/i.test(message);
 }
 
-/**
- * The agent could not start because it wants a sign-in Spacron cannot perform
- * for it — the CLI owns that flow, so the card says where and offers a retry.
- */
-export function SignInNotice({ label, onRetry, onOpenTerminal }: {
+export function SignInNotice({ label, onSignIn, onRetry, onOpenTerminal }: {
   label: string;
+  onSignIn?: () => void;
   onRetry: () => void;
   onOpenTerminal: () => void;
 }) {
   return (
     <div className="tcr-command-notice structured-chat-signin" role="alert">
       <span>
-        <strong>{label} needs a sign-in.</strong> Finish it in {label}&apos;s own CLI (or its browser window), then retry this chat.
+        <strong>{label} needs a sign-in.</strong> {onSignIn ? 'Complete sign-in, then retry this chat.' : 'Sign in through the terminal, then retry this chat.'}
       </span>
       <button type="button" className="tcr-link-btn" onClick={onRetry}>Retry</button>
-      <button type="button" className="tcr-link-btn" onClick={onOpenTerminal}>Open terminal</button>
+      <button type="button" className="tcr-link-btn" onClick={onSignIn ?? onOpenTerminal}>{onSignIn ? 'Sign in' : 'Open terminal'}</button>
     </div>
   );
 }

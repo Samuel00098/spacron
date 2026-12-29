@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { shouldOfferSignIn, runAgentSignIn } from './agent-signin';
+import { supportsChatSignIn, shouldOfferSignIn, runAgentSignIn } from './agent-signin';
 import type { DetectedAgent } from '$lib/stores/usage';
 
 const mocks = vi.hoisted(() => ({ startProviderLogin: vi.fn(), signInCodex: vi.fn(), showToast: vi.fn() }));
@@ -67,4 +67,13 @@ describe('runAgentSignIn', () => {
     await runAgentSignIn({ command: 'codex', name: 'Codex' });
     expect(mocks.signInCodex).toHaveBeenCalledOnce();
   });
+});
+
+it('routes supported local chats to login without opening a different account or host', () => {
+  for (const command of ['codex','claude','opencode','cody','grok','copilot','cursor-agent','agy','amp','kimi','gemini','droid']) {
+    expect(supportsChatSignIn(command, false, 'work', 'work')).toBe(true);
+    expect(supportsChatSignIn(command, true, 'work', 'work')).toBe(false);
+  }
+  expect(supportsChatSignIn('codex', false, 'work', 'default')).toBe(false);
+  expect(supportsChatSignIn('custom', false, 'work', 'work')).toBe(false);
 });

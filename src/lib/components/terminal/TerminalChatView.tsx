@@ -176,7 +176,10 @@ import {
 } from '$lib/services/structured-chat/registry';
 import { stripFollowUpItems, turnFollowUp } from '$lib/services/follow-up-suggestions';
 import { modelTogglesFor, type ModelToggleId, type ModelToggleSpec } from '$lib/services/model-toggles';
-import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
+import { runAgentSignIn, supportsChatSignIn } from '$lib/services/agent-signin';
+import { remoteTarget } from '$lib/stores/remoteWorkspace';
+import { accountsState, activeAccount } from '$lib/stores/agentAccounts';
+import { commandForStructuredAgent, useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { AskCard, InlineAnswerReceipt } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
@@ -518,6 +521,10 @@ export default function TerminalChatView({
   const structuredState = useStructuredRuntime(structuredAgent, sessionId);
   const structuredHistory = useStructuredChatHistory(sessionId);
   const structuredRecord = useStructuredSessionRecord(sessionId);
+  const loginCommand = structuredAgent ? commandForStructuredAgent(structuredAgent) : '';
+  const loginAccount = structuredRecord?.accountId ?? 'default';
+  const canSignIn = supportsChatSignIn(loginCommand, Boolean(useStore(remoteTarget)), loginAccount,
+    activeAccount(useStore(accountsState), 'codex')?.id ?? 'default');
   // Whose unsent text this is: the chat's own id, which outlives the pane number.
   // Kept while the pane lets go of its record (a chat closing or resting).
   const lastRecordRef = useThreadRef<{ sessionId: number; id: string } | null>(thread, null);
@@ -3153,6 +3160,9 @@ export default function TerminalChatView({
         )}
         {structuredMode && error && looksLikeAuthError(error) && (
           <SignInNotice
+            onSignIn={canSignIn ? () => void runAgentSignIn({
+              command: loginCommand, name: agentLabel, accountId: loginAccount,
+            }) : undefined}
             label={agentLabel}
             onOpenTerminal={openTerminalView}
             onRetry={reconnectChat}

@@ -1,4 +1,9 @@
 import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { get } from '$lib/stores/storeCompat';
+import { terminalCursorStyle, terminalFontSize, resolvedFontFamily } from '$lib/stores/settings';
+import { activeTheme } from '$lib/stores/theme';
+import { buildTerminalThemePalette, resolveTerminalBackground, resolveTerminalMinimumContrastRatio } from '$lib/components/terminal/terminal-theme';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
 import { invoke } from '@tauri-apps/api/core';
@@ -38,12 +43,33 @@ export async function startProviderLogin({ command, name, accountId }: {
   let ended = false;
   let timer: ReturnType<typeof setTimeout>;
   let poll: ReturnType<typeof setInterval>;
-  const term = new Terminal({ cols: 88, rows: 20, fontSize: 13, scrollback: 150, allowProposedApi: false });
+  const themeType = get(activeTheme)?.type;
+  const light = themeType ? themeType === 'light' : document.documentElement.classList.contains('light-theme');
+  const surface = getComputedStyle(document.documentElement).getPropertyValue('--terminal-surface-rgb');
+  const background = resolveTerminalBackground(light, 'dom', surface);
+  output.style.background = resolveTerminalBackground(light, 'webgl', surface);
+  const term = new Terminal({
+    cols: 88, rows: 20, scrollback: 150, cursorBlink: true, cursorStyle: get(terminalCursorStyle),
+    fontSize: get(terminalFontSize), fontFamily: get(resolvedFontFamily), lineHeight: 1.12,
+    allowTransparency: true, theme: buildTerminalThemePalette(light, background),
+    minimumContrastRatio: resolveTerminalMinimumContrastRatio(light),
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon((_, url) => {
     if (url.startsWith('https://')) void invoke('preview_open_in_browser', { url }).catch(() =>
       showToast('Could not open the sign-in link.', 'error'));
   }));
-  term.open(output);
+  const host = document.createElement('div');
+  output.append(host);
+  term.open(host);
+  function fitPrompt() {
+    if (output.hidden || !host.clientWidth || !host.clientHeight) return;
+    fit.fit();
+    if (!ended) void session?.resize(term.cols, term.rows).catch(() => {});
+  }
+  const observer = new ResizeObserver(fitPrompt);
+  observer.observe(host);
   term.onData(data => { if (!ended) void session?.write(data).catch(() => {}); });
 
   function expand(visible: boolean) {
@@ -51,7 +77,10 @@ export async function startProviderLogin({ command, name, accountId }: {
     output.hidden = !visible;
     toggle.textContent = visible ? 'Hide prompts' : 'Show prompts';
     toggle.setAttribute('aria-expanded', String(visible));
-    if (visible) term.focus();
+    if (visible) {
+      fitPrompt();
+      term.focus();
+    }
   }
   toggle.onclick = () => expand(output.hidden);
   const interactive = ['opencode', 'gemini', 'droid', 'kimi', 'amp', 'cody'].includes(command);
@@ -73,6 +102,7 @@ export async function startProviderLogin({ command, name, accountId }: {
     if (active !== dialog) return;
     stop();
     active = undefined;
+    observer.disconnect();
     term.dispose();
     dialog.close();
     dialog.remove();
@@ -105,6 +135,7 @@ export async function startProviderLogin({ command, name, accountId }: {
       await session.close();
       return;
     }
+    fitPrompt();
     // First-run agents stay open for chat. Stop them as soon as the
     // credential appears, without sending any input on the user's behalf.
     if (command === 'gemini' || command === 'droid') {
