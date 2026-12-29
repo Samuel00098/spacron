@@ -2,6 +2,37 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.15] - 2026-12-29
+
+Spacron 6.0.15 adds Git checkpoints for rewinding workspace edits alongside chat turns, background context compaction, a sub-agent inspector, custom agent model slugs, idle CLI updates, and a `/secret` command for sharing credentials without saving them in history. Sign-in and CLI detection are also more reliable across Windows, macOS and Linux. Android moves to 1.0.16 to match these desktop features.
+
+### Desktop
+
+- **Rewind files with Git checkpoints.** Spacron snapshots workspace edits before each turn so `/rewind --files` restores modified files and removes newly added ones while keeping ignored files untouched. Plain `/rewind` still rewinds only the conversation.
+- **Inspect sub-agents in detail.** Open any sub-agent in the sub-agents panel to see its assignment, live transcript, tool calls, output and activity timeline, or cancel and reply from the same view.
+- **Compact long chats in the background.** Trigger context compaction from the context ring or the long-chat banner without closing the chat, or queue compaction to run as soon as the current turn finishes.
+- **Custom agent models and idle CLI updates.** Add custom model slugs per agent CLI from Settings or the model picker, refresh live model catalogues on demand, and turn on automatic agent CLI updates when idle from Settings or the Update Center.
+- **Share credentials with `/secret`.** Send `/secret NAME=value` to write a secret to a private 24-hour file and pass only its path to the agent. The raw value is masked in chat and never recorded in history.
+- **On-demand local MCP servers.** Mark a local stdio MCP server as **Start on demand** in Settings so Spacron spawns it only on the first tool call and shares one process across agents.
+- **Faster chat keyboard shortcuts.** Step through reasoning effort with `Shift+ArrowUp` and `Shift+ArrowDown`, and reopen the last closed or archived chat with `Alt+Shift+T`.
+- **Self-updating Excalidraw sketches.** The Sketch room loads a standalone Excalidraw bundle that can update independently in the background.
+- **Cleaner agent sign-ins.** Provider sign-ins run outside agent rooms, surface interactive prompts styled to match your terminal theme in Settings and chat, and open Codex sign-in directly in your browser.
+
+### Fixed
+
+- **Installed CLI detection across platforms.** Spacron detects agent CLIs installed via user PATHs, version managers and shell profiles more reliably on Linux, macOS and Windows.
+- **Account-scoped sign-in and usage.** Agent sign-in checks align with each CLI's active profile, usage stays scoped to that account, and Codex and Antigravity keyring logins and CLI quotas are read properly on Linux and macOS.
+
+### Android 1.0.16
+
+These need the paired desktop on 6.0.15.
+
+- **Sub-agent drill-down.** Tap a sub-agent in the Sub-agents sheet to inspect its assignment, transcript, tool calls, output and timeline, cancel it or reply when it needs input.
+- **Background context compaction.** View context usage in the chat header and banner, and start, queue or cancel background compaction from your phone.
+- **Edit or rewind with Git checkpoints.** Turn on **Restore workspace files** when editing or rewinding a message to revert tracked files to the Git checkpoint before that turn while keeping gitignored files intact.
+- **Send private secrets.** Use the attachment menu's **Send private secret (/secret)** sheet to pass a masked secret to your desktop agent without saving the raw value in chat history.
+- **Custom model slugs, usage accounts and desktop preferences.** Filter models or add and remove custom model slugs in the composer picker, reopen the last archived chat from the project menu, see signed-in accounts and status notes on usage cards, and toggle desktop background compaction and idle CLI auto-updates in Settings.
+
 ## [v6.0.14] - 2026-12-28
 
 Spacron 6.0.14 puts the sites you visit most on every new browser tab. It also fixes links that got stuck or went back to the wrong page in the built-in browser.
