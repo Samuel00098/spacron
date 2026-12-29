@@ -26,10 +26,11 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
-          || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.media', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.revise', 'chats.stop', 'chats.queue.remove', 'chats.update', 'chats.details', 'chats.workspace', 'chats.merge', 'chats.menu', 'chats.export', 'chats.task', 'away.summary', 'chats.delete',
+          || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.media', 'chats.create', 'chats.agents', 'chats.models', 'chats.models.add', 'chats.models.remove', 'chats.configure', 'chats.answer', 'chats.send', 'chats.revise', 'chats.rewind', 'chats.compact', 'chats.reopen', 'chats.subagent.detail', 'chats.subagent.cancel', 'chats.subagent.reply', 'chats.stop', 'chats.queue.remove', 'chats.update', 'chats.details', 'chats.workspace', 'chats.merge', 'chats.menu', 'chats.export', 'chats.task', 'away.summary', 'chats.delete',
             'bots.chat.delete', 'bots.chat.queue.remove', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
             'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save',
-            'arena.list', 'arena.models', 'arena.start', 'arena.rank', 'arena.judge.preview', 'arena.judge', 'arena.delete', 'arena.files'].includes(method)) {
+            'arena.list', 'arena.models', 'arena.start', 'arena.rank', 'arena.judge.preview', 'arena.judge', 'arena.delete', 'arena.files',
+            'desktop.prefs.get', 'desktop.prefs.set'].includes(method)) {
         setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);
       }
     },
@@ -120,7 +121,17 @@ describe('PhoneLinkServer', () => {
       ['chats.create', { projectId: 'p1' }],
       ['chats.agents', { id: 'c1' }],
       ['chats.models', { id: 'c1', agent: 'claude' }],
+      ['chats.models.add', { id: 'c1', agent: 'claude', model: 'claude-opus-4-7[1m]' }],
+      ['chats.models.remove', { id: 'c1', agent: 'claude', model: 'claude-opus-4-7[1m]' }],
       ['chats.configure', { id: 'c1', agent: 'claude', model: 'sonnet' }],
+      ['chats.rewind', { id: 'c1', messageId: 'm1', restoreFiles: true }],
+      ['chats.compact', { id: 'c1', action: 'start' }],
+      ['chats.reopen', { projectId: 'p1' }],
+      ['chats.subagent.detail', { id: 'c1', subagentId: 'sub1' }],
+      ['chats.subagent.cancel', { id: 'c1', subagentId: 'sub1' }],
+      ['chats.subagent.reply', { id: 'c1', subagentId: 'sub1', answer: 'Yes' }],
+      ['desktop.prefs.get', {}],
+      ['desktop.prefs.set', { backgroundAutoCompact: true, agentAutoUpdateOnIdle: true }],
       ['agents.icons', {}],
       ['projects.file', {projectId:'p1', relative:'docs'}],
       ['tasks.github', {projectId:'p1', section:'actions'}],

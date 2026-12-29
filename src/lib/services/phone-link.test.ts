@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
-import { approvalQuestionsFor, cleanUserText, extractChatChanges, arenaHistoryWindow, mergeLiveItems } from './phone-link';
+import { get } from '$lib/stores/storeCompat';
+import { usageState } from '$lib/stores/usage';
+import { approvalQuestionsFor, cleanUserText, extractChatChanges, arenaHistoryWindow, mergeLiveItems, snapshotUsage } from './phone-link';
 
 const msg = (id: string, kind: TerminalChatItem['kind'], text: string): TerminalChatItem => ({ id, kind, text });
 
@@ -149,5 +151,43 @@ describe('extractChatChanges', () => {
     expect(files[0]).toMatchObject({ path: 'src/index.ts', kind: 'edit', added: 2, removed: 1 });
     expect(files[0].diff?.some((line) => line === '+const b = 3;')).toBe(true);
     expect(files[1]).toMatchObject({ path: 'src/new.ts', kind: 'write', added: 2, removed: 0 });
+  });
+});
+
+describe('snapshotUsage', () => {
+  it('includes account and note fields on each provider for mobile UsageCards', () => {
+    const prev = get(usageState);
+    usageState.set({
+      providers: [
+        {
+          provider: 'codex',
+          command: 'codex',
+          name: 'Codex',
+          status: 'ok',
+          plan: 'Pro',
+          account: 'dev@example.com',
+          windows: [],
+          resetCreditsAvailable: null,
+          resetCredits: [],
+          error: null,
+          note: 'Signed in via OS keyring',
+          fetchedAt: 123,
+        },
+      ],
+      detected: [],
+      loading: false,
+      lastFetchedAt: 123,
+    });
+    try {
+      const snap = snapshotUsage();
+      expect(snap.providers[0]).toMatchObject({
+        provider: 'codex',
+        plan: 'Pro',
+        account: 'dev@example.com',
+        note: 'Signed in via OS keyring',
+      });
+    } finally {
+      if (prev) usageState.set(prev);
+    }
   });
 });

@@ -4,7 +4,8 @@ import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { imageDataUrlsFor, savedImageRef } from './structured-chat/attachments';
 import { structuredChatHistory } from './structured-chat/panes';
 import { getStructuredChat } from './structured-chat/registry';
-import { findPaneForRecord, recordItemsSnapshot, rewindStructuredSession, type StructuredSessionRecord } from './structured-chat/session-store';
+import { findPaneForRecord, recordItemsSnapshot, rewindStructuredSession, rewindStructuredSessionDetailed, type StructuredSessionRecord } from './structured-chat/session-store';
+import type { TurnCheckpointRestoreResult } from './structured-chat/turn-checkpoints';
 import { ensureStandaloneRecordStarted } from './structured-chat/standalone-structured';
 import { isSafeVisualsKey } from './visualControls';
 
@@ -49,10 +50,18 @@ export async function revisePhoneChat(
   messageId: string,
   text: string,
   send: (images: string[]) => Promise<void>,
-): Promise<void> {
+  options?: { restoreFiles?: boolean },
+): Promise<{ filesRestored?: TurnCheckpointRestoreResult }> {
   const images = await sentImages(record, messageId, text);
   const pane = await ensureStandaloneRecordStarted(record.id);
-  if (!await rewindStructuredSession(pane, { turnId: messageId })) {
+  let filesRestored: TurnCheckpointRestoreResult | undefined;
+  if (options?.restoreFiles) {
+    const res = await rewindStructuredSessionDetailed(pane, { turnId: messageId, restoreFiles: true });
+    if (!res.ok) {
+      throw new Error(res.error || 'Could not restore files for this message. Nothing was sent.');
+    }
+    filesRestored = res.filesRestored;
+  } else if (!await rewindStructuredSession(pane, { turnId: messageId })) {
     throw new Error('Could not go back to this message. Nothing was sent.');
   }
   try {
@@ -61,4 +70,5 @@ export async function revisePhoneChat(
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`The old message was removed, but the new one was not sent. Copy your text and send it as a new message. ${detail}`);
   }
+  return filesRestored ? { filesRestored } : {};
 }

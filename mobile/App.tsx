@@ -8,7 +8,8 @@ import { panelHistory } from './src/panelHistory';
 import { resolveSpacronTarget } from './src/spacronLink';
 import { serverChatNote, serverStatusLabel, type ServerControl } from './src/serverControl';
 import { QuestionCard, type ChatAsk } from './src/QuestionCard';
-import { AwayCard, BackgroundTasks, SubagentsSheet, TodoDock, type AwaySummary, type ChatTodo } from './src/ChatExtras';
+import { AwayCard, BackgroundTasks, ContextBanner, ContextSheet, SubagentsSheet, TodoDock, type AwaySummary, type ChatTodo, type SubagentDetail } from './src/ChatExtras';
+import { isSecretCommand, maskSecretDraft } from './src/secretMask';
 import type { PickedFile } from './src/attachments';
 import type { MenuRow } from './src/slashMenu';
 import { Image } from 'react-native';
@@ -57,7 +58,7 @@ import TerminalRoom, { TerminalScreen, type TerminalSession } from './src/Termin
 import { ArenaList, ArenaMatchView, ArenaSetupModal } from './src/ArenaRoom';
 import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type ArenaRunView } from './src/arenaUtils';
 
-type ChatMessage = { editable?: boolean; media?: ChatMediaRef[]; turn?: TurnInfo; steps?: ChatMessage[]; pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity' | 'turn'; text: string; at?: number; handover?: Handover; author?: string; status?: 'running' | 'done' | 'error' };
+type ChatMessage = { editable?: boolean; hasCheckpoint?: boolean; media?: ChatMediaRef[]; turn?: TurnInfo; steps?: ChatMessage[]; pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity' | 'turn'; text: string; at?: number; handover?: Handover; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'usage' | 'settings';
 // Automations share the Tasks tab; its switcher picks between them.
 type Page = Tab | 'automations';
@@ -343,6 +344,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [ask, setAsk] = useState<ChatAsk>();
   const [todos, setTodos] = useState<ChatTodo[]>([]);
   const [subagentsOpen, setSubagentsOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [taskTerminal, setTaskTerminal] = useState<TerminalSession | null>(null);
   const [away, setAway] = useState<AwaySummary | null>(null);
   // True from opening the app until the desktop has said what happened meanwhile.
@@ -440,6 +442,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [alerts, setAlerts] = useState<any>(null);
   const [alertSaving, setAlertSaving] = useState(false);
   const [alertError, setAlertError] = useState(false);
+  const [desktopPrefs, setDesktopPrefs] = useState<{ backgroundAutoCompact: boolean; agentAutoUpdateOnIdle: boolean; pendingCliUpdates: number; updatingClis: number } | null>(null);
+  const [desktopPrefsSaving, setDesktopPrefsSaving] = useState(false);
   const [pushState, setPushState] = useState<'checking' | 'ready' | 'direct' | 'denied' | 'unavailable' | 'error'>('checking');
   const [pushRefresh, setPushRefresh] = useState(0);
   const requestPushPermission = useRef(false);
@@ -523,6 +527,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       } else {
         const r = await c.call('settings.get');
         if (request === latestLoad.current && client.current === c) setAlerts(r.alerts);
+        if (c.source === 'desktop') {
+          void c.call<{ backgroundAutoCompact: boolean; agentAutoUpdateOnIdle: boolean; pendingCliUpdates: number; updatingClis: number }>('desktop.prefs.get')
+            .then((prefs) => { if (client.current === c) setDesktopPrefs(prefs); })
+            .catch(() => {});
+        }
       }
     } catch {
       if (request === latestLoad.current && client.current === c && which !== 'settings') {
@@ -538,6 +547,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   useEffect(() => {
     setState('connecting');
     setAlerts(null);
+    setDesktopPrefs(null);
     setIcons({});
     setProjects([]);
     setProjectId(null);
@@ -697,6 +707,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     setAsk(undefined);
     setTodos([]);
     setSubagentsOpen(false);
+    setContextOpen(false);
     setTaskTerminal(null);
     setSampleMessages([]);
     setChatDetails(undefined);
@@ -1321,6 +1332,38 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     }
   };
 
+  const setDesktopPref = async (patch: { backgroundAutoCompact?: boolean; agentAutoUpdateOnIdle?: boolean }) => {
+    const c = client.current;
+    if (!c || desktopPrefsSaving) return;
+    setDesktopPrefsSaving(true);
+    try {
+      const next = await c.call<{ backgroundAutoCompact: boolean; agentAutoUpdateOnIdle: boolean; pendingCliUpdates: number; updatingClis: number }>('desktop.prefs.set', patch);
+      if (client.current === c) setDesktopPrefs(next);
+    } catch {
+      setAlertError(true);
+    } finally {
+      setDesktopPrefsSaving(false);
+    }
+  };
+
+  const reopenArchivedChat = async () => {
+    const c = client.current;
+    if (!c || state !== 'online' || source !== 'desktop') return;
+    setProjectMenu(false);
+    try {
+      const res = await c.call<{ chat: Row | null }>('chats.reopen', projectId ? { projectId } : {}, 30_000);
+      if (!res?.chat) {
+        Alert.alert('Nothing to reopen', 'No archived or recently closed chats were found.');
+        return;
+      }
+      setChatScope('chats');
+      setOpenChat(res.chat);
+      void load('chats', projectId);
+    } catch (e) {
+      Alert.alert('Could not reopen chat', e instanceof Error ? e.message : 'The desktop did not respond.');
+    }
+  };
+
   const toggleNotifications = (enabled: boolean) => {
     requestPushPermission.current = enabled && state === 'online';
     onNotificationsChange(enabled);
@@ -1516,14 +1559,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const canOpenInTerminal = !preview && desktop && Boolean(openChat) && !openChat?.bot && !isTerminalThread
     && (activeChat?.canSwitchToTerminal ?? openChat?.canSwitchToTerminal ?? true);
   const canMerge = Boolean(canFileChats && openChat && !openChat.bot && openPlace?.worktree && openPlace.branch && openPlace.target);
+  const hasContextPill = Boolean(!isTerminalThread && !openChat?.bot && !preview && desktop && activeChat?.context && (activeChat.context.percent != null || activeChat.context.compactStatus === 'running' || activeChat.context.compactStatus === 'queued'));
   // Reserve space for the title before deciding whether to wrap the actions.
   const headerActionsWidth = (desktop ? 48 : 0) + (desktop && threadProject ? 48 : 0)
     + (canOpenInTerminal ? 48 : 0)
     + (isTerminalThread && desktop ? (terminalCanSwitchToChat ? 116 : 48) : 0)
     + (!isTerminalThread && changedFiles.length && !preview ? 80 : 0)
+    + (hasContextPill ? 76 : 0)
     + (canDeleteChat && !preview ? 48 : 0) + (canMerge ? 48 : 0);
   const wrapActions = headerActionsWidth > 0 && detailWidth < 104 + headerActionsWidth
-    + (openChat?.bot ? 46 : 0) + (activeChat?.activeSubagents ? 114 * fontScale : 0) + 115 * fontScale;
+    + (openChat?.bot ? 46 : 0) + ((activeChat?.activeSubagents || activeChat?.subagents?.length) ? 114 * fontScale : 0) + 115 * fontScale;
   const showQuestion = !isTerminalThread && ask && !preview && (source === 'desktop' || (viaServerChat && (ask.requestId === undefined || serverAccess?.control?.on)));
   const serverNote = viaServerChat && serverAccess && !showQuestion
     ? serverChatNote(serverAccess.control, serverAccess.needsDesktop, queuedNote?.id === openChat?.id ? queuedNote?.note : null) : null;
@@ -1611,8 +1656,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     </View>
     <View style={s.sentActions}>
       {/* Only a desktop that can go back to this message marks it editable. */}
+      {item.hasCheckpoint && desktop && !openChatIsBot && (
+        <View style={s.checkpointHint} accessibilityLabel="Has Git file checkpoint">
+          <Ionicons name="git-commit-outline" size={14} color={t.textMuted} />
+        </View>
+      )}
       {item.editable && desktop && !openChatIsBot && !activeChat?.busy && !sendingNow && !chatQueue.length && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Edit this message" hitSlop={5}
+        <Pressable accessibilityRole="button" accessibilityLabel={item.hasCheckpoint ? 'Edit or rewind this message' : 'Edit this message'} hitSlop={5}
           onPress={() => setEditing(item)} style={({ pressed }) => [s.replyAction, pressed && { backgroundColor: t.active }]}>
           <Ionicons name="pencil-outline" size={15} color={t.textSecondary} />
         </Pressable>
@@ -1743,6 +1793,24 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ListFooterComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => renderMessage(item)} />
+          {readingHistory && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showQuestion && ask ? 'Needs you, jump to latest' : 'Jump to latest'}
+              onPress={jumpToLatest}
+              style={({ pressed }) => [
+                s.jumpLatest,
+                { backgroundColor: t.card, borderColor: showQuestion && ask ? t.warning : t.borderStrong },
+                pressed && { opacity: 0.8 },
+              ]}
+            >
+              {showQuestion && ask && <View style={[s.dot, { backgroundColor: t.warning }]} />}
+              <Ionicons name="chevron-down" size={15} color={t.text} />
+              <Text style={[s.jumpLatestText, { color: t.text }]}>
+                {showQuestion && ask ? 'Needs you · Latest' : 'Jump to latest'}
+              </Text>
+            </Pressable>
+          )}
         </View>
         )}
         {!answering && !isTerminalThread && <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />}
@@ -1773,18 +1841,35 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 </Text>
               )}
             </View>
-            {!!activeChat?.activeSubagents && (
-              <Pressable accessible accessibilityLabel={activeChat.activeSubagents + ' active sub-agents'}
-                accessibilityRole={activeChat.subagents ? 'button' : undefined} disabled={!activeChat.subagents} hitSlop={8} onPress={() => setSubagentsOpen(true)}
+            {(Boolean(activeChat?.activeSubagents) || Boolean(activeChat?.subagents?.length)) && (
+              <Pressable accessible accessibilityLabel={(activeChat?.activeSubagents || activeChat?.subagents?.length || 0) + ' sub-agents'}
+                accessibilityRole={activeChat?.subagents ? 'button' : undefined} disabled={!activeChat?.subagents} hitSlop={8} onPress={() => setSubagentsOpen(true)}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: t.raised, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10 }}>
                 {wrapActions && <Ionicons name="people-outline" size={15} color={t.text} />}
                 <Text style={{ color: t.text, fontSize: 12 }}>
-                  {activeChat.activeSubagents}{!wrapActions && (activeChat.activeSubagents === 1 ? ' sub-agent' : ' sub-agents')}
+                  {activeChat?.activeSubagents
+                    ? `${activeChat.activeSubagents}${!wrapActions ? (activeChat.activeSubagents === 1 ? ' sub-agent' : ' sub-agents') : ''}`
+                    : `${activeChat?.subagents?.length ?? 0}${!wrapActions ? ((activeChat?.subagents?.length ?? 0) === 1 ? ' sub-agent' : ' sub-agents') : ''}`}
                 </Text>
               </Pressable>
             )}
             {openChat.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
             <View style={wrapActions ? s.wrappedActions : s.headerActions}>
+              {!isTerminalThread && !openChat.bot && !preview && desktop && activeChat?.context && (activeChat.context.percent != null || activeChat.context.compactStatus === 'running' || activeChat.context.compactStatus === 'queued') && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={activeChat.context.percent != null ? `Context ${activeChat.context.percent}% used` : 'Context compaction'}
+                  onPress={() => setContextOpen(true)}
+                  style={({ pressed }) => [s.changesPill, pressed && { opacity: 0.72 }]}
+                >
+                  {activeChat.context.compactStatus === 'running'
+                    ? <ActivityIndicator size="small" color={t.text} />
+                    : <Ionicons name="speedometer-outline" size={14} color={(activeChat.context.percent ?? 0) >= 90 ? t.error : (activeChat.context.percent ?? 0) >= 75 ? t.warning : t.text} />}
+                  <Text style={[s.changesPillText, (activeChat.context.percent ?? 0) >= 90 && { color: t.error }, (activeChat.context.percent ?? 0) >= 75 && (activeChat.context.percent ?? 0) < 90 && { color: t.warning }]}>
+                    {activeChat.context.percent != null ? `${activeChat.context.percent}%` : 'Compact'}
+                  </Text>
+                </Pressable>
+              )}
               {!isTerminalThread && changedFiles.length > 0 && !preview && (
                 <Pressable
                   accessibilityRole="button"
@@ -1896,6 +1981,24 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             }}/>
           ) : null}
           {!preview && !showQuestion && todos.length > 0 && <TodoDock key={'todos' + openChat.id} todos={todos} busy={openChatBusy} short={shortLandscape || chatKeyboardOpen} theme={t} />}
+          {!preview && !showQuestion && !openChat.bot && desktop && activeChat?.context && (
+            <ContextBanner
+              context={activeChat.context}
+              busy={openChatBusy}
+              theme={t}
+              onInspect={() => setContextOpen(true)}
+              onCompact={() => {
+                void chatCall<{ chat?: ChatState }>('chats.compact', { action: 'start' })
+                  .then((res) => { if (res?.chat) setChatDetails({ id: openChat.id, value: res.chat }); setChatRefresh((v) => v + 1); })
+                  .catch((e) => Alert.alert('Could not compact context', e instanceof Error ? e.message : 'The desktop did not respond.'));
+              }}
+              onCancelCompact={() => {
+                void chatCall<{ chat?: ChatState }>('chats.compact', { action: 'cancel' })
+                  .then((res) => { if (res?.chat) setChatDetails({ id: openChat.id, value: res.chat }); setChatRefresh((v) => v + 1); })
+                  .catch(() => {});
+              }}
+            />
+          )}
           {serverNote && <Text accessibilityLiveRegion="polite" style={[s.muted, { textAlign: 'center', paddingHorizontal: 16, paddingBottom: 6 }]}>{serverNote}</Text>}
           {newThread && !shortLandscape && <Text accessibilityRole="header" style={[s.newThreadHeading, detailWidth < 360 && { fontSize: 24 }]}>
             {threadProject ? `What should we build in ${threadProject.name}?` : 'What should we work on?'}
@@ -1933,6 +2036,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             models={async (agent) => preview
               ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', efforts: SAMPLE_EFFORTS }, { id: 'opus', label: 'Opus', efforts: SAMPLE_EFFORTS }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
               : (await chatCall<{ models: ChatModel[] }>('chats.models', { agent })).models}
+            addCustomModel={preview || openChat.bot || !desktop ? undefined : async (agent, slug) => {
+              const res = await chatCall<{ models: ChatModel[] }>('chats.models.add', { agent, model: slug });
+              return res.models;
+            }}
+            removeCustomModel={preview || openChat.bot || !desktop ? undefined : async (agent, slug) => {
+              const res = await chatCall<{ models: ChatModel[] }>('chats.models.remove', { agent, model: slug });
+              return res.models;
+            }}
             configure={async (agent, model, effort) => {
               if (preview) {
                 const entry = SAMPLE_AGENTS.find(({ id }) => id === agent)!;
@@ -1956,8 +2067,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               setChatRefresh((value) => value + 1);
             }}
             send={async (text, photo, file, shouldQueue) => {
-              const display = file ? text+'\n\nAttached file: '+file.name : text;
+              const rawDisplay = file ? text+'\n\nAttached file: '+file.name : text;
+              const display = isSecretCommand(text) ? maskSecretDraft(rawDisplay) : rawDisplay;
               const images = photo ? ['data:image/jpeg;base64,'+photo] : undefined;
+              const isLocalSlashOp = /^\/(?:compact|summarize|rewind|undo)(?:\s|$)/i.test(text.trim());
               if (preview) {
                 const id = Date.now().toString();
                 if (newWorktree && openPlace) {
@@ -1978,8 +2091,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                     setWorktreeDraft(null);
                   } finally { setCreatingWorktree(false); }
                 }
-                const queueing = Boolean(shouldQueue || activeChat?.busy);
-                const pending: ChatMessage | null = queueing ? null : { id: `pending-${Date.now()}`, kind: 'user', text:display, images, at: Date.now() };
+                const queueing = Boolean(shouldQueue || activeChat?.busy) && !isLocalSlashOp;
+                const pending: ChatMessage | null = queueing || isLocalSlashOp ? null : { id: `pending-${Date.now()}`, kind: 'user', text:display, images, at: Date.now() };
                 jumpToLatest();
                 if (pending) {
                   pendingSendsRef.current.set(targetId, [...(pendingSendsRef.current.get(targetId) ?? []), pending]);
@@ -1990,9 +2103,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                   if ((file || photo) && !desktop) throw new Error('Connect to your desktop to send attachments.');
                   const upload = file && await uploadFile(file);
                   if ((file || photo) && client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
-                  const value = await chatCall<ChatState & { queued?: boolean; note?: string; queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo, queue: queueing || undefined, upload });
+                  const value = await chatCall<ChatState & { queued?: boolean; note?: string; queue?: QueuedItem[]; compacted?: string; rewound?: boolean; filesRestored?: { restoredFiles: string[]; removedFiles: string[]; skippedIgnored: string[] } }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo, queue: queueing || undefined, upload });
                   if (Array.isArray(value.queue)) setChatQueue(value.queue);
                   setQueuedNote(value.queued && value.note ? { id: targetId, note: value.note } : null);
+                  if (value.filesRestored) {
+                    const { restoredFiles, removedFiles } = value.filesRestored;
+                    Alert.alert('Checkpoint restored', `Restored ${restoredFiles.length} file${restoredFiles.length === 1 ? '' : 's'} and removed ${removedFiles.length} added file${removedFiles.length === 1 ? '' : 's'}.`);
+                  }
                   if (value.queued && pending) {
                     const nextPending = (pendingSendsRef.current.get(targetId) ?? []).filter((item) => item.id !== pending.id);
                     if (nextPending.length) pendingSendsRef.current.set(targetId, nextPending);
@@ -2022,7 +2139,38 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       {viewer}
       {linkSheet}
       {browserViewer}
-      {subagentsOpen && <SubagentsSheet subagents={activeChat?.subagents ?? []} theme={t} onClose={() => setSubagentsOpen(false)} />}
+      {subagentsOpen && <SubagentsSheet
+        subagents={activeChat?.subagents ?? []}
+        loadDetail={desktop && !openChat.bot ? (subagentId) => chatCall<SubagentDetail>('chats.subagent.detail', { subagentId }) : undefined}
+        onCancel={desktop && !openChat.bot ? async (subagentId) => {
+          await chatCall('chats.subagent.cancel', { subagentId });
+          setChatRefresh((v) => v + 1);
+        } : undefined}
+        onReply={desktop && !openChat.bot ? async (subagentId, answer) => {
+          await chatCall('chats.subagent.reply', { subagentId, answer });
+          setChatRefresh((v) => v + 1);
+        } : undefined}
+        theme={t}
+        onClose={() => setSubagentsOpen(false)}
+      />}
+      {contextOpen && activeChat?.context && <ContextSheet
+        context={activeChat.context}
+        busy={openChatBusy}
+        agentLabel={activeChat.author}
+        modelLabel={activeChat.model}
+        theme={t}
+        onClose={() => setContextOpen(false)}
+        onCompact={async () => {
+          const res = await chatCall<{ chat?: ChatState }>('chats.compact', { action: 'start' });
+          if (res?.chat) setChatDetails({ id: openChat.id, value: res.chat });
+          setChatRefresh((v) => v + 1);
+        }}
+        onCancelCompact={async () => {
+          const res = await chatCall<{ chat?: ChatState }>('chats.compact', { action: 'cancel' });
+          if (res?.chat) setChatDetails({ id: openChat.id, value: res.chat });
+          setChatRefresh((v) => v + 1);
+        }}
+      />}
       {taskTerminal && client.current && <TerminalRoom key={taskTerminal.id} catalogVersion={catalogVersion} client={client.current} online={state === 'online'}
         projects={projects} initialProject={openChat.projectId ?? null} initialSession={taskTerminal} theme={t} onClose={() => setTaskTerminal(null)} />}
       <ChangedFilesModal
@@ -2038,12 +2186,32 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         } : undefined}
       />
       {editing && <EditMessageSheet key={editing.id} theme={t} text={visibleUserMessage(editing.text)} images={editing.images?.length ?? 0}
+        hasCheckpoint={Boolean(editing.hasCheckpoint)}
         onClose={() => setEditing(null)}
-        send={async (edited) => {
+        rewindOnly={async (restoreFiles) => {
+          try {
+            const res = await chatCall<{ chat?: ChatState; filesRestored?: { restoredFiles: string[]; removedFiles: string[]; skippedIgnored: string[] } }>('chats.rewind', { messageId: editing.id, restoreFiles });
+            if (res?.chat) setChatDetails({ id: openChat.id, value: res.chat });
+            setMessages((items) => {
+              const cut = items.findIndex((row) => row.id === editing.id);
+              return cut < 0 ? items : items.slice(0, cut);
+            });
+            if (res?.filesRestored) {
+              const { restoredFiles, removedFiles } = res.filesRestored;
+              Alert.alert('Checkpoint restored', `Restored ${restoredFiles.length} file${restoredFiles.length === 1 ? '' : 's'} and removed ${removedFiles.length} added file${removedFiles.length === 1 ? '' : 's'}.`);
+            }
+            jumpToLatest();
+          } finally { setChatRefresh((value) => value + 1); }
+        }}
+        send={async (edited, restoreFiles) => {
           const text = restoreAttachedFile(editing.text, edited);
           try {
-            const value = await chatCall<ChatState>('chats.revise', { messageId: editing.id, text });
+            const value = await chatCall<ChatState & { filesRestored?: { restoredFiles: string[]; removedFiles: string[]; skippedIgnored: string[] } }>('chats.revise', { messageId: editing.id, text, restoreFiles: restoreFiles || undefined });
             setChatDetails({ id: openChat.id, value });
+            if (value.filesRestored) {
+              const { restoredFiles, removedFiles } = value.filesRestored;
+              Alert.alert('Checkpoint restored', `Restored ${restoredFiles.length} file${restoredFiles.length === 1 ? '' : 's'} and removed ${removedFiles.length} added file${removedFiles.length === 1 ? '' : 's'}.`);
+            }
             // Shown at once; the refresh brings the desktop's own copy.
             setMessages((items) => {
               const cut = items.findIndex((row) => row.id === editing.id);
@@ -2181,6 +2349,47 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>
           {alertError && <Text style={[s.muted, s.sectionDetail]} accessibilityRole="alert">Could not save that alert setting. Try again.</Text>}
           {settingsError && <Text style={[s.muted, s.sectionDetail]} accessibilityRole="alert">{settingsError}</Text>}
+          {pairing && state === 'online' && source === 'desktop' && desktopPrefs && (
+            <>
+              <Text style={[s.section, s.nextSection]}>DESKTOP AGENTS</Text>
+              <View style={s.card}>
+                <View style={s.line}>
+                  <Ionicons name="layers-outline" size={19} color={t.textSecondary} />
+                  <View style={s.rowCopy}>
+                    <Text style={s.title}>Auto-compact context</Text>
+                    <Text style={s.muted}>Compact long chats in the background at 80% context.</Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Auto-compact context in background"
+                    disabled={desktopPrefsSaving}
+                    value={desktopPrefs.backgroundAutoCompact}
+                    onValueChange={(value) => void setDesktopPref({ backgroundAutoCompact: value })}
+                    trackColor={{ true: t.success, false: t.raised }}
+                  />
+                </View>
+                <View style={s.line}><Sep s={s} />
+                  <Ionicons name="cloud-download-outline" size={19} color={t.textSecondary} />
+                  <View style={s.rowCopy}>
+                    <Text style={s.title}>Auto-update CLIs when idle</Text>
+                    <Text style={s.muted}>
+                      {desktopPrefs.updatingClis > 0
+                        ? `Updating ${desktopPrefs.updatingClis} CLI${desktopPrefs.updatingClis === 1 ? '' : 's'} now…`
+                        : desktopPrefs.pendingCliUpdates > 0
+                          ? `${desktopPrefs.pendingCliUpdates} CLI update${desktopPrefs.pendingCliUpdates === 1 ? '' : 's'} waiting for idle.`
+                          : 'Install agent CLI updates automatically when no sessions are busy.'}
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Auto-update agent CLIs when idle"
+                    disabled={desktopPrefsSaving}
+                    value={desktopPrefs.agentAutoUpdateOnIdle}
+                    onValueChange={(value) => void setDesktopPref({ agentAutoUpdateOnIdle: value })}
+                    trackColor={{ true: t.success, false: t.raised }}
+                  />
+                </View>
+              </View>
+            </>
+          )}
           <Text style={[s.section, s.nextSection]}>CONNECTION</Text>
           {pairing ? <>
             <View style={s.card}>
@@ -2468,6 +2677,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </ScrollView>
             <View style={s.menuFooter}>
               <Sep s={s} />
+              {desktop && (
+                <Pressable accessibilityRole="button" style={s.menuRow} onPress={() => void reopenArchivedChat()}>
+                  <Ionicons name="arrow-undo-outline" size={19} color={t.textSecondary} />
+                  <Text style={[s.title, s.rowCopy]}>Reopen last archived chat</Text>
+                </Pressable>
+              )}
               {([
                 { scope: 'projects', name: 'Manage projects', icon: 'folder-open-outline' },
                 { scope: 'arena', name: 'Agent Arena', icon: 'trophy-outline' },
@@ -2922,6 +3137,25 @@ function createStyles(t: Theme) {
     threadGap: { height: 8 },
     newThreadHeading: { color: t.text, fontSize: 28, lineHeight: 33, fontWeight: '500', letterSpacing: -0.9, textAlign: 'center', paddingHorizontal: 16, marginBottom: 14 },
     sentActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, marginTop: 4 },
+    checkpointHint: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
+    jumpLatest: {
+      position: 'absolute',
+      right: 16,
+      bottom: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      minHeight: 36,
+      borderRadius: 999,
+      borderWidth: 1,
+      shadowColor: '#000000',
+      shadowOpacity: isDark ? 0.42 : 0.12,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 8,
+    },
+    jumpLatestText: { fontSize: 13, fontWeight: '600' },
     replyActions: { flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: -5, marginTop: 4 },
     replyAction: { width: 28, height: 28, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
     messageTime: { color: t.textMuted, fontSize: 11.5, paddingHorizontal: 4, fontVariant: ['tabular-nums'] },

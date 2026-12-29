@@ -53,7 +53,12 @@ import { botGroups, clearGroup, deleteGroup, refreshGroups, saveGroup, sendGroup
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { botMediaProviders } from '$lib/services/media-generation';
-import { freshLiveAgentProviderModels } from '$lib/services/live-agent-models';
+import { freshLiveAgentProviderModels, liveAgentModelsVersion } from '$lib/services/live-agent-models';
+import { addCustomAgentModel, customModelsForAgent, hasCustomModel, mergeCustomAgentModels, removeCustomAgentModel } from '$lib/services/custom-agent-models';
+import { buildSecretAgentPrompt, maskSecretValue, parseSecretCommand, storeMaskedSecret } from '$lib/services/secret-redaction';
+import { backgroundCompactByPane, canBackgroundCompact, cancelQueuedBackgroundCompact, formatCompactSavings, getBackgroundCompact, startBackgroundCompact } from '$lib/services/structured-chat/background-compact';
+import { subscribeAllMcpSubagents } from '$lib/services/structured-chat/mcp-subagents';
+import { verifyTurnCheckpoint } from '$lib/services/structured-chat/turn-checkpoints';
 import { BOT_SPEECH_ENGINES, isLocalSpeechEngine } from '$lib/stores/readAloud';
 import { stripFollowUp, stripFollowUpItems } from '$lib/services/follow-up-suggestions';
 import { typedPrompt, waitingPaneContext } from '$lib/services/side-chat-context';
@@ -64,11 +69,11 @@ import { onAgentLogoReady } from '$lib/components/shared/useAgentBrand';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
 import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
-import { findPaneForRecord, isChatDeleting, listStandaloneStructuredRecords, listStructuredSessions, recordForPane, recordItemsSnapshot, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, subscribeStructuredEvents, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { findPaneForRecord, isChatDeleting, listStandaloneStructuredRecords, listStructuredSessions, recordForPane, recordItemsSnapshot, reopenLatestClosedChat, retargetStandaloneRecord, rewindStructuredSessionDetailed, structuredSessionHistory, structuredSessions, subscribeStructuredEvents, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { getStructuredAgentEntries, getTerminalAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { canSwitchTerminalThreadToChat, getTerminalThreadSessionId, launchTerminalThread, switchTerminalThreadToChat, switchThreadToTerminal, terminalThreadSessions } from '$lib/services/structured-chat/terminal-threads';
-import { getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
-import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage, switchStandaloneStructuredAgent } from '$lib/services/structured-chat/standalone-structured';
+import { answerStructuredSubagent, cancelStructuredSubagent, getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
+import { createDraftStandaloneStructuredChat, createProjectListChat, ensureStandaloneRecordStarted, removeStandaloneStructuredChat, sendStandaloneStructuredMessage, switchStandaloneStructuredAgent } from '$lib/services/structured-chat/standalone-structured';
 import { judgeEvidence, requestAgentVerdict, supportsJudge } from '$lib/services/arena-judge';
 import { rankCompetitor, renameArenaRun, arenaChatErrors, arenaHistory, arenaSending, arenaState, deleteArenaChats, preloadArenaHistory, startArenaRun, type ArenaAgentSelection, type ArenaCompetitor, type ArenaPlacement, type ArenaRun } from '$lib/stores/agentArena';
 import { arenaHistoryId } from '$lib/services/arena-project';
@@ -83,7 +88,8 @@ import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { activeConnection, remoteTarget } from '$lib/stores/remoteWorkspace';
 import { backendInvokeRemote, lastRemoteEventSeq, onRemoteEvent } from '$lib/services/pty-bridge-remote';
 import { structuredChatProvider } from '$lib/services/structured-chat/registry';
-import { awaySummaryEnabled, chatAutoAnswerInline, mcpServers } from '$lib/stores/settings';
+import { agentAutoUpdateOnIdle, awaySummaryEnabled, backgroundAutoCompact, chatAutoAnswerInline, customAgentModels, mcpServers } from '$lib/stores/settings';
+import { agentUpdates } from '$lib/stores/agentUpdates';
 import { savedPrompts } from '$lib/stores/savedPrompts';
 
 export interface PhoneAgentStatus {
@@ -388,11 +394,17 @@ async function phoneChatMenu(record: StructuredSessionRecord) {
   const skills = await loadSkills(record.provider, record.cwd).catch(() => []);
   const pane = findPaneForRecord(record.id);
   const own = pane === null ? [] : getStructuredChat(record.provider, pane)?.availableCommands ?? [];
+  const builtinPhoneCommands = [
+    { name: '/secret', description: 'Send a secret privately without logging its value: /secret NAME=VALUE [note]', kind: 'command', source: 'Spacron', insert: '/secret ' },
+    { name: '/compact', description: 'Compact conversation context in the background', kind: 'command', source: 'Spacron', insert: '/compact' },
+    { name: '/rewind', description: 'Rewind to previous turn (add --files to restore Git checkpoint)', kind: 'command', source: 'Spacron', insert: '/rewind ' },
+  ];
   const rows = [
     ...get(savedPrompts).map(({ name, text }) => ({ name: `/${name}`, description: text.split('\n', 1)[0], kind: 'prompt', source: '', insert: text })),
     ...skills.filter(({ kind }) => kind !== 'builtin'),
     ...pluginMenuRows(get(installedPlugins), get(mcpServers)),
-    ...own.filter(({ name }) => !skills.some((skill) => skill.name === name))
+    ...builtinPhoneCommands,
+    ...own.filter(({ name }) => !skills.some((skill) => skill.name === name) && !builtinPhoneCommands.some((cmd) => cmd.name === name))
       .map(({ name, description }) => ({ name, description, kind: 'command', source: '', insert: `${name} ` })),
   ];
   return rows.slice(0, MAX_MENU_ROWS).map(({ name, description, kind, source, insert }) => ({
@@ -447,8 +459,33 @@ function phoneChatState(record: StructuredSessionRecord) {
     : state?.approvals?.length
       ? 'Waiting for approval'
       : undefined;
-  const subagents = pane === null ? [] : getStructuredSubagents(record.provider, pane)
-    .filter(child => ['starting', 'running', 'needs-input'].includes(child.status));
+  const allSubagents = pane === null ? [] : getStructuredSubagents(record.provider, pane);
+  const isActiveSubagent = (status: string) => ['starting', 'running', 'needs-input'].includes(status);
+  const orderedSubagents = [...allSubagents].sort((a, b) => {
+    const aActive = isActiveSubagent(a.status) ? 1 : 0;
+    const bActive = isActiveSubagent(b.status) ? 1 : 0;
+    if (aActive !== bActive) return bActive - aActive;
+    return (b.startedAt || 0) - (a.startedAt || 0);
+  });
+  const activeSubagentsCount = orderedSubagents.filter((child) => isActiveSubagent(child.status)).length;
+  const compactEntry = pane === null ? null : getBackgroundCompact(pane);
+  const canCompact = pane !== null && state ? canBackgroundCompact(record.provider, state) : false;
+  const contextUsed = state?.contextUsed ?? null;
+  const contextWindow = state?.contextWindow ?? null;
+  const contextPercent = contextUsed != null && contextWindow && contextWindow > 0
+    ? Math.min(100, Math.round((contextUsed / contextWindow) * 100))
+    : null;
+  const context = (contextUsed != null || canCompact || compactEntry)
+    ? {
+        used: contextUsed,
+        window: contextWindow,
+        percent: contextPercent,
+        canCompact,
+        compactStatus: compactEntry?.status ?? 'idle',
+        compactSavings: compactEntry ? formatCompactSavings(compactEntry.tokensBefore, compactEntry.tokensAfter) : null,
+        ...(compactEntry?.error ? { compactError: compactEntry.error.slice(0, 240) } : {}),
+      }
+    : undefined;
   return {
     provider: record.provider,
     view: 'chat' as const,
@@ -465,16 +502,33 @@ function phoneChatState(record: StructuredSessionRecord) {
     access: record.access ?? undefined,
     busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting' || turn?.phase === 'working',
     activity,
+    context,
     // Phones from before the detailed lists read the count and the descriptions.
-    activeSubagents: subagents.length,
-    subagents: subagents.map((child) => ({
-      id: child.id,
-      name: child.name || getAgentDisplayName(child.agent) || child.agent,
-      brand: agentBrandKey(child.agent, child.agent) ?? child.agent,
-      model: child.model,
-      task: child.assignment.slice(0, 600),
-      status: child.status,
-    })),
+    activeSubagents: activeSubagentsCount,
+    subagents: orderedSubagents.slice(0, 20).map((child) => {
+      const childPane = child.childSessionId != null && child.view === 'chat' ? child.childSessionId : null;
+      const childAgent = childPane != null ? get(structuredChatPanes)[childPane] : undefined;
+      const liveChildItems = childPane != null && childAgent ? (getStructuredChat(childAgent, childPane)?.items?.length ?? 0) : 0;
+      return {
+        id: child.id,
+        name: child.name || getAgentDisplayName(child.agent) || child.agent,
+        provider: getAgentDisplayName(child.agent) || child.agent,
+        brand: agentBrandKey(child.agent, child.agent) ?? child.agent,
+        model: child.model,
+        origin: child.origin ?? 'spacron',
+        branch: child.branch,
+        startedAt: child.startedAt,
+        completedAt: child.completedAt,
+        task: child.assignment.slice(0, 600),
+        status: child.status,
+        ...(child.question ? { question: child.question.slice(0, 400) } : {}),
+        ...(child.exit?.detail ? { exitDetail: child.exit.detail.slice(0, 300) } : {}),
+        hasTranscript: liveChildItems > 0 || Boolean(child.items?.length) || Boolean(child.output?.trim()),
+        logCount: child.log?.length ?? 0,
+        canCancel: isActiveSubagent(child.status),
+        canReply: child.status === 'needs-input',
+      };
+    }),
     backgroundTasks: state?.backgroundTasks?.map((task) => task.description),
     taskList: state?.backgroundTasks?.map(({ id, description }) => ({ id, description })),
     canDelete: canManage,
@@ -553,6 +607,8 @@ export function snapshotUsage() {
       name: p.name,
       status: p.status,
       plan: p.plan,
+      account: p.account ?? null,
+      note: p.note ?? null,
       windows: p.windows.map((w) => ({
         label: w.label, usedPercent: w.usedPercent, windowMinutes: w.windowMinutes,
         resetsAt: w.resetsAtIso ?? (w.resetsAtEpochSecs ? new Date(w.resetsAtEpochSecs * 1000).toISOString() : null),
@@ -836,7 +892,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
     ? mediaByItem(combined.filter(item => item.kind !== 'assistant' && item.kind !== 'progress' || stripFollowUp(item.text).trim())) : null;
   if (shown) phoneMediaFiles.set(record.id, shown.files);
   let author = chat.author;
-  const messages: Array<{ media?: ChatMediaRef[]; images?: string[]; visuals?: Record<string,string>; changes?: Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error'; at?: number; handover?: PhoneHandover }> = [];
+  const messages: Array<{ editable?: boolean; hasCheckpoint?: boolean; media?: ChatMediaRef[]; images?: string[]; visuals?: Record<string,string>; changes?: Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error'; at?: number; handover?: PhoneHandover }> = [];
   const sentAt = (item: TerminalChatItem) => {
     const at = item.time ? Date.parse(item.time) : NaN;
     return Number.isFinite(at) ? { at } : {};
@@ -860,6 +916,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
       const text = cleanUserText(saved.length ? withoutImageMarker(item.text) : item.text);
       if (text || images?.length) messages.push({ id: item.id, kind: 'user', author, ...sentAt(item),
         ...(includeLiveActivity && phoneCanRevise(record, item, text) ? { editable: true } : {}),
+        ...(includeLiveActivity && record.turnCheckpoints?.[item.id] ? { hasCheckpoint: true } : {}),
         images: includeLiveActivity ? images : undefined, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
     } else if (item.kind === 'assistant' || item.kind === 'progress' || item.kind === 'command-output') {
       const text = stripFollowUp(item.text).trim();
@@ -1564,6 +1621,8 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       return { id: updated.id, title: updated.title || 'New thread', ...phoneChatState(updated) };
     }
     case 'chats.models':
+    case 'chats.models.add':
+    case 'chats.models.remove':
     case 'chats.configure': {
       const record = phoneChat(p.id);
       if (method === 'chats.configure' && record.arenaMetrics) {
@@ -1576,14 +1635,40 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const models = async () => {
         const resolved = resolveStructuredAgentModels(agent.agent, live);
         const loaded = live?.models?.length ? resolved : await loadStructuredAgentModels(agent.agent, false, record.cwd).catch(() => []);
-        return (loaded.length ? loaded : resolved).filter(({ supported }) => supported !== false);
+        const base = (loaded.length ? loaded : resolved).filter(({ supported }) => supported !== false);
+        const custom = customModelsForAgent(get(customAgentModels), agent.command);
+        return mergeCustomAgentModels(base, custom);
       };
-      if (method === 'chats.models') return models().then((list) => ({
-        models: [...new Map(list.map(({ id, label, reasoningEfforts }) => [id, {
+      const serializeModels = (list: Awaited<ReturnType<typeof models>>) => {
+        const customMap = get(customAgentModels);
+        return [...new Map(list.map(({ id, label, reasoningEfforts }) => [id, {
           id, label,
+          custom: hasCustomModel(customMap, agent.command, id),
           efforts: (reasoningEfforts ?? []).filter((level) => level !== 'default')
             .map((level) => ({ id: level, label: REASONING_LABELS[level] ?? level })),
-        }]) ).values()].slice(0, MAX_ITEMS),
+        }]) ).values()].slice(0, MAX_ITEMS);
+      };
+      if (method === 'chats.models.add') {
+        const slug = typeof p.model === 'string' ? p.model : '';
+        const label = typeof p.label === 'string' ? p.label.slice(0, 120) : undefined;
+        let added: { id: string; label?: string } | null = null;
+        customAgentModels.update((map) => {
+          const result = addCustomAgentModel(map, agent.command, slug, label);
+          if (!result) return map;
+          added = result.entry;
+          return result.next;
+        });
+        if (!added) throw new Error('Enter a valid model slug (letters, digits, ., _, :, /, @, -, or []).');
+        return { added, models: serializeModels(await models()) };
+      }
+      if (method === 'chats.models.remove') {
+        const slug = typeof p.model === 'string' ? p.model.trim() : '';
+        if (!slug) throw new Error('Choose a custom model to remove.');
+        customAgentModels.update((map) => removeCustomAgentModel(map, agent.command, slug));
+        return { removed: slug, models: serializeModels(await models()) };
+      }
+      if (method === 'chats.models') return models().then((list) => ({
+        models: serializeModels(list),
       }));
       const { model, effort } = p;
       if (model !== undefined && model !== null && typeof model !== 'string') throw new Error('Choose a model.');
@@ -1629,8 +1714,43 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const record = phoneChat(p.id);
       const currentState = phoneChatState(record);
       if (!currentState.writable) throw new Error('Open this chat on the desktop to continue.');
-      text = await secureOutgoing(text);
-      const display = text;
+      // Handle Spacron's /compact command directly from mobile composer.
+      if (/^\/(?:compact|summarize)\s*$/i.test(text)) {
+        const activePane = findPaneForRecord(record.id) ?? (record.standalone || record.listChat ? await ensureStandaloneRecordStarted(record.id) : null);
+        if (activePane === null) throw new Error('Open this chat on the desktop to compact its context.');
+        const status = await startBackgroundCompact(record.provider, activePane);
+        return { ...phoneChatState(phoneChat(record.id)), compacted: status };
+      }
+      // Handle Spacron's /rewind [--files] command directly from mobile composer.
+      const rewindMatch = /^\/(?:rewind|undo)(?:\s+([\s\S]*))?$/i.exec(text);
+      if (rewindMatch) {
+        if (record.view === 'terminal' || record.arenaMetrics || record.side || !(record.standalone || record.listChat)) {
+          throw new Error('This chat cannot be rewound from the phone.');
+        }
+        if (currentState.busy) throw new Error('Stop the running turn before rewinding.');
+        const restoreFiles = /^(--files|files|-f)\b/i.test((rewindMatch[1] ?? '').trim());
+        let filesRestored: { restoredFiles: string[]; removedFiles: string[]; skippedIgnored: string[] } | undefined;
+        const chatState = await writePhoneChat(p.id, async (activeRecord) => {
+          const pane = await ensureStandaloneRecordStarted(activeRecord.id);
+          const res = await rewindStructuredSessionDetailed(pane, { restoreFiles });
+          if (!res.ok) throw new Error(res.error || 'Could not rewind this conversation.');
+          filesRestored = res.filesRestored;
+        });
+        return { ...chatState, rewound: true, ...(filesRestored ? { filesRestored } : {}) };
+      }
+      // Handle Spacron's /secret command privately so the raw value never enters history or queues.
+      const secretMatch = /^\/secret(?:\s+([\s\S]*))?$/i.exec(text);
+      let display = text;
+      if (secretMatch) {
+        const parsed = parseSecretCommand(secretMatch[1] ?? '');
+        if (!parsed.ok) throw new Error(parsed.error);
+        const filePath = await storeMaskedSecret(parsed.name, parsed.value);
+        text = buildSecretAgentPrompt(parsed.name, filePath, parsed.note);
+        display = `/secret ${parsed.name}=${maskSecretValue(parsed.value)}${parsed.note ? ` ${parsed.note}` : ''}`;
+      } else {
+        text = await secureOutgoing(text);
+        display = text;
+      }
       const shouldQueue = p.queue === true || currentState.busy || (phoneChatQueues.get(record.id)?.length ?? 0) > 0;
       if (shouldQueue) {
         const images: string[] = [];
@@ -1669,8 +1789,143 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       }
       if (phoneChatQueues.get(record.id)?.length) throw new Error('Remove the queued messages first.');
       const text = await secureOutgoing(typed);
-      return writePhoneChat(p.id, (activeRecord) => revisePhoneChat(activeRecord, messageId, text,
-        (images) => deliverPhoneMessage(activeRecord, text, images)));
+      const restoreFiles = p.restoreFiles === true;
+      let restored: { restoredFiles: string[]; removedFiles: string[]; skippedIgnored: string[] } | undefined;
+      const chatState = await writePhoneChat(p.id, async (activeRecord) => {
+        const res = await revisePhoneChat(activeRecord, messageId, text,
+          (images) => deliverPhoneMessage(activeRecord, text, images), { restoreFiles });
+        restored = res.filesRestored;
+      });
+      return restored ? { ...chatState, filesRestored: restored } : chatState;
+    }
+    case 'chats.rewind': {
+      const record = phoneChat(p.id);
+      if (record.view === 'terminal' || record.arenaMetrics || record.side || !(record.standalone || record.listChat)) {
+        throw new Error('This chat cannot be rewound from the phone.');
+      }
+      if (phoneChatQueues.get(record.id)?.length) throw new Error('Remove the queued messages first.');
+      const messageId = typeof p.messageId === 'string' && p.messageId ? p.messageId : undefined;
+      const restoreFiles = p.restoreFiles === true;
+      if (p.verifyOnly === true) {
+        const items = recordItemsSnapshot(record.id);
+        const cut = items.map((item) => item.kind === 'user' && (!messageId || item.id === messageId)).lastIndexOf(true);
+        const checkpoint = cut >= 0 ? record.turnCheckpoints?.[items[cut].id] : undefined;
+        if (!checkpoint) return { ok: false, toRestore: [], toRemove: [], reason: 'No Git checkpoint was recorded for that turn.' };
+        return verifyTurnCheckpoint(checkpoint.root, checkpoint.id);
+      }
+      let filesRestored: { restoredFiles: string[]; removedFiles: string[]; skippedIgnored: string[] } | undefined;
+      const chatState = await writePhoneChat(p.id, async (activeRecord) => {
+        const pane = await ensureStandaloneRecordStarted(activeRecord.id);
+        const res = await rewindStructuredSessionDetailed(pane, { turnId: messageId, restoreFiles });
+        if (!res.ok) throw new Error(res.error || 'Could not rewind this conversation.');
+        filesRestored = res.filesRestored;
+      });
+      return { ok: true, chat: chatState, ...(filesRestored ? { filesRestored } : {}) };
+    }
+    case 'chats.compact': {
+      const record = phoneChat(p.id);
+      if (record.view === 'terminal') throw new Error('Terminal threads cannot be compacted.');
+      const activePane = findPaneForRecord(record.id) ?? (record.standalone || record.listChat ? await ensureStandaloneRecordStarted(record.id) : null);
+      if (activePane === null) throw new Error('Open this chat on the desktop to compact its context.');
+      if (p.action === 'cancel') {
+        cancelQueuedBackgroundCompact(activePane);
+        return { status: 'idle', chat: phoneChatState(phoneChat(record.id)) };
+      }
+      const status = await startBackgroundCompact(record.provider, activePane);
+      return { status, chat: phoneChatState(phoneChat(record.id)) };
+    }
+    case 'chats.reopen': {
+      const projectId = typeof p.projectId === 'string' && p.projectId ? p.projectId : null;
+      const reopened = reopenLatestClosedChat(projectId);
+      if (!reopened) return { chat: null };
+      const chat = phoneChatState(reopened);
+      rememberOpenProjects();
+      return {
+        chat: {
+          id: reopened.id,
+          title: reopened.title || 'New thread',
+          ...chat,
+          projectId: reopened.projectId,
+          project: reopened.projectId ? knownPhoneProjects.get(reopened.projectId)?.name : undefined,
+          phase: phoneChatPhase(reopened, chat),
+          updatedAt: reopened.updatedAt,
+          pinned: reopened.pinned === true,
+        },
+      };
+    }
+    case 'chats.subagent.detail':
+    case 'chats.subagent.cancel':
+    case 'chats.subagent.reply': {
+      const record = phoneChat(p.id);
+      const pane = findPaneForRecord(record.id);
+      const subagentId = typeof p.subagentId === 'string' ? p.subagentId : '';
+      if (pane === null || !subagentId) throw new Error('This sub-agent is no longer available.');
+      const child = getStructuredSubagents(record.provider, pane).find((entry) => entry.id === subagentId);
+      if (!child) throw new Error('This sub-agent is no longer available.');
+      if (method === 'chats.subagent.cancel') {
+        await cancelStructuredSubagent(record.provider, pane, subagentId);
+        return { ok: true };
+      }
+      if (method === 'chats.subagent.reply') {
+        const answer = typeof p.answer === 'string' ? p.answer.trim() : '';
+        if (!answer || answer.length > 8000) throw new Error('Enter a reply of up to 8,000 characters.');
+        await answerStructuredSubagent(record.provider, pane, subagentId, answer);
+        return { ok: true };
+      }
+      const childPane = child.childSessionId != null && child.view === 'chat' ? child.childSessionId : null;
+      const childAgent = childPane != null ? get(structuredChatPanes)[childPane] : undefined;
+      const liveChildItems = childPane != null && childAgent ? (getStructuredChat(childAgent, childPane)?.items ?? []) : [];
+      const sourceItems = liveChildItems.length > 0 ? liveChildItems : (child.items ?? []);
+      const items = sourceItems.slice(-120).map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        text: (item.text ?? '').slice(0, 6000),
+        ...(item.toolName ? { toolName: item.toolName } : {}),
+        ...(item.toolInput ? { toolInput: item.toolInput.slice(0, 2000) } : {}),
+        ...(item.toolOutput ? { toolOutput: item.toolOutput.slice(0, 4000) } : {}),
+        ...(item.toolStatus ? { toolStatus: item.toolStatus } : {}),
+        ...(item.time ? { time: item.time } : {}),
+      }));
+      const isActive = ['starting', 'running', 'needs-input'].includes(child.status);
+      return {
+        id: child.id,
+        name: child.name || getAgentDisplayName(child.agent) || child.agent,
+        provider: getAgentDisplayName(child.agent) || child.agent,
+        brand: agentBrandKey(child.agent, child.agent) ?? child.agent,
+        model: child.model ?? null,
+        origin: child.origin ?? 'spacron',
+        branch: child.branch ?? null,
+        status: child.status,
+        startedAt: child.startedAt,
+        completedAt: child.completedAt ?? null,
+        assignment: child.assignment.slice(0, 4000),
+        exitDetail: child.exit?.detail?.slice(0, 1000) ?? null,
+        output: child.output?.slice(0, 12000) ?? null,
+        question: child.question?.slice(0, 1000) ?? null,
+        items,
+        log: (child.log ?? []).slice(-40).map((entry) => ({
+          at: entry.at,
+          kind: entry.kind,
+          text: (entry.text ?? '').slice(0, 400),
+        })),
+        canCancel: isActive,
+        canReply: child.status === 'needs-input',
+      };
+    }
+    case 'desktop.prefs.get':
+    case 'desktop.prefs.set': {
+      if (method === 'desktop.prefs.set') {
+        if (typeof p.backgroundAutoCompact === 'boolean') backgroundAutoCompact.set(p.backgroundAutoCompact);
+        if (typeof p.agentAutoUpdateOnIdle === 'boolean') agentAutoUpdateOnIdle.set(p.agentAutoUpdateOnIdle);
+      }
+      const updates = get(agentUpdates);
+      const pendingCliUpdates = Object.values(updates.byCommand).filter((info) => info.updateAvailable).length;
+      return {
+        backgroundAutoCompact: get(backgroundAutoCompact),
+        agentAutoUpdateOnIdle: get(agentAutoUpdateOnIdle),
+        pendingCliUpdates,
+        updatingClis: updates.updating.length,
+      };
     }
     case 'bots.list': {
       const hidden = new Set(get(hiddenBotIds));
@@ -2003,12 +2258,15 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       if (!entry) throw new Error('This agent is unavailable on the desktop.');
       const resolved = resolveStructuredAgentModels(entry.agent, null);
       const loaded = await loadStructuredAgentModels(entry.agent).catch(() => []);
-      const list = (loaded.length ? loaded : resolved).filter(({ supported }) => supported !== false);
+      const base = (loaded.length ? loaded : resolved).filter(({ supported }) => supported !== false);
+      const list = mergeCustomAgentModels(base, customModelsForAgent(get(customAgentModels), entry.command));
+      const customMap = get(customAgentModels);
       return {
         models: [...new Map(list.map(({ id, label, isDefault, reasoningEfforts }) => [id, {
           id,
           label,
           isDefault: Boolean(isDefault),
+          custom: hasCustomModel(customMap, entry.command, id),
           efforts: (reasoningEfforts ?? [])
             .filter((level) => level !== 'default')
             .map((level) => ({ id: level, label: REASONING_LABELS[level] ?? level })),
@@ -2450,12 +2708,19 @@ export function initPhoneLink(): void {
   const catalogChanged = () => changed('catalog');
   onAgentLogoReady(catalogChanged);
   customAgents.subscribe(catalogChanged);
+  customAgentModels.subscribe(catalogChanged);
+  liveAgentModelsVersion.subscribe(catalogChanged);
   favouriteAgentCommands.subscribe(catalogChanged);
   acpDisabledCommands.subscribe(catalogChanged);
   acpExplicitCommands.subscribe(catalogChanged);
   acpRegistryEnabled.subscribe(catalogChanged);
   acpCommandOverrides.subscribe(catalogChanged);
   discoveredAcpCommands.subscribe(catalogChanged);
+  subscribeAllMcpSubagents(() => changed('thread'));
+  backgroundCompactByPane.subscribe(() => changed('thread'));
+  backgroundAutoCompact.subscribe(() => changed('settings'));
+  agentAutoUpdateOnIdle.subscribe(() => changed('settings'));
+  agentUpdates.subscribe(() => changed('settings'));
   let catalog = '';
   usageState.subscribe(usage => {
     const signature = JSON.stringify([usage.detected.map(d => [d.command,d.installed]), usage.providers.map(p => [p.provider,p.name])]);

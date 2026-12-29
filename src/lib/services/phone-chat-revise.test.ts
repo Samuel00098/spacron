@@ -3,14 +3,17 @@ import type { StructuredSessionRecord } from './structured-chat/session-store';
 
 const m = vi.hoisted(() => ({
   live: [] as unknown[], saved: [] as unknown[],
-  start: vi.fn(async () => 1), rewind: vi.fn(async (_pane: number, _to: unknown) => true), load: vi.fn(async (_refs: string[]) => ['data:saved']),
+  start: vi.fn(async () => 1),
+  rewind: vi.fn(async (_pane: number, _to: unknown) => true),
+  rewindDetailed: vi.fn(async (_pane: number, _to: unknown): Promise<{ ok: boolean; error?: string; filesRestored?: { restoredFiles: string[]; removedFiles: string[]; skippedIgnored: string[] } }> => ({ ok: true })),
+  load: vi.fn(async (_refs: string[]) => ['data:saved']),
 }));
 vi.mock('$lib/stores/storeCompat', () => ({ get: () => ({}) }));
 vi.mock('./structured-chat/panes', () => ({ structuredChatHistory: {} }));
 vi.mock('./structured-chat/registry', () => ({ getStructuredChat: () => ({ items: m.live }) }));
 vi.mock('./structured-chat/attachments', () => ({ imageDataUrlsFor: m.load, savedImageRef: (key: string, file: string) => `${key}/${file}` }));
 vi.mock('./structured-chat/session-store', () => ({
-  findPaneForRecord: () => 1, recordItemsSnapshot: () => m.saved, rewindStructuredSession: m.rewind,
+  findPaneForRecord: () => 1, recordItemsSnapshot: () => m.saved, rewindStructuredSession: m.rewind, rewindStructuredSessionDetailed: m.rewindDetailed,
 }));
 vi.mock('./structured-chat/standalone-structured', () => ({ ensureStandaloneRecordStarted: m.start }));
 vi.mock('./visualControls', () => ({ isSafeVisualsKey: () => true }));
@@ -66,5 +69,20 @@ describe('revising a sent message from the phone', () => {
     expect(phoneCanRevise(record, user, 'Hi')).toBe(true);
     expect(phoneCanRevise(record, { ...user, kind: 'assistant' }, 'Hi')).toBe(false);
     expect(phoneCanRevise({ ...record, view: 'terminal' } as StructuredSessionRecord, user, 'Hi')).toBe(false);
+  });
+
+  it('restores checkpoint files when restoreFiles is true and aborts sending if restore fails', async () => {
+    const send = vi.fn(async () => {});
+    const restored = { restoredFiles: ['src/app.ts'], removedFiles: ['src/tmp.ts'], skippedIgnored: ['.env'] };
+    m.rewindDetailed.mockResolvedValueOnce({ ok: true, filesRestored: restored });
+    const res = await revisePhoneChat(record, 'u1', 'Updated', send, { restoreFiles: true });
+    expect(m.rewindDetailed).toHaveBeenCalledWith(1, { turnId: 'u1', restoreFiles: true });
+    expect(send).toHaveBeenCalledWith(['data:saved']);
+    expect(res.filesRestored).toEqual(restored);
+
+    send.mockClear();
+    m.rewindDetailed.mockResolvedValueOnce({ ok: false, error: 'Checkpoint missing' });
+    await expect(revisePhoneChat(record, 'u1', 'Updated', send, { restoreFiles: true })).rejects.toThrow('Checkpoint missing');
+    expect(send).not.toHaveBeenCalled();
   });
 });

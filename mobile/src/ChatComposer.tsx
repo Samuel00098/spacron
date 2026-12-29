@@ -4,9 +4,41 @@ import { ActivityIndicator, Alert, Image, Keyboard, Pressable, ScrollView, Style
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AgentMark } from './BrandIcons';
 import { pickFile, pickPhoto } from './attachments';
+import { buildSecretCommand, isValidSecretName, normalizeCustomModelSlug } from './secretMask';
+import Sheet from './Sheet';
 import { menuGroups, menuQuery, type MenuRow } from './slashMenu';
 import { useVoiceDictation } from './voiceInput';
 import type { Theme } from './theme';
+
+export type ChatContextInfo = {
+  used: number | null;
+  window: number | null;
+  percent: number | null;
+  canCompact: boolean;
+  compactStatus: 'idle' | 'queued' | 'running' | 'done' | 'failed';
+  compactSavings?: string | null;
+  compactError?: string;
+};
+
+export type SubagentSummary = {
+  id: string;
+  name: string;
+  provider?: string;
+  brand?: string | null;
+  model?: string | null;
+  origin?: 'native' | 'spacron';
+  branch?: string | null;
+  startedAt?: number;
+  completedAt?: number | null;
+  task: string;
+  status: string;
+  question?: string;
+  exitDetail?: string;
+  hasTranscript?: boolean;
+  logCount?: number;
+  canCancel?: boolean;
+  canReply?: boolean;
+};
 
 export type ChatState = {
   provider: string; author: string; brand?: string | null; model: string | null; effort?: string; access?: string; busy: boolean; activity?: string; writable: boolean; botAttachments?: boolean; canDelete?: boolean;
@@ -15,19 +47,20 @@ export type ChatState = {
   terminalRunning?: boolean;
   canSwitchToChat?: boolean;
   canSwitchToTerminal?: boolean;
+  context?: ChatContextInfo;
   activeSubagents?: number;
   backgroundTasks?: string[];
-  subagents?: { id: string; name: string; brand?: string | null; model?: string | null; task: string; status: string }[];
+  subagents?: SubagentSummary[];
   /** The background tasks a terminal can show. */
   taskList?: { id: string; description: string }[];
 };
 export type ChatAgent = { id: string; command?: string; name: string; brand?: string | null };
 export type TerminalAgent = { id: string; command: string; name: string; brand?: string | null };
 export type ChatEffort = { id: string; label: string };
-export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
+export type ChatModel = { id: string; label: string; custom?: boolean; efforts?: ChatEffort[] };
 export type QueuedItem = { id: string; text: string };
 
-export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, anonymousLabel, keyboardOpen, short = false, paneWidth, queue, removeQueued, footer, menu, agents, terminalAgents, models, configure, openTerminal, send, stop }: {
+export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, anonymousLabel, keyboardOpen, short = false, paneWidth, queue, removeQueued, footer, menu, agents, terminalAgents, models, addCustomModel, removeCustomModel, configure, openTerminal, send, stop }: {
   visualDraft?: React.Ref<(text: string) => void>;
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
@@ -40,6 +73,8 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
   agents: () => Promise<ChatAgent[]>;
   terminalAgents?: () => Promise<TerminalAgent[]>;
   models: (agent: string) => Promise<ChatModel[]>;
+  addCustomModel?: (agent: string, slug: string) => Promise<ChatModel[]>;
+  removeCustomModel?: (agent: string, slug: string) => Promise<ChatModel[]>;
   configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>;
   openTerminal?: (command?: string, model?: string | null) => Promise<void>;
   send: (text: string, photo?: string, file?: {name:string; data:string}, queue?: boolean) => Promise<void>;
@@ -62,6 +97,12 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
   const [terminalChoices, setTerminalChoices] = useState<TerminalAgent[]>([]);
   const [agent, setAgent] = useState<ChatAgent | null>(null);
   const [modelChoices, setModelChoices] = useState<ChatModel[]>([]);
+  const [modelQuery, setModelQuery] = useState('');
+  const [secretOpen, setSecretOpen] = useState(false);
+  const [secretName, setSecretName] = useState('');
+  const [secretValue, setSecretValue] = useState('');
+  const [secretNote, setSecretNote] = useState('');
+  const [secretError, setSecretError] = useState('');
   const [efforts, setEfforts] = useState<ChatEffort[] | null>(null);
   const [effortOpen, setEffortOpen] = useState(false);
   const [file,setFile] = useState<{name:string; data:string}>();
@@ -100,7 +141,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
     catch (e) { setError(e instanceof Error ? e.message : 'The desktop did not respond.'); }
     finally { setWorking(false); }
   };
-  const close = () => { setChoices(null); setTerminalChoices([]); setAgent(null); setModelChoices([]); setEffortOpen(false); };
+  const close = () => { setChoices(null); setTerminalChoices([]); setAgent(null); setModelChoices([]); setModelQuery(''); setEffortOpen(false); };
   const effortLabel = (id?: string) => (efforts?.find((e) => e.id === id)?.label ?? (id && id !== 'default' ? id : 'Default'));
   // The desktop sends a model id; show its name once the model list has arrived.
   const [namedModel, setNamedModel] = useState<{ id: string; label: string } | null>(null);
@@ -150,12 +191,55 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
   const choose = (item: ChatAgent) => runConfig(async () => {
     const options = await models(item.id);
     setModelChoices(options);
+    setModelQuery('');
     setAgent(item);
   });
   const apply = (model: string | null) => runConfig(async () => {
     if (agent) await configure(agent.id, model);
     close();
   });
+  const addAndApplyCustomModel = (slug: string) => runConfig(async () => {
+    if (!agent || !addCustomModel) return;
+    const updated = await addCustomModel(agent.id, slug);
+    setModelChoices(updated);
+    setModelQuery('');
+    await configure(agent.id, slug);
+    close();
+  });
+  const deleteCustomModel = (slug: string) => runConfig(async () => {
+    if (!agent || !removeCustomModel) return;
+    const updated = await removeCustomModel(agent.id, slug);
+    setModelChoices(updated);
+  });
+  const submitSecret = () => {
+    if (!isValidSecretName(secretName)) {
+      setSecretError('Use letters, digits, or underscores (e.g. STRIPE_KEY).');
+      return;
+    }
+    if (!secretValue.trim()) {
+      setSecretError('Enter a secret value.');
+      return;
+    }
+    const command = buildSecretCommand(secretName, secretValue, secretNote);
+    setSecretOpen(false);
+    setSecretName('');
+    setSecretValue('');
+    setSecretNote('');
+    setSecretError('');
+    void runCompose(async () => {
+      await send(command, undefined, undefined, canQueue);
+    });
+  };
+  const trimmedModelQuery = modelQuery.trim().toLowerCase();
+  const filteredModels = trimmedModelQuery
+    ? modelChoices.filter((m) => m.label.toLowerCase().includes(trimmedModelQuery) || m.id.toLowerCase().includes(trimmedModelQuery))
+    : modelChoices;
+  const customSlugCandidate = (() => {
+    if (!addCustomModel || !agent) return null;
+    const slug = normalizeCustomModelSlug(modelQuery);
+    if (!slug) return null;
+    return modelChoices.some((m) => m.id === slug) ? null : slug;
+  })();
   const launchInTerminal = (command?: string, model?: string | null) => runConfig(async () => {
     if (openTerminal) await openTerminal(command, model);
     close();
@@ -211,34 +295,67 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
           <View style={s.row}>
             {agent && <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={22}/>}
             <Text numberOfLines={1} style={[s.label, s.grow, { color: theme.text }]}>{agent ? `${agent.name} models` : 'Choose an agent'}</Text>
-            {agent && <Pressable disabled={working} onPress={() => setAgent(null)} accessibilityRole="button" style={s.action}>
+            {agent && <Pressable disabled={working} onPress={() => { setAgent(null); setModelQuery(''); }} accessibilityRole="button" style={s.action}>
               <Text style={{ color: theme.text, fontWeight: '600' }}>Agents</Text>
             </Pressable>}
             <Pressable disabled={working} onPress={close} accessibilityRole="button" accessibilityLabel="Close model picker" style={s.action}>
               <Ionicons name="close" color={theme.text} size={20} />
             </Pressable>
           </View>
+          {agent && (
+            <TextInput
+              value={modelQuery}
+              onChangeText={setModelQuery}
+              placeholder={addCustomModel ? 'Filter or type custom model slug…' : 'Filter models…'}
+              placeholderTextColor={theme.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel="Filter or add custom model"
+              style={[s.modelSearch, { color: theme.text, borderColor: theme.border, backgroundColor: theme.raised }]}
+            />
+          )}
           <ScrollView style={{ maxHeight: optionsMaxHeight }} keyboardShouldPersistTaps="handled">
             {agent ? <>
-              {openTerminal && <Pressable disabled={configDisabled} onPress={() => void launchInTerminal(agent.command ?? agent.id, agent.id === chat?.provider ? chat.model : null)} style={s.option} accessibilityRole="button">
+              {openTerminal && !trimmedModelQuery && <Pressable disabled={configDisabled} onPress={() => void launchInTerminal(agent.command ?? agent.id, agent.id === chat?.provider ? chat.model : null)} style={s.option} accessibilityRole="button">
                 <Ionicons name="terminal-outline" size={18} color={theme.textSecondary} />
                 <Text numberOfLines={1} style={[s.grow, { color: theme.text, fontWeight: '600' }]}>Open {agent.name} in terminal</Text>
                 <Ionicons name="chevron-forward" size={15} color={theme.textSecondary} />
               </Pressable>}
-              {agent.id !== chat?.provider && <Pressable disabled={configDisabled} onPress={() => void apply(null)} style={s.option} accessibilityRole="button">
+              {agent.id !== chat?.provider && !trimmedModelQuery && <Pressable disabled={configDisabled} onPress={() => void apply(null)} style={s.option} accessibilityRole="button">
                 <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={20}/>
                 <Text style={{ color: theme.text }}>Use agent default</Text>
               </Pressable>}
-              {modelChoices.map((item) => {
+              {filteredModels.map((item) => {
                 const selected = agent.id === chat?.provider && item.id === chat.model;
-                return <Pressable key={item.id} disabled={configDisabled} onPress={() => void apply(item.id)}
-                  accessibilityRole="button" accessibilityState={{ selected }} style={s.option}>
-                  <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={20}/>
-                  <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.label}</Text>
-                  {selected && <Ionicons name="checkmark" size={18} color={theme.text} />}
-                </Pressable>;
+                return <View key={item.id} style={s.option}>
+                  <Pressable disabled={configDisabled} onPress={() => void apply(item.id)}
+                    accessibilityRole="button" accessibilityState={{ selected }} style={[s.grow, s.row, { minHeight: 40 }]}>
+                    <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={20}/>
+                    <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.label}</Text>
+                    {item.custom && <View style={[s.termBadge, { backgroundColor: theme.active }]}>
+                      <Text style={[s.termBadgeText, { color: theme.textSecondary }]}>Custom</Text>
+                    </View>}
+                    {selected && <Ionicons name="checkmark" size={18} color={theme.text} />}
+                  </Pressable>
+                  {item.custom && removeCustomModel && (
+                    <Pressable disabled={configDisabled} accessibilityRole="button" accessibilityLabel={`Remove custom model ${item.id}`}
+                      hitSlop={8} onPress={() => void deleteCustomModel(item.id)} style={s.customRemove}>
+                      <Ionicons name="close" size={16} color={theme.textSecondary} />
+                    </Pressable>
+                  )}
+                </View>;
               })}
-              {!modelChoices.length && <Text style={[s.note, { color: theme.textSecondary }]}>No models listed by the desktop.</Text>}
+              {customSlugCandidate && (
+                <Pressable disabled={configDisabled} onPress={() => void addAndApplyCustomModel(customSlugCandidate)}
+                  accessibilityRole="button" style={s.option}>
+                  <Ionicons name="add-circle-outline" size={20} color={theme.text} />
+                  <Text numberOfLines={1} style={[s.grow, { color: theme.text, fontWeight: '600' }]}>Use custom model “{customSlugCandidate}”</Text>
+                  <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '600' }}>+ Save</Text>
+                </Pressable>
+              )}
+              {!filteredModels.length && !customSlugCandidate && <Text style={[s.note, { color: theme.textSecondary }]}>
+                {trimmedModelQuery ? `No models match “${modelQuery.trim()}”.` : 'No models listed by the desktop.'}
+              </Text>}
             </> : <>
               {choices.map((item) => (
                 <Pressable key={item.id} disabled={configDisabled} onPress={() => void choose(item)} accessibilityState={{selected:item.id===chat?.provider}} style={s.option} accessibilityRole="button">
@@ -354,11 +471,22 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
         )}
         <View style={s.toolbar}>
           {canAttach && <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" disabled={composeDisabled} hitSlop={4}
-            onPress={() => { Keyboard.dismiss(); close(); Alert.alert('Add attachment', 'Files up to 5 MB', [
-              { text: photo ? 'Replace photo' : 'Photo library', onPress: attachPhoto },
-              { text: file ? 'Replace file' : 'Choose file', onPress: attachFile },
-              { text: 'Cancel', style: 'cancel' },
-            ]); }}
+            onPress={() => {
+              Keyboard.dismiss();
+              close();
+              const actions: Array<{ text: string; onPress?: () => void; style?: 'cancel' }> = [
+                { text: photo ? 'Replace photo' : 'Photo library', onPress: attachPhoto },
+                { text: file ? 'Replace file' : 'Choose file', onPress: attachFile },
+              ];
+              if (!fixedProvider) {
+                actions.push({
+                  text: 'Send private secret (/secret)',
+                  onPress: () => { setSecretError(''); setSecretOpen(true); },
+                });
+              }
+              actions.push({ text: 'Cancel', style: 'cancel' });
+              Alert.alert('Add to message', 'Files up to 5 MB · Secrets are stored privately for 24h', actions);
+            }}
             style={({ pressed }) => [s.round, { backgroundColor: pressed ? theme.pressed : 'transparent', opacity: composeDisabled ? 0.4 : 1 }]}>
             <Ionicons name="attach" color={theme.textSecondary} size={22} />
           </Pressable>}
@@ -421,6 +549,59 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
         </View>
       </View>
       {footer}
+      {secretOpen && (
+        <Sheet theme={theme} onClose={() => setSecretOpen(false)}>
+          <ScrollView contentContainerStyle={s.secretBody} keyboardShouldPersistTaps="handled">
+            <View style={s.row}>
+              <Ionicons name="lock-closed-outline" size={18} color={theme.text} />
+              <Text style={[s.secretTitle, { color: theme.text }]}>Send private secret</Text>
+            </View>
+            <Text style={[s.secretNote, { color: theme.textSecondary }]}>
+              Saved to an owner-only 24-hour file on your computer. Only the file path is sent to the agent — the raw value never enters chat history.
+            </Text>
+            <TextInput
+              accessibilityLabel="Secret name"
+              placeholder="Secret name (e.g. OPENAI_API_KEY)"
+              placeholderTextColor={theme.textMuted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              value={secretName}
+              onChangeText={(v) => { setSecretName(v); setSecretError(''); }}
+              style={[s.secretInput, { color: theme.text, backgroundColor: theme.raised, borderColor: theme.border }]}
+            />
+            <TextInput
+              accessibilityLabel="Secret value"
+              placeholder="Secret value"
+              placeholderTextColor={theme.textMuted}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={secretValue}
+              onChangeText={(v) => { setSecretValue(v); setSecretError(''); }}
+              style={[s.secretInput, { color: theme.text, backgroundColor: theme.raised, borderColor: theme.border }]}
+            />
+            <TextInput
+              accessibilityLabel="Optional note"
+              placeholder="Optional note for the agent"
+              placeholderTextColor={theme.textMuted}
+              value={secretNote}
+              onChangeText={setSecretNote}
+              style={[s.secretInput, { color: theme.text, backgroundColor: theme.raised, borderColor: theme.border }]}
+            />
+            {!!secretError && <Text accessibilityRole="alert" style={[s.secretNote, { color: theme.error }]}>{secretError}</Text>}
+            <View style={s.secretActions}>
+              <Pressable accessibilityRole="button" onPress={() => setSecretOpen(false)}
+                style={({ pressed }) => [s.secretBtn, { borderColor: theme.borderStrong }, pressed && { backgroundColor: theme.pressed }]}>
+                <Text style={{ color: theme.text, fontWeight: '600' }}>Cancel</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={submitSecret}
+                style={({ pressed }) => [s.secretBtn, { backgroundColor: theme.accent, borderColor: theme.accent }, pressed && { opacity: 0.8 }]}>
+                <Text style={{ color: theme.onAccent, fontWeight: '600' }}>Send privately</Text>
+              </Pressable>
+            </View>
+          </ScrollView>
+        </Sheet>
+      )}
     </View>
   );
 }
@@ -469,4 +650,12 @@ const s = StyleSheet.create({
   voice: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingBottom: 8 },
   voiceText: { flex: 1, fontSize: 13, fontWeight: '600' },
   voiceStop: { fontSize: 13, fontWeight: '700' },
+  modelSearch: { height: 38, borderRadius: 10, borderWidth: 1, paddingHorizontal: 10, fontSize: 14, marginVertical: 6 },
+  customRemove: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  secretBody: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8, gap: 10 },
+  secretTitle: { fontSize: 17, fontWeight: '600' },
+  secretNote: { fontSize: 13, lineHeight: 18 },
+  secretInput: { minHeight: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 15 },
+  secretActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4 },
+  secretBtn: { minHeight: 42, paddingHorizontal: 16, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });

@@ -16,6 +16,8 @@ export type UsageProvider = {
   name: string;
   status: string;
   plan?: string | null;
+  account?: string | null;
+  note?: string | null;
   windows: UsageWindow[];
 };
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
@@ -28,12 +30,15 @@ function resetLabel(reset: number, now: number) {
   return hours < 24 ? `Resets in ${hours}h ${mins % 60}m` : `Resets in ${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-function formatProviderStatus(status?: string): string {
+function formatProviderStatus(status?: string, note?: string | null): string {
+  if ((status === 'unsupported' || status === 'ok') && note?.trim()) return note.trim();
   if (!status || status === 'ok') return 'No limits reported';
   const known: Record<string, string> = {
     notconnected: 'Not connected',
     notinstalled: 'Not installed',
+    signedout: 'Not signed in',
     unauthenticated: 'Sign in on desktop',
+    expired: 'Session expired',
     authexpired: 'Session expired',
     ratelimited: 'Rate limited',
     unsupported: 'Limits unavailable',
@@ -178,8 +183,10 @@ export default function UsageCards({ providers, t, containerWidth }: { providers
                   </View>
                   <View style={s.titleCopy}>
                     <Text numberOfLines={1} style={[s.cardTitle, { color: t.text }]}>{provider.name}</Text>
-                    {provider.plan ? (
-                      <Text numberOfLines={1} style={[s.planLabel, { color: t.textSecondary }]}>{provider.plan}</Text>
+                    {(provider.plan || provider.account) ? (
+                      <Text numberOfLines={1} style={[s.planLabel, { color: t.textSecondary }]}>
+                        {[provider.plan, provider.account].filter(Boolean).join(' · ')}
+                      </Text>
                     ) : null}
                   </View>
                 </View>
@@ -208,13 +215,15 @@ export default function UsageCards({ providers, t, containerWidth }: { providers
                 </View>
                 <View style={s.titleCopy}>
                   <Text numberOfLines={1} style={[s.inactiveName, { color: t.text }]}>{provider.name}</Text>
-                  {provider.plan ? (
-                    <Text numberOfLines={1} style={[s.planLabel, { color: t.textMuted }]}>{provider.plan}</Text>
+                  {(provider.plan || provider.account) ? (
+                    <Text numberOfLines={1} style={[s.planLabel, { color: t.textMuted }]}>
+                      {[provider.plan, provider.account].filter(Boolean).join(' · ')}
+                    </Text>
                   ) : null}
                 </View>
                 <View style={[s.statusPill, { backgroundColor: t.raised }]}>
                   <Text numberOfLines={1} style={[s.statusText, { color: t.textSecondary }]}>
-                    {formatProviderStatus(provider.status)}
+                    {formatProviderStatus(provider.status, provider.note)}
                   </Text>
                 </View>
               </View>
