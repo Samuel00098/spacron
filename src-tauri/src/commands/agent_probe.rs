@@ -378,30 +378,341 @@ fn acp_help_argument(help: &str) -> Option<&'static str> {
     }
 }
 
-/// The process PATH followed by the current registry `Path` (Windows), each
-/// directory once. See [`which`] for why the registry is merged in.
+const SHELL_PATH_START: &str = "__SPACRON_PATH_START__";
+const SHELL_PATH_END: &str = "__SPACRON_PATH_END__";
+
+/// Extract PATH directories emitted between our sentinel markers by a login/interactive shell.
+fn parse_marked_shell_path(stdout: &str) -> Vec<PathBuf> {
+    let Some((_, rest)) = stdout.split_once(SHELL_PATH_START) else {
+        return Vec::new();
+    };
+    let Some((raw, _)) = rest.split_once(SHELL_PATH_END) else {
+        return Vec::new();
+    };
+    raw.trim()
+        .split(':')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+fn parse_semver_dir_name(name: &str) -> Option<(u64, u64, u64)> {
+    let stripped = name.trim().trim_start_matches('v');
+    let mut parts = stripped.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().and_then(|p| p.parse::<u64>().ok()).unwrap_or(0);
+    let patch = parts
+        .next()
+        .and_then(|p| p.split('-').next())
+        .and_then(|p| p.parse::<u64>().ok())
+        .unwrap_or(0);
+    Some((major, minor, patch))
+}
+
+/// Discover installed nvm Node `bin` directories (preferring `alias/default`, then newest semver).
+fn nvm_node_bin_dirs(nvm_dir: &Path) -> Vec<PathBuf> {
+    let versions_dir = nvm_dir.join("versions").join("node");
+    let Ok(entries) = std::fs::read_dir(&versions_dir) else {
+        return Vec::new();
+    };
+    let default_alias = std::fs::read_to_string(nvm_dir.join("alias").join("default"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let mut versions: Vec<(String, (u64, u64, u64), PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let bin = entry.path().join("bin");
+            if !bin.is_dir() {
+                return None;
+            }
+            let ver = parse_semver_dir_name(&name).unwrap_or((0, 0, 0));
+            Some((name, ver, bin))
+        })
+        .collect();
+
+    versions.sort_by(|a, b| b.1.cmp(&a.1));
+
+    let mut out = Vec::new();
+    if let Some(ref alias) = default_alias {
+        let normalized = alias.trim_start_matches('v');
+        if let Some((_, _, bin)) = versions.iter().find(|(name, _, _)| {
+            let n = name.trim_start_matches('v');
+            n == normalized || n.starts_with(&format!("{normalized}."))
+        }) {
+            out.push(bin.clone());
+        }
+    }
+    for (_, _, bin) in versions {
+        if !out.contains(&bin) {
+            out.push(bin);
+        }
+    }
+    out
+}
+
+/// Discover fnm Node `bin` directories under `$HOME`.
+fn fnm_node_bin_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for direct in [
+        home.join(".fnm").join("current").join("bin"),
+        home.join(".local").join("share").join("fnm").join("aliases").join("default").join("bin"),
+    ] {
+        if direct.is_dir() {
+            out.push(direct);
+        }
+    }
+    for root in [
+        home.join(".local").join("share").join("fnm").join("node-versions"),
+        home.join(".fnm").join("node-versions"),
+    ] {
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        let mut versions: Vec<((u64, u64, u64), PathBuf)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let bin = entry.path().join("installation").join("bin");
+                if !bin.is_dir() {
+                    return None;
+                }
+                Some((parse_semver_dir_name(&name).unwrap_or((0, 0, 0)), bin))
+            })
+            .collect();
+        versions.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, bin) in versions {
+            if !out.contains(&bin) {
+                out.push(bin);
+            }
+        }
+    }
+    out
+}
+
+/// Standard user and package-manager bin directories on Linux and macOS that
+/// GUI desktop launchers frequently omit from `PATH` (notably `~/.opencode/bin`,
+/// `~/.local/bin`, nvm, pnpm, Bun, Volta, mise, Cargo, Go, and Homebrew).
+#[allow(dead_code)]
+fn unix_fallback_dirs_from(home: &Path, is_macos: bool) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for suffix in [
+        ".opencode/bin",
+        ".local/bin",
+        ".claude/local",
+        ".antigravity/bin",
+        ".npm-global/bin",
+        ".local/share/pnpm",
+        ".pnpm-global/bin",
+        ".volta/bin",
+        ".bun/bin",
+        ".local/share/mise/shims",
+        ".asdf/shims",
+        ".cargo/bin",
+        "go/bin",
+    ] {
+        dirs.push(home.join(suffix));
+    }
+    dirs.extend(nvm_node_bin_dirs(&home.join(".nvm")));
+    dirs.extend(fnm_node_bin_dirs(home));
+    if is_macos {
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/opt/homebrew/sbin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+        dirs.push(PathBuf::from("/usr/local/sbin"));
+    } else {
+        dirs.push(PathBuf::from("/home/linuxbrew/.linuxbrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+        dirs.push(PathBuf::from("/snap/bin"));
+    }
+    dirs
+}
+
+/// Directories pointed to by explicit CLI/toolchain environment variables.
+fn env_tool_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for var in ["OPENCODE_INSTALL_DIR", "PNPM_HOME", "NVM_BIN"] {
+        if let Some(val) = std::env::var_os(var).filter(|v| !v.is_empty()) {
+            dirs.push(PathBuf::from(val));
+        }
+    }
+    for var in ["BUN_INSTALL", "VOLTA_HOME", "CARGO_HOME", "GOPATH"] {
+        if let Some(val) = std::env::var_os(var).filter(|v| !v.is_empty()) {
+            dirs.push(PathBuf::from(val).join("bin"));
+        }
+    }
+    if let Some(nvm_dir) = std::env::var_os("NVM_DIR").filter(|v| !v.is_empty()) {
+        dirs.extend(nvm_node_bin_dirs(&PathBuf::from(nvm_dir)));
+    }
+    dirs
+}
+
+#[cfg(not(windows))]
+static UNIX_SHELL_PATH_CACHE: std::sync::Mutex<Option<(Instant, Vec<PathBuf>)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(not(windows))]
+const UNIX_SHELL_PATH_TTL: Duration = Duration::from_secs(30);
+
+#[cfg(not(windows))]
+const UNIX_SHELL_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Clear any cached Unix login-shell PATH so a manual rescan immediately sees
+/// directories added to `~/.bashrc`, `~/.zshrc`, or `~/.profile` since startup.
+pub fn refresh_shell_path_cache() {
+    #[cfg(not(windows))]
+    if let Ok(mut guard) = UNIX_SHELL_PATH_CACHE.lock() {
+        *guard = None;
+    }
+}
+
+/// Query the user's login/interactive shell for its `PATH` on Linux and macOS.
+///
+/// Desktop launchers start GUI apps with a bare `/usr/bin:/bin` PATH without
+/// evaluating `~/.bashrc` or `~/.zshrc` (where installers like OpenCode, nvm,
+/// and Homebrew append their `bin` directories). On Linux (Debian/Ubuntu),
+/// `~/.bashrc` returns early for non-interactive shells, so `-lic` is used for
+/// bash/zsh with stdin closed (`/dev/null`) and a hard 2-second timeout.
+#[cfg(not(windows))]
+fn probe_unix_shell_path() -> Vec<PathBuf> {
+    let shell = std::env::var("SHELL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "/bin/sh".to_string());
+    let shell_name = Path::new(&shell)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("sh");
+
+    let mut cmd = Command::new(&shell);
+    if shell_name == "fish" {
+        let snippet = format!(
+            "printf '{SHELL_PATH_START}%s{SHELL_PATH_END}' (string join : $PATH)"
+        );
+        cmd.args(["-l", "-c", &snippet]);
+    } else if matches!(shell_name, "bash" | "zsh") {
+        let snippet = format!(
+            "printf '{SHELL_PATH_START}%s{SHELL_PATH_END}' \"$PATH\""
+        );
+        cmd.args(["-lic", &snippet]);
+    } else {
+        let snippet = format!(
+            "printf '{SHELL_PATH_START}%s{SHELL_PATH_END}' \"$PATH\""
+        );
+        cmd.args(["-lc", &snippet]);
+    }
+
+    let Ok(mut child) = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return Vec::new();
+    };
+
+    let stdout = child.stdout.take();
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = stdout {
+            let _ = pipe.take(64 * 1024).read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + UNIX_SHELL_PROBE_TIMEOUT;
+    let finished = loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break true,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+
+    let bytes = out_handle.join().unwrap_or_default();
+    if !finished && bytes.is_empty() {
+        return Vec::new();
+    }
+    parse_marked_shell_path(&String::from_utf8_lossy(&bytes))
+}
+
+#[cfg(not(windows))]
+fn unix_shell_path_dirs() -> Vec<PathBuf> {
+    if let Ok(guard) = UNIX_SHELL_PATH_CACHE.lock() {
+        if let Some((at, ref dirs)) = *guard {
+            if at.elapsed() < UNIX_SHELL_PATH_TTL {
+                return dirs.clone();
+            }
+        }
+    }
+    let probed = probe_unix_shell_path();
+    if let Ok(mut guard) = UNIX_SHELL_PATH_CACHE.lock() {
+        *guard = Some((Instant::now(), probed.clone()));
+    }
+    probed
+}
+
+#[cfg(not(windows))]
+fn unix_extra_dirs() -> Vec<PathBuf> {
+    let mut dirs = unix_shell_path_dirs();
+    dirs.extend(env_tool_dirs());
+    if let Some(home) = dirs::home_dir() {
+        dirs.extend(unix_fallback_dirs_from(&home, cfg!(target_os = "macos")));
+    }
+    dirs.retain(|d| d.is_dir());
+    dirs
+}
+
+#[cfg(windows)]
+fn windows_user_fallback_dirs() -> Vec<PathBuf> {
+    let mut dirs = env_tool_dirs();
+    if let Some(home) = dirs::home_dir() {
+        for suffix in [".opencode\\bin", ".local\\bin", ".bun\\bin", ".cargo\\bin"] {
+            dirs.push(home.join(suffix));
+        }
+    }
+    dirs.retain(|d| d.is_dir());
+    dirs
+}
+
+/// The process PATH followed by platform-resolved directories (Windows live
+/// registry `Path` + user tool dirs; Linux/macOS login-shell `PATH` + standard
+/// user/package-manager bin dirs such as `~/.opencode/bin`, `~/.local/bin`,
+/// nvm, pnpm, Bun, Cargo, Go, and Homebrew), each directory once.
 fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(path) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&path));
     }
     #[cfg(windows)]
-    dirs.extend(registry_path_dirs());
+    {
+        dirs.extend(registry_path_dirs());
+        dirs.extend(windows_user_fallback_dirs());
+    }
+    #[cfg(not(windows))]
+    dirs.extend(unix_extra_dirs());
 
-    // The same directory frequently appears in the process PATH and the
-    // registry merge; search each directory once.
+    // Search each directory once while preserving precedence.
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|dir| seen.insert(dir.clone()));
     dirs
 }
 
 /// A `PATH` value for child processes that must resolve the same tools a fresh
-/// terminal would (an npm `.cmd` shim looks up `node` on PATH, not next to
-/// itself). Unlike [`search_dirs`], the registry `Path` comes FIRST and the
-/// process PATH only fills what room is left: cmd.exe's own command search
-/// stops working once PATH passes its 8191-character line limit (verified —
-/// `where node` still succeeds while the shim's bare `node` is "not
-/// recognized"), and dev tooling can prepend hundreds of entries.
+/// terminal would (an npm `.cmd` shim looks up `node` on PATH, and a Unix
+/// `#!/usr/bin/env node` shim needs the user's nvm/Homebrew/Bun bin dir).
+/// On Windows, the registry `Path` comes FIRST and the process PATH only fills
+/// what room is left: cmd.exe's command search stops working once PATH passes
+/// its 8191-character limit.
 pub fn search_path() -> Option<std::ffi::OsString> {
     const CMD_PATH_LIMIT: usize = 8000;
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -411,6 +722,10 @@ pub fn search_path() -> Option<std::ffi::OsString> {
     if let Some(path) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&path));
     }
+    #[cfg(windows)]
+    dirs.extend(windows_user_fallback_dirs());
+    #[cfg(not(windows))]
+    dirs.extend(unix_extra_dirs());
     let mut seen = std::collections::HashSet::new();
     let mut length = 0usize;
     let mut kept = Vec::new();
@@ -418,11 +733,16 @@ pub fn search_path() -> Option<std::ffi::OsString> {
         if !seen.insert(dir.clone()) {
             continue;
         }
-        let cost = dir.as_os_str().len() + 1;
-        if index >= registry_count && length + cost > CMD_PATH_LIMIT {
-            continue;
+        #[cfg(windows)]
+        {
+            let cost = dir.as_os_str().len() + 1;
+            if index >= registry_count && length + cost > CMD_PATH_LIMIT {
+                continue;
+            }
+            length += cost;
         }
-        length += cost;
+        #[cfg(not(windows))]
+        let _ = (index, registry_count, CMD_PATH_LIMIT, &mut length);
         kept.push(dir);
     }
     std::env::join_paths(kept).ok()
@@ -431,17 +751,12 @@ pub fn search_path() -> Option<std::ffi::OsString> {
 /// Locate `program` on PATH, trying `PATHEXT` suffixes on Windows so `grok`
 /// finds `grok.exe` and `cursor-agent` finds `cursor-agent.cmd`.
 ///
-/// The search is deliberately broader than the process environment. A desktop
-/// app's `PATH` is frozen at launch, so a CLI installed *after* Spacron
-/// started (`npm i -g`, winget, a native installer, …) is visible to a fresh
-/// terminal but invisible to us — the classic "it works in my shell but the
-/// app says not installed". On Windows the current registry `Path` (machine
-/// then user, `%VAR%` refs expanded) is merged in and searched after the
-/// process PATH, so detection reflects what a new terminal would find rather
-/// than what the parent process happened to have. (GUI-launched apps also get
-/// a PATH that can be truncated relative to the registry, so this closes that
-/// gap too.) On macOS/Linux there is no equivalent registry; the process PATH
-/// is the honest scope there.
+/// The search is deliberately broader than the GUI process environment:
+/// - On Windows, the live registry `Path` (HKLM then HKCU, `%VAR%` expanded)
+///   and standard user bin dirs are merged in.
+/// - On macOS and Linux, the user's login/interactive shell `PATH` plus
+///   standard user/package-manager bin dirs (`~/.opencode/bin`, `~/.local/bin`,
+///   nvm, fnm, pnpm, Bun, Volta, mise, Cargo, Go, Homebrew) are merged in.
 pub fn which(program: &str) -> Option<PathBuf> {
     let dirs = search_dirs();
 
@@ -492,9 +807,14 @@ pub fn which(program: &str) -> Option<PathBuf> {
 
     #[cfg(not(windows))]
     {
+        use std::os::unix::fs::PermissionsExt;
         for dir in dirs {
             let direct = dir.join(program);
-            if direct.is_file() {
+            if direct.is_file()
+                && std::fs::metadata(&direct)
+                    .map(|m| m.permissions().mode() & 0o111 != 0)
+                    .unwrap_or(false)
+            {
                 return Some(direct);
             }
         }
@@ -1042,5 +1362,49 @@ mod tests {
         assert_eq!(super::acp_help_argument("  acp\n\n         Agent Client Protocol"), None);
         assert_eq!(super::acp_help_argument("  acp    Manage Agent Client\n  protocol    Show configuration"), None);
         assert_eq!(super::acp_help_argument("See the --acp compatibility issue"), None);
+    }
+
+    #[test]
+    fn parses_marked_unix_shell_path_ignoring_motd_noise() {
+        let raw = "Welcome to zsh!\n__SPACRON_PATH_START__/home/alice/.opencode/bin:/home/alice/.local/bin:/usr/bin__SPACRON_PATH_END__\nbye";
+        assert_eq!(
+            parse_marked_shell_path(raw),
+            vec![
+                PathBuf::from("/home/alice/.opencode/bin"),
+                PathBuf::from("/home/alice/.local/bin"),
+                PathBuf::from("/usr/bin"),
+            ]
+        );
+        assert!(parse_marked_shell_path("no markers here").is_empty());
+    }
+
+    #[test]
+    fn unix_fallback_dirs_include_opencode_nvm_and_platform_brew() {
+        let tmp = std::env::temp_dir().join(format!("spacron-unix-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".nvm").join("versions").join("node").join("v20.11.0").join("bin")).unwrap();
+        std::fs::create_dir_all(tmp.join(".nvm").join("versions").join("node").join("v22.14.0").join("bin")).unwrap();
+        std::fs::create_dir_all(tmp.join(".nvm").join("alias")).unwrap();
+        std::fs::write(tmp.join(".nvm").join("alias").join("default"), "20\n").unwrap();
+
+        let linux = unix_fallback_dirs_from(&tmp, false);
+        assert!(linux.contains(&tmp.join(".opencode/bin")));
+        assert!(linux.contains(&tmp.join(".local/bin")));
+        assert!(linux.contains(&tmp.join(".local/share/pnpm")));
+        assert!(linux.contains(&PathBuf::from("/home/linuxbrew/.linuxbrew/bin")));
+        assert!(linux.contains(&PathBuf::from("/snap/bin")));
+
+        // nvm default alias (v20) ranks ahead of v22, and both are present.
+        let v20 = tmp.join(".nvm").join("versions").join("node").join("v20.11.0").join("bin");
+        let v22 = tmp.join(".nvm").join("versions").join("node").join("v22.14.0").join("bin");
+        let idx20 = linux.iter().position(|p| p == &v20).expect("v20 present");
+        let idx22 = linux.iter().position(|p| p == &v22).expect("v22 present");
+        assert!(idx20 < idx22);
+
+        let mac = unix_fallback_dirs_from(&tmp, true);
+        assert!(mac.contains(&tmp.join(".opencode/bin")));
+        assert!(mac.contains(&PathBuf::from("/opt/homebrew/bin")));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

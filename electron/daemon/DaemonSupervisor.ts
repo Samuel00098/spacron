@@ -6,17 +6,41 @@ import path from 'node:path';
 import readline from 'node:readline';
 import WebSocket from 'ws';
 
-// Desktop launchers may omit tools installed for the user. Keep the existing
-// search order and add the same fallback directories for probes and logins.
+// Desktop launchers may omit tools installed for the user (for example
+// OpenCode's `~/.opencode/bin`, Claude's `~/.local/bin`, pnpm, mise, cargo,
+// Go, or Homebrew). Keep the existing search order and append fallback
+// directories for probes, logins, and spawned agent CLIs.
 export function daemonEnvironment(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   if (platform !== 'linux' && platform !== 'darwin') return env;
-  const dirs = new Set((env.PATH || '/usr/bin:/bin').split(':'));
+  const dirs = new Set((env.PATH || '/usr/bin:/bin').split(':').filter(Boolean));
   if (env.HOME && path.posix.isAbsolute(env.HOME) && !env.HOME.includes(':')) {
-    for (const suffix of ['.local/bin', '.npm-global/bin', '.volta/bin', '.bun/bin']) {
+    for (const suffix of [
+      '.opencode/bin',
+      '.local/bin',
+      '.claude/local',
+      '.antigravity/bin',
+      '.npm-global/bin',
+      '.local/share/pnpm',
+      '.pnpm-global/bin',
+      '.volta/bin',
+      '.bun/bin',
+      '.local/share/mise/shims',
+      '.asdf/shims',
+      '.fnm/current/bin',
+      '.local/share/fnm/aliases/default/bin',
+      '.cargo/bin',
+      'go/bin',
+    ]) {
       dirs.add(path.posix.join(env.HOME, suffix));
     }
   }
-  if (platform === 'darwin') dirs.add('/opt/homebrew/bin');
+  if (platform === 'darwin') {
+    dirs.add('/opt/homebrew/bin');
+    dirs.add('/opt/homebrew/sbin');
+  }
+  if (platform === 'linux') {
+    dirs.add('/home/linuxbrew/.linuxbrew/bin');
+  }
   dirs.add('/usr/local/bin');
   if (platform === 'linux') dirs.add('/snap/bin');
   return { ...env, PATH: [...dirs].join(':') };

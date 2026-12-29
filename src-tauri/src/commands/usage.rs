@@ -40,7 +40,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::commands::agent_probe::which;
+use crate::commands::agent_probe::{refresh_shell_path_cache, search_path, which};
 
 /// Network timeout per provider. These are status endpoints; a slow one must
 /// never hold up the whole panel.
@@ -1126,6 +1126,9 @@ pub struct DetectedAgent {
 #[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_detect_agents(force: Option<bool>) -> Vec<DetectedAgent> {
     let force = force.unwrap_or(false);
+    if force {
+        refresh_shell_path_cache();
+    }
     let detections = PROVIDERS.iter().map(|spec| detect_one(spec, force));
     futures_util::future::join_all(detections).await
 }
@@ -1428,20 +1431,19 @@ async fn spawn_probe(
     // visible console window — a terminal flashing up on every usage probe.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let lower = path.to_string_lossy().to_lowercase();
-    if lower.ends_with(".cmd") || lower.ends_with(".bat") {
-        return tokio::process::Command::new("cmd")
-            .arg("/C")
-            .arg(path)
-            .args(args)
-            .stdin(std::process::Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .kill_on_drop(true)
-            .output()
-            .await;
+    let mut cmd = if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+        let mut c = tokio::process::Command::new("cmd");
+        c.arg("/C").arg(path).args(args);
+        c
+    } else {
+        let mut c = tokio::process::Command::new(path);
+        c.args(args);
+        c
+    };
+    if let Some(merged_path) = search_path() {
+        cmd.env("PATH", merged_path);
     }
-    tokio::process::Command::new(path)
-        .args(args)
-        .stdin(std::process::Stdio::null())
+    cmd.stdin(std::process::Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .kill_on_drop(true)
         .output()
@@ -1455,12 +1457,14 @@ async fn spawn_probe(
 ) -> std::io::Result<std::process::Output> {
     // A timed-out probe drops this future; without kill_on_drop the CLI it
     // spawned would keep running in the background.
-    tokio::process::Command::new(path)
-        .args(args)
+    let mut cmd = tokio::process::Command::new(path);
+    cmd.args(args)
         .stdin(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await
+        .kill_on_drop(true);
+    if let Some(merged_path) = search_path() {
+        cmd.env("PATH", merged_path);
+    }
+    cmd.output().await
 }
 
 // ---------------------------------------------------------------------------
