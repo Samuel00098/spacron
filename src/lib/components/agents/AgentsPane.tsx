@@ -10,6 +10,7 @@ import { activeProject } from '$lib/stores/workspace';
 import { closeSettings } from '$lib/stores/layout';
 import { layoutSnapshot } from '$lib/stores/layoutControl';
 import { showToast } from '$lib/stores/notification';
+import { signInCodex } from '$lib/services/codex-signin';
 import { runAgentSignIn, shouldOfferSignIn } from '$lib/services/agent-signin';
 import { installDocsFor, openAgentInstallDocs } from '$lib/services/agent-install';
 import { getAgentPresetCatalog } from '$lib/stores/runs';
@@ -125,10 +126,8 @@ export default function AgentsPane() {
   };
   const customized = hasCustomizedYoloAgents($agentPermissionMode, overrides);
 
-  // One-click sign-in, same action as the spawn picker: guard first (don't
-  // close Settings over nothing), then close settings so the terminal it opens
-  // is visible, then run the CLI via the shared service.
   const handleSignIn = (command: string, name: string) => {
+    if (command === 'codex') { void signInCodex(); return; }
     const cwd = project?.root_path;
     const projectId = project?.id;
     if (!cwd || !projectId) {
@@ -436,7 +435,7 @@ function AgentRowView({
               type="button"
               className="agents-signin-btn"
               onClick={() => onSignIn(row.command, row.name)}
-              title={`Run \`${row.command}\` in a new terminal to sign in, then hit Rescan.`}
+              title={row.command === 'codex' ? 'Sign in with ChatGPT in your browser' : `Run \`${row.command}\` in a new terminal to sign in, then hit Rescan.`}
             >
               <svg
                 width="9"

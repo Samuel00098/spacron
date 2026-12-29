@@ -19,6 +19,7 @@ import { activeProject } from '$lib/stores/workspace';
 import { layoutSnapshot } from '$lib/stores/layoutControl';
 import { closeSettings } from '$lib/stores/layout';
 import { showToast } from '$lib/stores/notification';
+import { signInCodex } from '$lib/services/codex-signin';
 import { runAgentSignIn } from '$lib/services/agent-signin';
 import './AgentAccountsSection.css';
 
@@ -49,7 +50,7 @@ export default function AgentAccountsSection() {
   async function signIn(provider: string, providerName: string, accountId: string) {
     const cwd = project?.root_path;
     const projectId = project?.id;
-    if (!cwd || !projectId) {
+    if (provider !== 'codex' && (!cwd || !projectId)) {
       showToast('Open a project first to sign in to an account', 'warning');
       return;
     }
@@ -57,6 +58,8 @@ export default function AgentAccountsSection() {
       showToast(`Could not switch ${providerName} account`, 'error');
       return;
     }
+    if (provider === 'codex') return signInCodex();
+    if (!cwd || !projectId) return;
     let env: Record<string, string>;
     try {
       env = await accountEnvFor(provider, accountId);
@@ -175,7 +178,7 @@ export default function AgentAccountsSection() {
                         <button
                           type="button"
                           className="settings-link-button"
-                          title={`Open a terminal running \`${provider}\` with this account's config directory, so its login writes here`}
+                          title={provider === 'codex' ? 'Sign in to this account in your browser' : `Open a terminal running \`${provider}\` with this account's config directory, so its login writes here`}
                           onClick={() => void signIn(provider, name, account.id)}
                         >
                           Sign in
@@ -243,6 +246,7 @@ export default function AgentAccountsSection() {
                   <small>
                     {provider === 'cursor'
                       ? 'Create a user API key in the Cursor dashboard for that account. It is kept in your system keychain, and agents started under this account can read it. Usage numbers still come from the connected cursor.com session.'
+                      : provider === 'codex' ? 'Sign in with ChatGPT in your browser. Codex saves this login separately.'
                       : <>Opens {name}&apos;s own login in a terminal, pointed at a fresh config directory. Spacron never sees your credentials.</>}
                   </small>
                 </div>
