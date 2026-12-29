@@ -379,3 +379,37 @@
 .sc-spawn-assignment > span:last-child {
   min-width: 0;
 }
+
+.sc-spawn-receipt-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sc-spawn-receipt-row > p {
+  flex: 1 1 200px;
+}
+
+.sc-spawn-receipt-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 4px 34px;
+  font-size: 11px;
+}
+
+.sc-spawn-inspect-btn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sc-spawn-inspect-btn:hover {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}

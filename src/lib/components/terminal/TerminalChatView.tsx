@@ -187,6 +187,13 @@ import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
 import { answerStructuredApproval, autoNameStructuredPane, dismissAwaitingAnswer, hydrateStructuredHistory, loadSavedJournal, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, rewindStructuredSession, savedJournalPending, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { openSideChat, runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
+import {
+  backgroundCompactByPane,
+  canBackgroundCompact,
+  cancelQueuedBackgroundCompact,
+  maybeAutoBackgroundCompact,
+  startBackgroundCompact,
+} from '$lib/services/structured-chat/background-compact';
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
 import { rememberStructuredSources } from '$lib/services/structured-chat/session-store';
@@ -1058,6 +1065,11 @@ export default function TerminalChatView({
   const source = structuredMode && !arenaLabel ? structuredRecord ?? (savedThreadId ? records[savedThreadId] : null) : null;
   // Opened from a search result: find the same text here.
   const findRequest = useStore(chatFindRequest);
+  const compactEntry = useStore(backgroundCompactByPane)[sessionId] ?? null;
+  useEffect(() => {
+    if (!structuredMode || !structuredAgent || !structuredState) return;
+    maybeAutoBackgroundCompact(structuredAgent, sessionId, structuredState);
+  }, [structuredMode, structuredAgent, sessionId, structuredState?.status, structuredState?.contextUsed, structuredState?.contextWindow]);
   const sourceId = source?.id;
   useEffect(() => {
     if (!findRequest || findRequest.recordId !== sourceId) return;
@@ -1364,6 +1376,9 @@ export default function TerminalChatView({
         }
         if (result.action === 'continue-in-terminal') onOpenTerminal?.();
         if (result.action === 'handoff') requestHandoffPicker(sessionId);
+        if (result.defer === 'compact') {
+          void startBackgroundCompact(structuredAgent, sessionId);
+        }
         const output = result.error ?? result.output;
         if (output && result.spawnedSubagent && sourceRecordId) {
           followLatest();
@@ -2787,7 +2802,14 @@ export default function TerminalChatView({
         >
           {marker}{body}{changes}
           {receiptsHere && <AnswerReceipts receipts={receiptsHere} />}
-          {spawnsHere && <SubagentSpawnReceipts receipts={spawnReceipts} />}
+          {spawnsHere && (
+            <SubagentSpawnReceipts
+              receipts={spawnReceipts}
+              agent={structuredAgent ?? undefined}
+              sessionId={sessionId}
+              subagents={structuredRecord?.subagents}
+            />
+          )}
         </ChatItem>
       );
       const turn = turnAt.get(index);
@@ -3090,7 +3112,16 @@ export default function TerminalChatView({
           )}
           {/* Answered before the first row shown here (or its row is gone). */}
           {receiptsByBlock.has(-1) && <ChatItem rowId="early-answers"><AnswerReceipts receipts={receiptsByBlock.get(-1)} /></ChatItem>}
-          {!spawnReceiptBlock && spawnReceipts.length > 0 && <ChatItem rowId="early-spawns"><SubagentSpawnReceipts receipts={spawnReceipts} /></ChatItem>}
+          {!spawnReceiptBlock && spawnReceipts.length > 0 && (
+            <ChatItem rowId="early-spawns">
+              <SubagentSpawnReceipts
+                receipts={spawnReceipts}
+                agent={structuredAgent ?? undefined}
+                sessionId={sessionId}
+                subagents={structuredRecord?.subagents}
+              />
+            </ChatItem>
+          )}
           {threadRows}
           {liveScreen && (
             <ChatItem rowId="live-screen">
@@ -3433,6 +3464,11 @@ export default function TerminalChatView({
                 items={rawItems}
                 agentLabel={agentLabel}
                 modelLabel={arenaLabel ? null : currentModel?.label ?? currentModelId ?? null}
+                compactState={compactEntry}
+                canCompact={Boolean(structuredMode && structuredAgent && canBackgroundCompact(structuredAgent, structuredState))}
+                working={structuredState?.status === 'working'}
+                onCompact={structuredAgent ? () => void startBackgroundCompact(structuredAgent, sessionId) : undefined}
+                onCancelCompact={() => cancelQueuedBackgroundCompact(sessionId)}
               />
             )}
             {/* A grid project chat stays on its own agent; standalone and project list chats pick one. */}

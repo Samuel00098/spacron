@@ -209,6 +209,9 @@ export const agentAutoGenerateTitles = persistentWritable('agentAutoGenerateTitl
 // Automatically install available CLI updates in the background when the
 // target agent has no open terminals, active chats, or running local bots.
 export const agentAutoUpdateOnIdle = persistentWritable('agentAutoUpdateOnIdle', false);
+// Automatically queue a background context compaction when a structured chat
+// finishes a turn at or above 80% of its context window.
+export const backgroundAutoCompact = persistentWritable('backgroundAutoCompact', false);
 // User-added custom model slugs per agent command, merged into live pickers
 // and preserved through launch sanitization.
 export const customAgentModels = persistentWritable<CustomAgentModelsMap>('customAgentModels', {});

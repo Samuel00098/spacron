@@ -19,6 +19,7 @@ import {
 import { showToast } from '$lib/stores/notification';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { CommandOutput, CommandRow } from './TerminalChatRich';
+import SubagentDrilldown, { formatSubagentDuration } from './SubagentDrilldown';
 import './StructuredSubagentsPanel.css';
 
 // Older provider records do not carry a display name or launch view.
@@ -42,13 +43,14 @@ function isActive(status: ChildStatus): boolean {
 
 type ChildActions = {
   onOpen: typeof openStructuredSubagent;
+  onInspect?: (id: string) => void;
   onCancel: (id: string) => Promise<void>;
   onReply: (id: string, answer: string) => Promise<void>;
   onClose: (id: string) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
 };
 
-function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: ChildActions & { child: Child }) {
+function ChildCard({ child, onOpen, onInspect, onCancel, onReply, onClose, onRemove }: ChildActions & { child: Child }) {
   const [pending, setPending] = useState<'reply' | 'cancel' | 'close' | 'remove' | null>(null);
   const provider = getAgentDisplayName(child.agent) ?? child.agent;
   const name = child.name?.trim() || provider;
@@ -151,8 +153,19 @@ function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: Chil
         )}
       </div>
 
-      {(canCancel || canOpen || managed) && (
+      {(canCancel || canOpen || managed || Boolean(onInspect)) && (
         <footer className="sc-child-footer">
+          {onInspect && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={pending !== null}
+              onClick={() => onInspect(child.id)}
+            >
+              Inspect
+            </Button>
+          )}
           {canCancel && (
               <Button
               type="button"
@@ -204,12 +217,25 @@ function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: Chil
 export function SubagentCards({ children, ...actions }: ChildActions & { children: Child[] }) {
   const [collapsed, setCollapsed] = useState(true);
   const [filter, setFilter] = useState('');
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
   const autoClose = useStore(autoCloseCompletedSubagents);
   const listId = useId();
   if (!children.length) return null;
 
   const activeCount = children.filter((child) => isActive(child.status)).length;
   if (activeCount === 0) return null;
+  const inspected = inspectedId ? children.find((child) => child.id === inspectedId) ?? null : null;
+  if (inspected) {
+    return (
+      <SubagentDrilldown
+        child={inspected}
+        onClose={() => setInspectedId(null)}
+        onOpen={actions.onOpen}
+        onCancel={actions.onCancel}
+        onReply={actions.onReply}
+      />
+    );
+  }
   const agents = [...new Set(children.map((child) => child.agent))].slice(0, 3);
   const selected = children.length > 1 ? children.find((child) => child.id === filter) : undefined;
   const visibleChildren = selected ? [selected] : children;
@@ -259,7 +285,14 @@ export function SubagentCards({ children, ...actions }: ChildActions & { childre
             Close completed panes automatically
           </label>
         </div>
-        {visibleChildren.map((child) => <ChildCard key={child.id} child={child} {...actions} />)}
+        {visibleChildren.map((child) => (
+          <ChildCard
+            key={child.id}
+            child={child}
+            {...actions}
+            onInspect={actions.onInspect ?? ((id) => setInspectedId(id))}
+          />
+        ))}
       </div>
     </section>
   );
@@ -293,8 +326,40 @@ export default function StructuredSubagentsPanel({ agent, sessionId }: { agent: 
   );
 }
 
-export function SubagentSpawnReceipts({ receipts }: { receipts?: SubagentSpawnReceipt[] }) {
+export function SubagentSpawnReceipts({
+  receipts,
+  agent,
+  sessionId,
+  subagents,
+}: {
+  receipts?: SubagentSpawnReceipt[];
+  agent?: string;
+  sessionId?: number;
+  subagents?: readonly StructuredSubagentSession[];
+}) {
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const [liveChildren, setLiveChildren] = useState<StructuredSubagentSession[]>(() =>
+    agent && sessionId != null ? getStructuredSubagents(agent, sessionId) : [],
+  );
+
+  useEffect(() => {
+    if (!agent || sessionId == null) return;
+    const refresh = () => setLiveChildren(getStructuredSubagents(agent, sessionId));
+    refresh();
+    const unsubMcp = subscribeStructuredSubagents(sessionId, refresh);
+    const unsubProvider = subscribeStructuredChat(agent, refresh);
+    return () => {
+      unsubMcp();
+      unsubProvider();
+    };
+  }, [agent, sessionId]);
+
   if (!receipts?.length) return null;
+  const byId = new Map<string, StructuredSubagentSession>();
+  for (const child of subagents ?? []) byId.set(child.id, child);
+  for (const child of liveChildren) byId.set(child.id, child);
+
+  const inspected = inspectedId ? byId.get(inspectedId) ?? null : null;
   const first = receipts[0];
   const agents = [...new Set(receipts.map((receipt) => receipt.agent))].slice(0, 3);
   const multiple = receipts.length > 1;
@@ -308,9 +373,9 @@ export function SubagentSpawnReceipts({ receipts }: { receipts?: SubagentSpawnRe
       )}
       <details className="sc-spawn-receipt">
         <summary title={multiple ? undefined : new Date(first.startedAt).toLocaleString()}>
-          {agents.map((agent) => (
-            <span className="sc-child-icon" key={agent} aria-hidden="true">
-              <AgentBrandMark command={agent} name={null} />
+          {agents.map((a) => (
+            <span className="sc-child-icon" key={a} aria-hidden="true">
+              <AgentBrandMark command={a} name={null} />
             </span>
           ))}
           <span>{multiple ? `Spawned ${receipts.length} subagents` : 'Spawned subagent'}</span>
@@ -318,25 +383,55 @@ export function SubagentSpawnReceipts({ receipts }: { receipts?: SubagentSpawnRe
             <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </summary>
-        {receipts.map((receipt) => (
-          <div key={receipt.id}>
-            {multiple && receipt.command && (
-              <>
-                <CommandRow text={receipt.command.text} />
-                <CommandOutput text={receipt.command.output} />
-              </>
-            )}
-            <p className={multiple ? 'sc-spawn-assignment' : undefined}>
-              {multiple && (
-                <span className="sc-count-icon" aria-hidden="true">
-                  <AgentBrandMark command={receipt.agent} name={null} />
-                </span>
+        {receipts.map((receipt) => {
+          const match = byId.get(receipt.id);
+          const duration = match ? formatSubagentDuration(match.startedAt, match.completedAt) : null;
+          return (
+            <div key={receipt.id} className="sc-spawn-receipt-item">
+              {multiple && receipt.command && (
+                <>
+                  <CommandRow text={receipt.command.text} />
+                  <CommandOutput text={receipt.command.output} />
+                </>
               )}
-              <span>{receipt.assignment}</span>
-            </p>
-          </div>
-        ))}
+              <div className="sc-spawn-receipt-row">
+                <p className={multiple ? 'sc-spawn-assignment' : undefined}>
+                  {multiple && (
+                    <span className="sc-count-icon" aria-hidden="true">
+                      <AgentBrandMark command={receipt.agent} name={null} />
+                    </span>
+                  )}
+                  <span>{receipt.assignment}</span>
+                </p>
+                {match && (
+                  <div className="sc-spawn-receipt-actions">
+                    <span className={`sc-child-status status-${match.status}`}>
+                      {STATUS[match.status]}
+                      {duration ? ` · ${duration}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="sc-spawn-inspect-btn"
+                      onClick={() => setInspectedId((cur) => (cur === match.id ? null : match.id))}
+                    >
+                      {inspectedId === match.id ? 'Hide' : 'Inspect'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </details>
+      {inspected && (
+        <SubagentDrilldown
+          child={inspected}
+          onClose={() => setInspectedId(null)}
+          onOpen={openStructuredSubagent}
+          onCancel={agent && sessionId != null ? (id) => cancelStructuredSubagent(agent, sessionId, id) : undefined}
+          onReply={agent && sessionId != null ? (id, answer) => answerStructuredSubagent(agent, sessionId, id, answer) : undefined}
+        />
+      )}
     </div>
   );
 }

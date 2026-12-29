@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeContextUsage, type ContextCategorySlice, type ContextSliceTone } from '$lib/services/context-breakdown';
 import { formatTokens, type ContextUsage, type TerminalChatItem } from '$lib/services/terminal-chat';
+import { formatCompactSavings, type BackgroundCompactEntry } from '$lib/services/structured-chat/background-compact';
 import './ContextBreakdownPopover.css';
 
 function formatExact(n: number): string {
@@ -31,6 +32,11 @@ export interface ContextBreakdownPanelProps {
   modelLabel?: string | null;
   align?: 'right' | 'left';
   onClose?: () => void;
+  compactState?: BackgroundCompactEntry | null;
+  canCompact?: boolean;
+  working?: boolean;
+  onCompact?: () => void;
+  onCancelCompact?: () => void;
 }
 
 export function ContextBreakdownPanel({
@@ -40,6 +46,11 @@ export function ContextBreakdownPanel({
   modelLabel = null,
   align = 'right',
   onClose,
+  compactState = null,
+  canCompact = false,
+  working = false,
+  onCompact,
+  onCancelCompact,
 }: ContextBreakdownPanelProps) {
   const analysis = useMemo(() => analyzeContextUsage(usage, items), [usage, items]);
   const barDenom = analysis.window ?? Math.max(1, analysis.totalUsed);
@@ -231,6 +242,45 @@ export function ContextBreakdownPanel({
         </div>
       )}
 
+      {canCompact && onCompact && (
+        <div className="ctx-compact-bar">
+          <div className="ctx-compact-copy">
+            <strong>Background compact</strong>
+            <span>
+              {compactState?.status === 'running'
+                ? 'Compacting context without blocking your chat…'
+                : compactState?.status === 'queued'
+                  ? 'Queued to compact automatically once this turn finishes.'
+                  : compactState?.status === 'done'
+                    ? `Last compacted${formatCompactSavings(compactState.tokensBefore, compactState.tokensAfter) ? ` (${formatCompactSavings(compactState.tokensBefore, compactState.tokensAfter)})` : ''}.`
+                    : compactState?.status === 'failed'
+                      ? (compactState.error || 'Last compaction failed.')
+                      : working
+                        ? 'Queue compaction to run automatically right after this turn.'
+                        : 'Trim conversation history in the background to free context.'}
+            </span>
+          </div>
+          {compactState?.status === 'queued' && onCancelCompact ? (
+            <button type="button" className="ctx-compact-btn" onClick={onCancelCompact}>
+              Cancel
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ctx-compact-btn"
+              disabled={compactState?.status === 'running'}
+              onClick={onCompact}
+            >
+              {compactState?.status === 'running'
+                ? 'Compacting…'
+                : working
+                  ? 'Compact after turn'
+                  : 'Compact now'}
+            </button>
+          )}
+        </div>
+      )}
+
       <p className="ctx-popover-note">{footnote}</p>
     </div>
   );
@@ -256,6 +306,11 @@ export interface ContextRingProps {
   agentLabel?: string | null;
   modelLabel?: string | null;
   align?: 'right' | 'left';
+  compactState?: BackgroundCompactEntry | null;
+  canCompact?: boolean;
+  working?: boolean;
+  onCompact?: () => void;
+  onCancelCompact?: () => void;
 }
 
 /** Clickable context usage ring + popover showing where and how tokens are used. */
@@ -265,6 +320,11 @@ export function ContextRing({
   agentLabel = null,
   modelLabel = null,
   align = 'right',
+  compactState = null,
+  canCompact = false,
+  working = false,
+  onCompact,
+  onCancelCompact,
 }: ContextRingProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -323,9 +383,13 @@ export function ContextRing({
           )}
         </svg>
         <span>
-          {usage.window
-            ? `${prefix}${formatTokens(usage.used)} / ${formatTokens(usage.window)}`
-            : `${prefix}${formatTokens(usage.used)}`}
+          {compactState?.status === 'running'
+            ? 'Compacting…'
+            : compactState?.status === 'queued'
+              ? 'Compact queued'
+              : usage.window
+                ? `${prefix}${formatTokens(usage.used)} / ${formatTokens(usage.window)}`
+                : `${prefix}${formatTokens(usage.used)}`}
         </span>
       </button>
       {open && (
@@ -336,6 +400,11 @@ export function ContextRing({
           modelLabel={modelLabel}
           align={align}
           onClose={() => setOpen(false)}
+          compactState={compactState}
+          canCompact={canCompact}
+          working={working}
+          onCompact={onCompact}
+          onCancelCompact={onCancelCompact}
         />
       )}
     </div>

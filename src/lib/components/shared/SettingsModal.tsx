@@ -34,6 +34,7 @@ import {
   agentStatusHooksEnabled,
   agentAutoGenerateTitles,
   agentAutoUpdateOnIdle,
+  backgroundAutoCompact,
   customAgentModels,
   agentCodexOwnServer,
   agentWarnCodexSharedServer,
@@ -2985,6 +2986,7 @@ function ManagedAgentInstalls() {
  */
 function DynamicModelsAndIdleUpdatesSection() {
   const autoUpdateOnIdle = useStore(agentAutoUpdateOnIdle);
+  const bgAutoCompact = useStore(backgroundAutoCompact);
   const customMap = useStore(customAgentModels);
   const usage = useStore(usageState);
   const updates = useStore(agentUpdates);
@@ -3071,6 +3073,17 @@ function DynamicModelsAndIdleUpdatesSection() {
           label="Auto-update agent CLIs when idle"
           checked={autoUpdateOnIdle}
           onChange={agentAutoUpdateOnIdle.set}
+        />
+      </SettingRow>
+
+      <SettingRow
+        title="Auto-compact chats in background (80% context)"
+        detail="Automatically compacts a structured chat in the background when a turn finishes at or above 80% of its context window."
+      >
+        <Toggle
+          label="Auto-compact chats in background"
+          checked={bgAutoCompact}
+          onChange={backgroundAutoCompact.set}
         />
       </SettingRow>
 

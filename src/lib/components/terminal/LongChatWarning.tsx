@@ -5,6 +5,11 @@ import { agentExecutable } from '$lib/services/orchestrator/agent-rules-file';
 import { autoCompactLimit, canAutoCompact, claudeAutoCompactLimit } from '$lib/services/token-limits';
 import { offersCompact } from '$lib/services/structured-chat/auto-compact';
 import {
+  backgroundCompactByPane,
+  canBackgroundCompact,
+  startBackgroundCompact,
+} from '$lib/services/structured-chat/background-compact';
+import {
   formatTokens,
   getBoundTranscript,
   readTerminalTranscript,
@@ -85,6 +90,7 @@ export default function LongChatWarning({ sessionId, agentName, preset, structur
   const warnAt = useStore(longChatLimit);
   const sharedCompactAt = useStore(autoCompactLimit);
   const claudeCompactAt = useStore(claudeAutoCompactLimit);
+  const compactEntry = useStore(backgroundCompactByPane)[sessionId] ?? null;
   const isClaude = agentExecutable(structuredAgent ?? preset) === 'claude';
   const compactAt = (isClaude && claudeCompactAt) || sharedCompactAt;
   const [, bump] = useReducer((n: number) => n + 1, 0);
@@ -113,12 +119,31 @@ export default function LongChatWarning({ sessionId, agentName, preset, structur
     keptAtByPane.set(sessionId, used);
     bump();
   };
+  const showCompactAction = Boolean(structuredAgent && canBackgroundCompact(structuredAgent, chat));
+  const compactBusy = compactEntry?.status === 'running' || compactEntry?.status === 'queued';
 
   return (
     <div className="long-chat-warning" role="status" onMouseDown={(event) => event.stopPropagation()}>
       <span>
         <strong>Long conversation: {estimated ? 'about ' : ''}{formatTokens(used)} tokens.</strong> Each reply resends it. A new chat uses much less.
       </span>
+      {showCompactAction && structuredAgent && (
+        <button
+          type="button"
+          disabled={compactBusy}
+          title="Compacts this conversation's context in the background without closing the chat."
+          onClick={() => {
+            keep();
+            void startBackgroundCompact(structuredAgent, sessionId);
+          }}
+        >
+          {compactEntry?.status === 'running'
+            ? 'Compacting…'
+            : compactEntry?.status === 'queued'
+              ? 'Compact queued'
+              : 'Compact in background'}
+        </button>
+      )}
       <button
         type="button"
         disabled={isHandoffInProgress(sessionId)}
