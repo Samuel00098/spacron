@@ -6,6 +6,22 @@ import path from 'node:path';
 import readline from 'node:readline';
 import WebSocket from 'ws';
 
+// Desktop launchers may omit tools installed for the user. Keep the existing
+// search order and add the same fallback directories for probes and logins.
+export function daemonEnvironment(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (platform !== 'linux' && platform !== 'darwin') return env;
+  const dirs = new Set((env.PATH || '/usr/bin:/bin').split(':'));
+  if (env.HOME && path.posix.isAbsolute(env.HOME) && !env.HOME.includes(':')) {
+    for (const suffix of ['.local/bin', '.npm-global/bin', '.volta/bin', '.bun/bin']) {
+      dirs.add(path.posix.join(env.HOME, suffix));
+    }
+  }
+  if (platform === 'darwin') dirs.add('/opt/homebrew/bin');
+  dirs.add('/usr/local/bin');
+  if (platform === 'linux') dirs.add('/snap/bin');
+  return { ...env, PATH: [...dirs].join(':') };
+}
+
 export interface DaemonHandshake {
   port: number;
   mcpPort: number | null;
@@ -145,7 +161,7 @@ export class DaemonSupervisor {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       // Lets the daemon keep this app's own windows away from agents (a dev build is electron.exe).
-      env: { ...process.env, SPACRON_HOST_EXE: process.execPath },
+      env: { ...daemonEnvironment(process.platform, process.env), SPACRON_HOST_EXE: process.execPath },
     });
     this.proc = proc;
 

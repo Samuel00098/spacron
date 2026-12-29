@@ -573,7 +573,8 @@ pub async fn usage_list_accounts() -> Vec<AgentAccount> {
                 .map(|path| path.is_file())
                 .unwrap_or(false)
                 || (id == DEFAULT_ACCOUNT_ID
-                    && crate::commands::usage::keychain_has_credential(spec.provider));
+                    && (crate::commands::usage::keychain_has_credential(spec.provider)
+                        || super::usage::default_cli_signed_in(spec.provider, true).await));
             let label = label_for(spec, &id).unwrap_or_else(|| {
                 if id == DEFAULT_ACCOUNT_ID {
                     "Default account".to_string()

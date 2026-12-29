@@ -49,7 +49,8 @@ const LEFT_HALF = 'M15.4 3.2A15 15 0 0 0 15.4 32.8';
 const FULL_RING = 'M18 3A15 15 0 0 1 18 33A15 15 0 0 1 18 3';
 
 /** Why a ring is empty, in a few words; its panel has the full reason and fix. */
-function idleReason({ status }: ProviderUsage): string {
+function idleReason({ status, note }: ProviderUsage): string {
+  if (status === 'unsupported' && note) return note;
   if (status === 'notConnected') return 'Not connected. Click to connect';
   if (status === 'signedOut') return 'Not signed in';
   if (status === 'expired') return 'Session expired';
@@ -146,7 +147,7 @@ export default function UsageCounter() {
   const rings = useMemo(() => [
     ...providerHeadlines(providers),
     ...providers
-      .filter((provider) => !hasNumbers(provider) && provider.status !== 'unsupported')
+      .filter((provider) => !hasNumbers(provider) && (provider.status !== 'unsupported' || !!provider.note))
       .map((provider) => ({ provider, windows: [] as UsageWindow[] })),
   ], [providers]);
 

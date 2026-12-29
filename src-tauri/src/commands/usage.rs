@@ -351,21 +351,8 @@ pub const PROVIDERS: &[ProviderSpec] = &[
         command: "agy",
         aliases: &[],
         name: "Antigravity",
-        // Deliberately None, for the same reason as Copilot above: Antigravity
-        // keeps its OAuth tokens in the OS keychain (Windows Credential Manager
-        // holds them under the generic target `gemini:antigravity`), not in a
-        // file. `~/.gemini/antigravity-cli/` carries logs, history and settings
-        // but no credential, and the `~/.gemini/*.json` files next door belong
-        // to the **Gemini CLI**, not to Antigravity — pointing here at
-        // `google_accounts.json` (as this entry used to) reported Antigravity as
-        // signed in whenever the Gemini CLI had ever logged in, which is a
-        // different tool and often a stale file.
-        //
-        // `auth_path` stays None, but the login is not unknowable: the item's
-        // presence in the OS credential store is a marker of its own, read by
-        // `antigravity_credential_present` (Windows). That is what lets the
-        // badge say "Signed in" here instead of the keychain-blind
-        // "Installed" it used to fall back to.
+        // The default login can live in the OS keychain. Ask agy itself on
+        // platforms without the Windows credential-store shortcut.
         auth_path: None,
         // Usage: `fetch_antigravity` reads the quota summary Antigravity's own
         // UI shows. An earlier note here said that RPC needed an API key from
@@ -983,9 +970,7 @@ fn antigravity_credential_present() -> bool {
     true
 }
 
-/// Everywhere else the token sits in a platform keychain whose item name has not
-/// been identified, so the honest answer is "cannot tell" — which the badge
-/// renders as its middle state, never as a false "signed out".
+/// Other platforms use the CLI status probe below.
 #[cfg(not(windows))]
 fn antigravity_credential_present() -> bool {
     false
@@ -1200,6 +1185,17 @@ async fn signed_in_by_file_or_marker(spec: &ProviderSpec, force: bool) -> bool {
     if auth_file(spec).is_some() {
         return true;
     }
+    if matches!(spec.provider, "codex" | "antigravity") {
+        use super::agent_accounts::{selected_account, DEFAULT_ACCOUNT_ID};
+        // A default keychain login must never light up a different account.
+        if selected_account(spec.provider) != DEFAULT_ACCOUNT_ID {
+            return false;
+        }
+        if spec.provider == "antigravity" && antigravity_credential_present() {
+            return true;
+        }
+        return default_cli_signed_in(spec.provider, force).await;
+    }
     // macOS keeps some credentials in the login Keychain instead (Claude Code
     // writes no file there at all). Detection has to agree with the meter, or
     // the spawn picker calls a signed-in CLI signed-out on every Mac.
@@ -1210,7 +1206,6 @@ async fn signed_in_by_file_or_marker(spec: &ProviderSpec, force: bool) -> bool {
         "gemini" if gemini_settings_marker() => return true,
         "cody" if cody_env_or_marker() => return true,
         "copilot" if copilot_login_marker() => return true,
-        "antigravity" if antigravity_credential_present() => return true,
         _ => {}
     }
     if let Some(probe) = spec.probe {
@@ -1308,10 +1303,7 @@ fn cody_env_or_marker() -> bool {
 fn marker_sign_in_detectable(provider: &str) -> bool {
     match provider {
         "gemini" | "cody" | "copilot" => true,
-        // Antigravity is only knowable where its credential-store item can be
-        // read. Claiming detectability on another platform would turn "we
-        // cannot tell" into a wrong "signed out".
-        "antigravity" => cfg!(windows),
+        "antigravity" => true,
         _ => false,
     }
 }
@@ -1341,6 +1333,15 @@ fn remember_probe(command: &str, signed_in: bool) {
             .get_or_insert_with(HashMap::new)
             .insert(command.to_string(), (SystemTime::now(), signed_in));
     }
+}
+
+pub(crate) async fn default_cli_signed_in(provider: &str, force: bool) -> bool {
+    let command = match provider {
+        "codex" => "codex login status",
+        "antigravity" => "agy login --status",
+        _ => return false,
+    };
+    probe_signs_in(command, force).await
 }
 
 async fn probe_signs_in(command: &str, force: bool) -> bool {
@@ -1887,13 +1888,65 @@ const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const CODEX_RESET_CREDITS_URL: &str =
     "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 
+fn signed_in_without_limits(spec: &ProviderSpec) -> ProviderUsage {
+    let mut usage = ProviderUsage::blank(spec, UsageStatus::Unsupported);
+    usage.note = Some("Signed in. Usage unavailable for this account.".into());
+    usage
+}
+
+fn codex_cli_usage(spec: &ProviderSpec, account: &Value, result: &Value) -> ProviderUsage {
+    if account["type"].as_str().is_none() {
+        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+    }
+    let mut usage = signed_in_without_limits(spec);
+    usage.account = account["email"].as_str().map(str::to_owned);
+    usage.plan = account["planType"].as_str().map(str::to_owned);
+    let limits = result.get("rateLimits").filter(|v| v.is_object())
+        .unwrap_or(&result["rateLimitsByLimitId"]["codex"]);
+    for key in ["primary", "secondary"] {
+        let window = &limits[key];
+        let Some(percent) = window["usedPercent"].as_f64() else { continue };
+        let minutes = window["windowDurationMins"].as_u64().unwrap_or(0);
+        let mut parsed = UsageWindow::new(&describe_window(minutes.saturating_mul(60)), percent)
+            .with_reset(window.get("resetsAt"));
+        if minutes > 0 {
+            parsed = parsed.with_window(minutes);
+        }
+        usage.windows.push(parsed);
+    }
+    if !usage.windows.is_empty() {
+        usage.status = UsageStatus::Ok;
+        usage.note = None;
+    }
+    usage
+}
+
+async fn codex_keyring_usage(spec: &ProviderSpec, id: &str) -> ProviderUsage {
+    use super::agent_accounts::{provider_spec, config_dir_for, DEFAULT_ACCOUNT_ID};
+    if id != DEFAULT_ACCOUNT_ID {
+        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+    }
+    if let Some(home) = provider_spec("codex").and_then(|p| config_dir_for(p, id)) {
+        let read = super::chatgpt::read_cli_limits(home);
+        if let Ok(Ok((account, limits))) = tokio::time::timeout(FETCH_TIMEOUT, read).await {
+            return codex_cli_usage(spec, &account, &limits);
+        }
+    }
+    if default_cli_signed_in("codex", true).await {
+        signed_in_without_limits(spec)
+    } else {
+        ProviderUsage::failed(spec, "Could not check Codex login status")
+    }
+}
+
 async fn fetch_codex(
     client: &reqwest::Client,
     spec: &ProviderSpec,
     account: Option<&str>,
 ) -> ProviderUsage {
-    let Some(path) = auth_file_for(spec, account) else {
-        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+    let id = account.map(str::to_owned).unwrap_or_else(|| super::agent_accounts::selected_account("codex"));
+    let Some(path) = auth_file_for(spec, Some(&id)) else {
+        return codex_keyring_usage(spec, &id).await;
     };
     let json = match read_auth_json(&path) {
         Ok(json) => json,
@@ -1905,7 +1958,10 @@ async fn fetch_codex(
         .and_then(|t| t.get("access_token"))
         .and_then(Value::as_str)
     else {
-        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+        if json["OPENAI_API_KEY"].as_str().is_some_and(|s| !s.is_empty()) {
+            return signed_in_without_limits(spec);
+        }
+        return codex_keyring_usage(spec, &id).await;
     };
     let account_id = tokens
         .and_then(|t| t.get("account_id"))
@@ -1953,8 +2009,8 @@ async fn fetch_codex(
         }
     }
     if usage.windows.is_empty() {
-        usage.status = UsageStatus::Error;
-        usage.error = Some("OpenAI reported no rate-limit windows".to_string());
+        usage.status = UsageStatus::Unsupported;
+        usage.note = Some("Signed in. OpenAI reported no usage limits.".into());
     }
     usage
 }
@@ -3143,11 +3199,22 @@ async fn fetch_antigravity(client: &reqwest::Client, spec: &ProviderSpec, accoun
     let account = account.map(str::to_string).unwrap_or_else(|| selected_account("antigravity"));
     // A managed account signs in to a file in its own folder; only the main
     // login is in the OS store. Never answer for one with the other's numbers.
-    let login = if account == DEFAULT_ACCOUNT_ID {
+    let default = account == DEFAULT_ACCOUNT_ID;
+    let login = if default {
         antigravity_credential_json()
     } else {
         account_credential_path("antigravity", &account).and_then(|path| read_auth_json(&path).ok())
     };
+    // Current agy exposes a dedicated, non-chat quota command. Prefer it
+    // for OS-store accounts on Unix, without accessing the keyring directly.
+    if default && (!cfg!(windows) || login.is_none()) {
+        if let Some(usage) = antigravity_cli_usage(spec).await {
+            return usage;
+        }
+        if login.is_none() && default_cli_signed_in("antigravity", true).await {
+            return signed_in_without_limits(spec);
+        }
+    }
     let Some(login) = login else {
         return ProviderUsage::blank(spec, UsageStatus::SignedOut);
     };
@@ -3231,6 +3298,30 @@ async fn fetch_antigravity(client: &reqwest::Client, spec: &ProviderSpec, accoun
     usage
 }
 
+async fn antigravity_cli_usage(spec: &ProviderSpec) -> Option<ProviderUsage> {
+    let path = which(spec.command)?;
+    // Older releases accept an unknown positional argument as a chat prompt.
+    // Never pass "usage" unless this installation advertises the subcommand.
+    let output = tokio::time::timeout(FETCH_TIMEOUT, async {
+        let help = spawn_probe(&path, &["--help"]).await.ok()?;
+        let supports_usage = [&help.stdout, &help.stderr].iter().any(|bytes| {
+            String::from_utf8_lossy(bytes).lines().any(|line| {
+                line.split_whitespace().next() == Some("usage")
+            })
+        });
+        if !supports_usage { return None; }
+        spawn_probe(&path, &["usage", "--json"]).await.ok()
+    }).await.ok()??;
+    if !output.status.success() { return None; }
+    let body: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let data = body.pointer("/command/data").unwrap_or(&body);
+    let windows = antigravity_summary_windows(data, now_secs());
+    if windows.is_empty() { return None; }
+    let mut usage = ProviderUsage::blank(spec, UsageStatus::Ok);
+    usage.windows = windows.into_iter().map(|(_, window)| window).collect();
+    Some(usage)
+}
+
 fn antigravity_family(bucket_id: &str, group: Option<&str>) -> String {
     let group = group.map(str::trim).filter(|g| !g.is_empty());
     if bucket_id.starts_with("gemini-argon-") {
@@ -3253,7 +3344,7 @@ fn antigravity_summary_windows(body: &Value, now: i64) -> Vec<(String, UsageWind
     let groups: Vec<(Option<&str>, &Vec<Value>)> = match body["groups"].as_array() {
         Some(groups) if groups.iter().any(|g| g["buckets"].as_array().is_some_and(|b| !b.is_empty())) => groups
             .iter()
-            .filter_map(|g| Some((g["displayName"].as_str(), g["buckets"].as_array()?)))
+            .filter_map(|g| Some((g["displayName"].as_str().or_else(|| g["name"].as_str()), g["buckets"].as_array()?)))
             .collect(),
         _ => body["buckets"].as_array().map(|b| vec![(None, b)]).unwrap_or_default(),
     };
@@ -3264,7 +3355,9 @@ fn antigravity_summary_windows(body: &Value, now: i64) -> Vec<(String, UsageWind
             if bucket["disabled"].as_bool() == Some(true) {
                 continue;
             }
-            let (Some(id), Some(remaining)) = (bucket["bucketId"].as_str(), bucket["remainingFraction"].as_f64()) else {
+            let id = bucket["bucketId"].as_str().or_else(|| bucket["id"].as_str());
+            let remaining = bucket["remainingFraction"].as_f64().or_else(|| bucket["remaining_fraction"].as_f64());
+            let (Some(id), Some(remaining)) = (id, remaining) else {
                 continue;
             };
             let (name, minutes) = match bucket["window"].as_str() {
@@ -3282,7 +3375,7 @@ fn antigravity_summary_windows(body: &Value, now: i64) -> Vec<(String, UsageWind
             }
             // An untouched bucket reports a reset exactly one window from now:
             // that is "the clock has not started", not a real reset to show.
-            let reset = bucket["resetTime"].as_str();
+            let reset = bucket["resetTime"].as_str().or_else(|| bucket["reset_time"].as_str());
             let idle = remaining >= 1.0
                 && minutes.is_some_and(|m| {
                     reset
@@ -3680,6 +3773,38 @@ mod web_provider_tests {
             rfc3339_to_epoch_secs("2026-11-19T04:57:22-05:00"),
             iso8601_to_epoch_secs("2026-11-19T09:57:22Z")
         );
+    }
+
+    #[test]
+    fn antigravity_cli_windows_use_remaining_fraction_and_reset_time() {
+        let body = serde_json::json!({"groups":[{"name":"Gemini","buckets":[
+            {"id":"gemini-a","window":"5h","remaining_fraction":0.75,"reset_time":"2030-01-01T00:00:00Z"},
+            {"id":"gemini-b","window":"weekly","remaining_fraction":0.0}
+        ]}]});
+        let windows = antigravity_summary_windows(&body, 0);
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].1.used_percent, 25.0);
+        assert_eq!(windows[0].1.window_minutes, Some(300));
+        assert_eq!(windows[0].1.resets_at_iso.as_deref(), Some("2030-01-01T00:00:00Z"));
+        assert_eq!(windows[1].1.used_percent, 100.0);
+    }
+
+    #[test]
+    fn codex_cli_free_login_is_independent_of_available_limits() {
+        let spec = PROVIDERS.iter().find(|s| s.provider == "codex").unwrap();
+        let account = serde_json::json!({"type":"chatgpt","planType":"free"});
+        let limits = serde_json::json!({"rateLimits":{"primary":{
+            "usedPercent":25,"windowDurationMins":300,"resetsAt":1900000000
+        }}});
+        let usage = codex_cli_usage(spec, &account, &limits);
+        assert_eq!(usage.status, UsageStatus::Ok);
+        assert_eq!(usage.plan.as_deref(), Some("free"));
+        assert_eq!(usage.windows[0].used_percent, 25.0);
+        assert_eq!(usage.windows[0].resets_at_epoch_secs, Some(1900000000));
+        let empty = codex_cli_usage(spec, &account, &Value::Null);
+        assert_eq!(empty.status, UsageStatus::Unsupported);
+        assert!(empty.note.is_some());
+        assert_eq!(codex_cli_usage(spec, &Value::Null, &Value::Null).status, UsageStatus::SignedOut);
     }
 
     #[test]
@@ -4649,10 +4774,8 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_sign_in_is_claimed_only_where_it_can_be_read() {
-        // The credential-store target is the Windows one. On any other platform
-        // the badge has to stay in its middle state instead of guessing.
-        assert_eq!(marker_sign_in_detectable("antigravity"), cfg!(windows));
+    fn antigravity_sign_in_uses_cli_on_all_platforms() {
+        assert!(marker_sign_in_detectable("antigravity"));
         assert!(marker_sign_in_detectable("gemini"));
         assert!(!marker_sign_in_detectable("pi"));
         // The probe itself answers with a bool on every platform, and a missing

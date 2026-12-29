@@ -234,8 +234,26 @@ pub fn codex_app_server_launch() -> Result<CodexAppServerLaunch, String> {
     Ok(CodexAppServerLaunch { command: path.to_string_lossy().to_string(), args, env: Default::default() })
 }
 
+// A system-keyring account may have no auth.json. Use a short-lived server
+// pinned to the requested home, never the orchestrator's selected/warm one.
+pub(crate) async fn read_cli_limits(home: PathBuf) -> Result<(Value, Value), String> {
+    let mut server = AppServer::start_for(Some(home)).await?;
+    let result = server.request("account/read", json!({"refreshToken": false})).await?;
+    let account = result["account"].clone();
+    let limits = if account["type"] == "chatgpt" {
+        server.request("account/rateLimits/read", json!({})).await.unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    Ok((account, limits))
+}
+
 impl AppServer {
     async fn start() -> Result<Self, String> {
+        Self::start_for(codex_home()).await
+    }
+
+    async fn start_for(account_home: Option<PathBuf>) -> Result<Self, String> {
         // Hooks, apps, plugins and MCP servers from the user's own Codex config
         // are skipped: they cost ~10s per start and the brain never uses them.
         let mut command = codex_command(&[
@@ -246,7 +264,6 @@ impl AppServer {
             "-c", "mcp_servers={}",
             "-c", "web_search=disabled",
         ])?;
-        let account_home = codex_home();
         if let Some(ref home) = account_home { command.env("CODEX_HOME", home); }
         let mut child = command
             .stdin(Stdio::piped())

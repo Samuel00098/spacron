@@ -46,3 +46,14 @@ it('keeps installed OpenCode reachable before connection across sidebar sizes', 
   expect(ring().getAttribute('aria-expanded')).toBe('true');
   expect(screen.queryByText(/^\+\d+$/)).toBeNull();
 });
+
+it('keeps a signed-in account visible when its plan returns no limits', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  act(() => usageState.update(s => ({ ...s, providers: [{
+    name: 'Codex', command: 'codex', provider: 'codex', status: 'unsupported',
+    plan: 'free', account: null, windows: [], resetCreditsAvailable: null,
+    resetCredits: [], error: null, note: 'Signed in. Usage unavailable for this account.', fetchedAt: 0,
+  }] })));
+  render(<UsageCounter />);
+  expect(screen.getByRole('button', { name: /Codex usage: Signed in. Usage unavailable/ })).toBeTruthy();
+});
