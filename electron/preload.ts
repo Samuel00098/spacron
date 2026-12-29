@@ -250,6 +250,12 @@ const bridge = {
     downloadAndInstall: () => ipcRenderer.invoke('spacron:updater:downloadAndInstall'),
   },
 
+  excalidraw: {
+    getStatus: () => ipcRenderer.invoke('spacron:excalidraw:getStatus'),
+    checkForUpdate: () => ipcRenderer.invoke('spacron:excalidraw:checkForUpdate'),
+    reportFailure: (version: string) => ipcRenderer.invoke('spacron:excalidraw:reportFailure', version),
+  },
+
   // Native Chromium in-app browser controls (Phase 3 & 4)
   browser: {
     attachTab: (

@@ -96,6 +96,31 @@ export interface SpacronBridge {
     check(): Promise<{ available: boolean; version?: string; body?: string; date?: string }>;
     downloadAndInstall(): Promise<void>;
   };
+  excalidraw?: {
+    getStatus(): Promise<{
+      bundledVersion: string;
+      activeVersion: string | null;
+      bundleUrl: string | null;
+      latestKnownVersion: string | null;
+      lastCheckedAt: number;
+    }>;
+    checkForUpdate(): Promise<{
+      bundledVersion: string;
+      activeVersion: string | null;
+      bundleUrl: string | null;
+      latestKnownVersion: string | null;
+      lastCheckedAt: number;
+      updated: boolean;
+      error?: string;
+    }>;
+    reportFailure(version: string): Promise<{
+      bundledVersion: string;
+      activeVersion: string | null;
+      bundleUrl: string | null;
+      latestKnownVersion: string | null;
+      lastCheckedAt: number;
+    }>;
+  };
   browser: {
     attachTab(
       tabId: string,

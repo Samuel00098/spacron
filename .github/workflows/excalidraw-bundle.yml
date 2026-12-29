@@ -1,0 +1,110 @@
+name: Excalidraw Bundle Auto-Publish
+
+# Checks npm daily for a newer stable `@excalidraw/excalidraw` release. When
+# one is available (or when run manually with `force`), builds the standalone
+# Excalidraw bundle + SHA-256 manifest and publishes it to `spacron-releases`
+# under the rolling `excalidraw-latest` tag so installed Spacron apps update
+# Excalidraw automatically without waiting for a full desktop release.
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and republish even if the latest version is already published
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: excalidraw-bundle-publish
+  cancel-in-progress: false
+
+env:
+  RELEASES_REPO: Samuel00098/spacron-releases
+  RELEASE_TAG: excalidraw-latest
+  PROTOCOL_VERSION: '1'
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check npm vs published Excalidraw bundle
+        id: check
+        run: |
+          latest="$(npm view @excalidraw/excalidraw version)"
+          if [[ ! "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected npm version: $latest" >&2
+            exit 1
+          fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+          published=""
+          published_proto=""
+          if manifest="$(curl -fsSL "https://github.com/${RELEASES_REPO}/releases/download/${RELEASE_TAG}/manifest.json" 2>/dev/null)"; then
+            published="$(node -e 'const m = JSON.parse(process.argv[1]); console.log(m.version || "")' "$manifest")"
+            published_proto="$(node -e 'const m = JSON.parse(process.argv[1]); console.log(m.protocolVersion || "")' "$manifest")"
+          fi
+          echo "Published: ${published:-none} (protocol ${published_proto:-none}), npm latest: $latest"
+
+          if [[ "${{ inputs.force }}" == "true" || "$latest" != "$published" || "$published_proto" != "$PROTOCOL_VERSION" ]]; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.check.outputs.should_publish == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        if: steps.check.outputs.should_publish == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies and latest Excalidraw
+        if: steps.check.outputs.should_publish == 'true'
+        env:
+          EXCALIDRAW_VERSION: ${{ steps.check.outputs.latest }}
+        run: |
+          npm ci --legacy-peer-deps
+          npm install --no-save --legacy-peer-deps "@excalidraw/excalidraw@${EXCALIDRAW_VERSION}"
+
+      - name: Build standalone Excalidraw bundle
+        if: steps.check.outputs.should_publish == 'true'
+        run: npm run excalidraw:bundle
+
+      - name: Publish to spacron-releases (excalidraw-latest)
+        if: steps.check.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          EXCALIDRAW_VERSION: ${{ steps.check.outputs.latest }}
+        run: |
+          asset="release/excalidraw/excalidraw-bundle-${EXCALIDRAW_VERSION}.tar.gz"
+          manifest="release/excalidraw/manifest.json"
+          notes="Standalone Excalidraw bundle (${EXCALIDRAW_VERSION}, protocol v${PROTOCOL_VERSION}) for Spacron auto-updates."
+
+          # Keep `excalidraw-latest` marked as a prerelease so electron-updater's
+          # desktop app `latest` release feed never picks it up.
+          if gh release view "$RELEASE_TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$asset" "$manifest" --repo "$RELEASES_REPO" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$RELEASES_REPO" \
+              --prerelease \
+              --title "Excalidraw Bundle v${EXCALIDRAW_VERSION}" \
+              --notes "$notes"
+          else
+            gh release create "$RELEASE_TAG" "$asset" "$manifest" \
+              --repo "$RELEASES_REPO" \
+              --target main \
+              --prerelease \
+              --title "Excalidraw Bundle v${EXCALIDRAW_VERSION}" \
+              --notes "$notes"
+          fi

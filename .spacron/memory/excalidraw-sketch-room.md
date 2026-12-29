@@ -31,3 +31,11 @@ Traps that no single file explains:
 - The room waits for the document (file read / conversion) before mounting the
   canvas; that is deliberate. Mounting early and swapping the scene later would
   need a remount key and a race guard against the first `onChange`.
+- **Self-updating bundle invariants:** `ExcalidrawPanel` mounts a verified
+  downloaded bundle over `spacron-excalidraw://bundle` (`ExcalidrawRemoteCanvas`)
+  when one newer than `__BUNDLED_EXCALIDRAW_VERSION__` (injected by
+  `scripts/build-electron.js`) is installed in `userData/excalidraw`, and falls
+  back to the built-in `ExcalidrawCanvas` on boot error/timeout (`markVersionFailed`).
+  Keep the `excalidraw-latest` tag on `Samuel00098/spacron-releases` marked
+  `--prerelease` in `.github/workflows/excalidraw-bundle.yml` so
+  `electron-updater` never mistakes it for a desktop app release.

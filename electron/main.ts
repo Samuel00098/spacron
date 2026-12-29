@@ -40,6 +40,11 @@ import {
   downloadAndInstallAppUpdate,
   relaunchApp,
 } from './native/updater';
+import {
+  EXCALIDRAW_BUNDLE_SCHEME,
+  ExcalidrawUpdater,
+  resolveBundledExcalidrawVersion,
+} from './native/excalidrawUpdater';
 import { BrowserBounds, BrowserManager, DeviceEmulationParams } from './browser/BrowserManager';
 import { BugRecorder } from './browser/BugRecorder';
 import type { BugAssertion } from '../src/lib/services/bugRecorderTypes';
@@ -70,6 +75,16 @@ protocol.registerSchemesAsPrivileged([
       corsEnabled: true,
       stream: true,
       bypassCSP: false,
+    },
+  },
+  {
+    scheme: EXCALIDRAW_BUNDLE_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
     },
   },
 ]);
@@ -130,7 +145,22 @@ let hasCloseRequestedListeners = false;
 let gotInstanceLock = true;
 let resetting = false;
 let phoneLink: PhoneLinkServer | null = null;
+let excalidrawUpdater: ExcalidrawUpdater | null = null;
+let excalidrawStartupTimer: ReturnType<typeof setTimeout> | null = null;
+let excalidrawPollTimer: ReturnType<typeof setInterval> | null = null;
 let restartForFactoryReset = false;
+
+function getExcalidrawUpdater(): ExcalidrawUpdater {
+  if (!excalidrawUpdater) {
+    excalidrawUpdater = new ExcalidrawUpdater({
+      storageDir: path.join(app.getPath('userData'), 'excalidraw'),
+      bundledVersion: resolveBundledExcalidrawVersion(),
+      manifestUrl: process.env.SPACRON_EXCALIDRAW_MANIFEST_URL || undefined,
+      onUpdated: (status) => emitToRenderer('excalidraw:updated', status),
+    });
+  }
+  return excalidrawUpdater;
+}
 const backgroundRun = new BackgroundRun(() => mainWindow, getSystemAppIcon);
 
 function getPhoneLink(): PhoneLinkServer {
@@ -619,6 +649,13 @@ function registerIpcHandlers(): void {
   ipcMain.handle('spacron:updater:check', () => checkForAppUpdate());
   ipcMain.handle('spacron:updater:downloadAndInstall', () =>
     downloadAndInstallAppUpdate((ev) => emitToRenderer('updater:progress', ev)),
+  );
+
+  // ── Self-updating Excalidraw bundle ──────────────────────────────────────
+  ipcMain.handle('spacron:excalidraw:getStatus', () => getExcalidrawUpdater().getStatus());
+  ipcMain.handle('spacron:excalidraw:checkForUpdate', () => getExcalidrawUpdater().checkAndUpdate());
+  ipcMain.handle('spacron:excalidraw:reportFailure', (_e, version: string) =>
+    getExcalidrawUpdater().markVersionFailed(String(version ?? '')),
   );
 
   // ── Native Chromium In-App Browser (Phase 3 & 4) ─────────────────────────
@@ -1152,6 +1189,31 @@ app.whenReady().then(async () => {
     }
   });
 
+  // Serve verified self-updating Excalidraw bundles strictly from userData.
+  protocol.handle(EXCALIDRAW_BUNDLE_SCHEME, async (request) => {
+    try {
+      const url = new URL(request.url);
+      const filePath = getExcalidrawUpdater().resolveBundleFile(url.pathname);
+      if (!filePath) {
+        return new Response('Not found', { status: 404 });
+      }
+      return net.fetch(pathToFileURL(filePath).toString());
+    } catch {
+      return new Response('Bad request', { status: 400 });
+    }
+  });
+
+  // Check for a newer Excalidraw bundle quietly in the background without
+  // blocking startup; repeat every 6 hours while the app stays open.
+  const EXCALIDRAW_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  excalidrawStartupTimer = setTimeout(() => {
+    excalidrawStartupTimer = null;
+    void getExcalidrawUpdater().checkAndUpdate();
+  }, 8_000);
+  excalidrawPollTimer = setInterval(() => {
+    void getExcalidrawUpdater().checkAndUpdate();
+  }, EXCALIDRAW_CHECK_INTERVAL_MS);
+
   binaryBatcher = new BinaryChannelBatcher((channelId, bytes) => {
     appPages.toChannel('binary', channelId, bytes);
   });
@@ -1276,6 +1338,14 @@ app.on('before-quit', (e) => {
   quitting = true;
   e.preventDefault();
   unregisterAllShortcuts();
+  if (excalidrawStartupTimer) {
+    clearTimeout(excalidrawStartupTimer);
+    excalidrawStartupTimer = null;
+  }
+  if (excalidrawPollTimer) {
+    clearInterval(excalidrawPollTimer);
+    excalidrawPollTimer = null;
+  }
   void phoneLink?.stop();
   backgroundRun.dispose();
   dashEngine?.dispose();

@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { activeProject } from '$lib/stores/workspace';
 import { showToast } from '$lib/stores/notification';
 import { useStore } from '$lib/react/useStore';
+import { getElectronBridge } from '$lib/platform/bridge';
 import {
   convertLegacySketch,
   type LegacySketchState,
@@ -9,6 +10,8 @@ import {
 } from './legacySketchToScene';
 import { readSketchFile, writeSketchFile } from './sketchFile';
 import type { SceneChangeHandler } from './ExcalidrawCanvas';
+import type { ExcalidrawRuntimeStatus } from './excalidrawBundleProtocol';
+import ExcalidrawRemoteCanvas from './ExcalidrawRemoteCanvas';
 import './ExcalidrawPanel.css';
 
 /**
@@ -36,6 +39,12 @@ const LEGACY_V3_KEY = 'soryq_sketch_state_v3';
 const LEGACY_V2_KEY = 'soryq_sketch_state_v2';
 const LEGACY_OWNER_KEY = 'soryq_sketch_legacy_owner_project';
 const AUTOSAVE_DELAY_MS = 600;
+const STALE_UPDATE_CHECK_MS = 30 * 60 * 1000;
+
+type ActiveBundle = {
+  version: string;
+  bundleUrl: string;
+};
 
 const EMPTY_SCENE: PersistedSketchScene = { version: 1, elements: [], files: {} };
 
@@ -134,11 +143,18 @@ export default function ExcalidrawPanel({ onClose }: ExcalidrawPanelProps) {
 
   const [scene, setScene] = useState<PersistedSketchScene | null>(null);
   const [isLightTheme, setIsLightTheme] = useState(appThemeIsLight);
+  const [bundleResolved, setBundleResolved] = useState(false);
+  const [activeBundle, setActiveBundle] = useState<ActiveBundle | null>(null);
+  const [pendingUpdate, setPendingUpdate] = useState<ActiveBundle | null>(null);
 
   // Pending autosave: the latest document, plus the timer that writes it.
   const latestRef = useRef<PersistedSketchScene | null>(null);
+  const currentSceneRef = useRef<PersistedSketchScene | null>(null);
+  const activeBundleRef = useRef<ActiveBundle | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const saveWarningShownRef = useRef(false);
+
+  activeBundleRef.current = activeBundle;
 
   const flush = useCallback((projectKey: string | null, root: string | null) => {
     if (saveTimerRef.current !== null) {
@@ -171,12 +187,14 @@ export default function ExcalidrawPanel({ onClose }: ExcalidrawPanelProps) {
 
     const cached = loadCachedScene(projectId);
     if (!projectId) {
+      currentSceneRef.current = cached.scene;
       setScene(cached.scene);
       return;
     }
 
     // Cache first, so a project with no folder still opens instantly.
     if (!rootPath) {
+      currentSceneRef.current = cached.scene;
       setScene(cached.scene);
       return;
     }
@@ -187,6 +205,7 @@ export default function ExcalidrawPanel({ onClose }: ExcalidrawPanelProps) {
 
       const fileIsNewer = !!fromFile && (fromFile.savedAt ?? 0) > (cached.scene.savedAt ?? 0);
       const chosen = fileIsNewer ? fromFile : cached.scene;
+      currentSceneRef.current = chosen;
       setScene(chosen);
       if (fileIsNewer) writeCache(projectId, chosen);
 
@@ -211,6 +230,46 @@ export default function ExcalidrawPanel({ onClose }: ExcalidrawPanelProps) {
       cancelled = true;
     };
   }, [projectId, rootPath]);
+
+  // Check if a verified self-updated Excalidraw bundle is active, and listen
+  // for background updates finishing while the room is open.
+  useEffect(() => {
+    const bridge = getElectronBridge();
+    const api = bridge?.excalidraw;
+    if (!api) {
+      setBundleResolved(true);
+      return;
+    }
+
+    let cancelled = false;
+    void api
+      .getStatus()
+      .then((status) => {
+        if (cancelled) return;
+        if (status.activeVersion && status.bundleUrl) {
+          setActiveBundle({ version: status.activeVersion, bundleUrl: status.bundleUrl });
+        }
+        setBundleResolved(true);
+        if (!status.lastCheckedAt || Date.now() - status.lastCheckedAt > STALE_UPDATE_CHECK_MS) {
+          void api.checkForUpdate().catch(() => {});
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setBundleResolved(true);
+      });
+
+    const unlisten = bridge.listen('excalidraw:updated', (payload) => {
+      const status = payload as ExcalidrawRuntimeStatus | null;
+      if (!status?.activeVersion || !status.bundleUrl) return;
+      if (activeBundleRef.current?.version === status.activeVersion) return;
+      setPendingUpdate({ version: status.activeVersion, bundleUrl: status.bundleUrl });
+    });
+
+    return () => {
+      cancelled = true;
+      unlisten();
+    };
+  }, []);
 
   // Write the outgoing document before a project switch replaces it.
   useEffect(() => {
@@ -248,8 +307,10 @@ export default function ExcalidrawPanel({ onClose }: ExcalidrawPanelProps) {
 
   const handleChange = useCallback<SceneChangeHandler>(
     (next) => {
+      const snapshot: PersistedSketchScene = { version: 1, ...next };
+      currentSceneRef.current = snapshot;
       if (!projectId) return;
-      latestRef.current = { version: 1, ...next };
+      latestRef.current = snapshot;
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null;
@@ -257,6 +318,31 @@ export default function ExcalidrawPanel({ onClose }: ExcalidrawPanelProps) {
       }, AUTOSAVE_DELAY_MS);
     },
     [projectId, rootPath, flush],
+  );
+
+  const handleApplyUpdate = useCallback(() => {
+    if (!pendingUpdate) return;
+    flush(projectId, rootPath);
+    if (currentSceneRef.current) {
+      setScene({ ...currentSceneRef.current });
+    }
+    setActiveBundle(pendingUpdate);
+    setPendingUpdate(null);
+  }, [pendingUpdate, flush, projectId, rootPath]);
+
+  const handleRemoteFallback = useCallback(
+    (reason: string) => {
+      const failed = activeBundleRef.current;
+      console.warn('[excalidraw] falling back to bundled canvas:', reason);
+      if (currentSceneRef.current) {
+        setScene({ ...currentSceneRef.current });
+      }
+      setActiveBundle(null);
+      if (failed) {
+        void getElectronBridge()?.excalidraw?.reportFailure(failed.version).catch(() => {});
+      }
+    },
+    [],
   );
 
   const placeholder = (
@@ -268,8 +354,18 @@ export default function ExcalidrawPanel({ onClose }: ExcalidrawPanelProps) {
 
   return (
     <div className="excalidraw-room" data-project={projectId ?? undefined} data-theme={theme}>
-      {scene === null ? (
+      {scene === null || !bundleResolved ? (
         placeholder
+      ) : activeBundle ? (
+        <ExcalidrawRemoteCanvas
+          key={`${projectId ?? 'no-project'}:${activeBundle.version}`}
+          bundleUrl={activeBundle.bundleUrl}
+          version={activeBundle.version}
+          initialScene={scene}
+          theme={theme}
+          onChange={handleChange}
+          onFallback={handleRemoteFallback}
+        />
       ) : (
         <Suspense fallback={placeholder}>
           <ExcalidrawCanvas
@@ -281,6 +377,26 @@ export default function ExcalidrawPanel({ onClose }: ExcalidrawPanelProps) {
             onChange={handleChange}
           />
         </Suspense>
+      )}
+      {pendingUpdate && (
+        <div className="excalidraw-update-pill" role="status" aria-live="polite">
+          <span>Excalidraw {pendingUpdate.version} ready</span>
+          <button
+            type="button"
+            className="excalidraw-update-pill-action"
+            onClick={handleApplyUpdate}
+          >
+            Reload
+          </button>
+          <button
+            type="button"
+            className="excalidraw-update-pill-dismiss"
+            onClick={() => setPendingUpdate(null)}
+            aria-label="Dismiss Excalidraw update notice"
+          >
+            ×
+          </button>
+        </div>
       )}
     </div>
   );

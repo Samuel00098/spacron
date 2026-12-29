@@ -12,6 +12,7 @@
     "check:electron": "tsc -p electron/tsconfig.json --noEmit",
     "build": "vite build",
     "build:electron": "node scripts/build-electron.js",
+    "excalidraw:bundle": "node scripts/build-excalidraw-bundle.js",
     "daemon:build": "cargo build --manifest-path src-tauri/Cargo.toml -p spacron-daemon --no-default-features",
     "dev:electron": "node scripts/dev-electron.js",
     "dist:electron": "npm run build && npm run build:electron && electron-builder",

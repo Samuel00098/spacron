@@ -1,4 +1,5 @@
 import esbuild from 'esbuild';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,6 +9,26 @@ const outdir = path.join(root, 'dist-electron');
 
 const watch = process.argv.includes('--watch');
 
+function readBundledExcalidrawVersion() {
+  try {
+    const installedPkg = JSON.parse(
+      fs.readFileSync(path.join(root, 'node_modules', '@excalidraw', 'excalidraw', 'package.json'), 'utf8'),
+    );
+    if (typeof installedPkg.version === 'string' && installedPkg.version) return installedPkg.version;
+  } catch {
+    // Fall back to package.json dependency spec.
+  }
+  try {
+    const rootPkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const spec = rootPkg.dependencies?.['@excalidraw/excalidraw'] ?? '';
+    return spec.replace(/^[\^~>=<\s]+/, '') || '0.18.1';
+  } catch {
+    return '0.18.1';
+  }
+}
+
+const bundledExcalidrawVersion = readBundledExcalidrawVersion();
+
 const shared = {
   bundle: true,
   platform: 'node',
@@ -15,6 +36,9 @@ const shared = {
   format: 'cjs',
   sourcemap: true,
   external: ['electron', 'electron-updater', 'ws', 'bufferutil', 'utf-8-validate'],
+  define: {
+    __BUNDLED_EXCALIDRAW_VERSION__: JSON.stringify(bundledExcalidrawVersion),
+  },
 };
 
 async function build() {
