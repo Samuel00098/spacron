@@ -2,6 +2,7 @@ import type { McpProjectOverrides } from '$lib/services/mcp-controls';
 import { create } from 'zustand';
 import { APP_PAGE } from '$lib/platform/page';
 import type { McpServer } from '$lib/services/mcp-servers';
+import type { CustomAgentModelsMap } from '$lib/services/custom-agent-models';
 import type { ChatAccessMode } from '$lib/types/chat';
 import { DEFAULT_MEDIA_GENERATION, type MediaGenerationSettings } from '$lib/services/media-generation';
 import {
@@ -296,6 +297,8 @@ function createSettingsState() {
     agentWorkspaceTrustOverrides: persistentValue<Record<string, boolean>>('agentWorkspaceTrustOverrides', {}),
     agentStatusHooksEnabled: persistentValue('agentStatusHooksEnabled', true),
     agentAutoGenerateTitles: persistentValue('agentAutoGenerateTitles', false),
+    agentAutoUpdateOnIdle: persistentValue('agentAutoUpdateOnIdle', false),
+    customAgentModels: persistentValue<CustomAgentModelsMap>('customAgentModels', {}),
     agentCodexOwnServer: persistentValue('agentCodexOwnServer', true),
     agentWarnCodexSharedServer: persistentValue('agentWarnCodexSharedServer', true),
     // Failover: move unfinished work off an agent that is running out of usage,
@@ -431,6 +434,8 @@ const defaults: SettingsValues = {
   agentWorkspaceTrustOverrides: {},
   agentStatusHooksEnabled: true,
   agentAutoGenerateTitles: false,
+  agentAutoUpdateOnIdle: false,
+  customAgentModels: {},
   agentCodexOwnServer: true,
   agentWarnCodexSharedServer: true,
   agentFailover: true,
@@ -541,6 +546,8 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
       agentWorkspaceTrustOverrides: 'agentWorkspaceTrustOverrides',
       agentStatusHooksEnabled: 'agentStatusHooksEnabled',
       agentAutoGenerateTitles: 'agentAutoGenerateTitles',
+      agentAutoUpdateOnIdle: 'agentAutoUpdateOnIdle',
+      customAgentModels: 'customAgentModels',
       agentCodexOwnServer: 'agentCodexOwnServer',
       agentWarnCodexSharedServer: 'agentWarnCodexSharedServer',
       agentFailover: 'agentFailover',

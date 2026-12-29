@@ -4,6 +4,7 @@ import {
   __resetModelCatalogForTests,
   cachedModelCatalog,
   claudeCatalogId,
+  invalidateModelCatalog,
   modelCatalogNote,
   modelCatalogStatus,
   rememberModelCatalog,
@@ -44,10 +45,19 @@ describe('model catalog status', () => {
     expect(modelCatalogNote('Codex', status, null)).toContain('last list');
   });
 
-  it('flags a model the account does not offer and an unsupported effort', () => {
+  it('flags a model the account does not offer and an unsupported effort, while allowing custom models', () => {
     const status = modelCatalogStatus('codex', state({ models: [model('a', ['low'])] }));
     expect(selectedModelIssue(status, 'b', null)).toBe('unavailable');
+    expect(selectedModelIssue(status, 'b', null, true)).toBeNull();
     expect(selectedModelIssue(status, 'a', 'high')).toBe('effort-unsupported');
     expect(selectedModelIssue(status, 'a', 'low')).toBeNull();
+  });
+
+  it('invalidates cached catalogs on demand', () => {
+    rememberModelCatalog('codex', [model('a')]);
+    rememberModelCatalog('claude', [model('b')]);
+    invalidateModelCatalog('codex');
+    expect(cachedModelCatalog('codex')).toBeNull();
+    expect(cachedModelCatalog('claude')?.map((m) => m.id)).toEqual(['b']);
   });
 });

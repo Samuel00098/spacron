@@ -1,8 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
-import { get } from '$lib/stores/storeCompat';
+import { get, writable } from '$lib/stores/storeCompat';
 import { runEmbeddedCommand } from '$lib/stores/embeddedRun';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { remoteTarget } from '$lib/stores/remoteWorkspace';
+import { customAgentModels } from '$lib/stores/settings';
+import { customModelsForAgent, hasCustomModel, mergeCustomAgentModels } from './custom-agent-models';
+import { bumpModelCatalogVersion } from './structured-chat/model-catalog';
 import {
   getAgentProviderCapabilities,
   getLiveAgentModelCommand,
@@ -23,6 +26,13 @@ const CATALOGUE_TTL_MS = 10 * 60_000;
 const catalogueCache = new Map<string, { at: number; models: Promise<AgentProviderModel[]> }>();
 /** The settled lists behind `catalogueCache`, readable without awaiting. */
 const settledCatalogues = new Map<string, AgentProviderModel[]>();
+/** Increments whenever a live catalogue settles or is invalidated, so open pickers update automatically. */
+export const liveAgentModelsVersion = writable(0);
+
+function bumpVersion(): void {
+  liveAgentModelsVersion.update((v) => v + 1);
+  bumpModelCatalogVersion();
+}
 
 /**
  * The last list each CLI reported, kept across restarts so a picker opens
@@ -48,6 +58,22 @@ function persist(key: string, models: AgentProviderModel[]): void {
   }
 }
 
+function unpersist(key?: string): void {
+  try {
+    if (!key) {
+      localStorage.removeItem(PERSISTED_KEY);
+      return;
+    }
+    const existing = readPersisted();
+    if (key in existing) {
+      delete existing[key];
+      localStorage.setItem(PERSISTED_KEY, JSON.stringify(existing));
+    }
+  } catch {
+    // Storage unavailable.
+  }
+}
+
 type ModelHost = 'local' | `box:${string}`;
 
 function catalogueKey(provider: string, host?: ModelHost): string {
@@ -60,8 +86,12 @@ function catalogueKey(provider: string, host?: ModelHost): string {
  * pair it with `loadLiveAgentProviderModels` to warm the cache.
  */
 export function peekLiveAgentProviderModels(command: string): AgentProviderModel[] | null {
-  const key = catalogueKey(getAgentProviderCapabilities(command).provider);
-  return settledCatalogues.get(key) ?? readPersisted()[key] ?? null;
+  const provider = getAgentProviderCapabilities(command).provider;
+  const key = catalogueKey(provider);
+  const live = settledCatalogues.get(key) ?? readPersisted()[key] ?? null;
+  const custom = customModelsForAgent(get(customAgentModels), command);
+  if (!live) return custom.length ? mergeCustomAgentModels([], custom) : null;
+  return custom.length ? mergeCustomAgentModels(live, custom) : live;
 }
 
 /** Ask the selected CLI for its current account/configured model list. */
@@ -79,6 +109,7 @@ export function loadLiveAgentProviderModels(command: string, host?: ModelHost): 
       if (list.length) {
         settledCatalogues.set(key, list);
         persist(key, list);
+        bumpVersion();
       } else if (catalogueCache.get(key)?.models === models) catalogueCache.delete(key);
     },
     () => { if (catalogueCache.get(key)?.models === models) catalogueCache.delete(key); },
@@ -100,6 +131,58 @@ export function freshLiveAgentProviderModels(command: string, force = false, hos
   if (force) catalogueCache.delete(key);
   void loadLiveAgentProviderModels(command, host);
   return catalogueCache.get(key)?.models ?? Promise.resolve([]);
+}
+
+/**
+ * Forget cached live catalogues for one agent (or all agents when omitted) so
+ * the next read or background refresh pulls fresh models from the CLI.
+ */
+export function invalidateLiveAgentProviderModels(command?: string, host?: ModelHost): void {
+  if (!command) {
+    catalogueCache.clear();
+    settledCatalogues.clear();
+    unpersist();
+    bumpVersion();
+    return;
+  }
+  const provider = getAgentProviderCapabilities(command).provider;
+  const key = catalogueKey(provider, host);
+  catalogueCache.delete(key);
+  settledCatalogues.delete(key);
+  unpersist(key);
+  bumpVersion();
+}
+
+/**
+ * Invalidate cached models for an updated CLI and trigger a fresh background
+ * probe so newly shipped models appear immediately without waiting for TTL.
+ */
+export async function refreshUpdatedAgentModels(command: string): Promise<AgentProviderModel[]> {
+  const normalized = command === 'antigravity-runtime' ? 'agy' : command;
+  invalidateLiveAgentProviderModels(normalized);
+  try {
+    const { invalidateModelCatalog } = await import('./structured-chat/model-catalog');
+    const { structuredChatAgentFor } = await import('./structured-chat/panes');
+    const agent = structuredChatAgentFor(normalized);
+    if (agent) invalidateModelCatalog(agent);
+  } catch {
+    // Structured chat module unavailable in narrow test environments.
+  }
+  if (!isChatAgentProvider(normalized)) return [];
+  try {
+    return await freshLiveAgentProviderModels(normalized, true);
+  } catch {
+    return [];
+  }
+}
+
+/** Force-refresh live model catalogues for all given installed CLI commands. */
+export async function refreshAllLiveAgentProviderModels(commands: Iterable<string>): Promise<number> {
+  const targets = [...new Set([...commands].filter((command) => isChatAgentProvider(command)))];
+  const results = await Promise.allSettled(
+    targets.map((command) => refreshUpdatedAgentModels(command)),
+  );
+  return results.filter((entry) => entry.status === 'fulfilled' && entry.value.length > 0).length;
 }
 
 /**
@@ -183,8 +266,9 @@ export function sanitizeLaunchSelection(
   const dropped: string[] = [];
   const capabilities = getAgentProviderCapabilities(command);
   const catalogue = peekLiveAgentProviderModels(command);
+  const isCustom = hasCustomModel(get(customAgentModels), command, model);
   let safeModel = model;
-  if (safeModel && catalogue && !catalogue.some((entry) => entry.id === safeModel)) {
+  if (safeModel && !isCustom && catalogue && !catalogue.some((entry) => entry.id === safeModel)) {
     dropped.push(`model "${safeModel}"`);
     safeModel = null;
   }

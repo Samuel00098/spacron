@@ -2,6 +2,7 @@ import type { McpProjectOverrides } from '$lib/services/mcp-controls';
 import { writable, derived, get } from '$lib/stores/storeCompat';
 import { useSettingsStore } from './zustand/settings';
 import type { McpServer } from '$lib/services/mcp-servers';
+import type { CustomAgentModelsMap } from '$lib/services/custom-agent-models';
 import type { ChatAccessMode as ChatAccessModeType } from '$lib/types/chat';
 import { DEFAULT_MEDIA_GENERATION, type MediaGenerationSettings } from '$lib/services/media-generation';
 import type { BrowserSearchEngine } from '$lib/services/browser-search';
@@ -205,6 +206,12 @@ export const agentStatusHooksEnabled = persistentWritable('agentStatusHooksEnabl
 // Give an agent pane a stable title from its first prompt until the user or CLI
 // supplies a more specific title.
 export const agentAutoGenerateTitles = persistentWritable('agentAutoGenerateTitles', false);
+// Automatically install available CLI updates in the background when the
+// target agent has no open terminals, active chats, or running local bots.
+export const agentAutoUpdateOnIdle = persistentWritable('agentAutoUpdateOnIdle', false);
+// User-added custom model slugs per agent command, merged into live pickers
+// and preserved through launch sanitization.
+export const customAgentModels = persistentWritable<CustomAgentModelsMap>('customAgentModels', {});
 // Keep Codex's app-server attached to its terminal on Windows. Codex's shared
 // daemon can launch commands outside the terminal and open extra console windows.
 export const agentCodexOwnServer = persistentWritable('agentCodexOwnServer', true);

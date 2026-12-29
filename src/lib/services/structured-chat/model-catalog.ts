@@ -9,6 +9,14 @@
  * if it were the real one.
  */
 import type { StructuredChatState, StructuredModel } from './provider';
+import { writable } from '$lib/stores/storeCompat';
+
+/** Increments whenever any live or structured model catalog settles or is invalidated. */
+export const modelCatalogVersion = writable(0);
+
+export function bumpModelCatalogVersion(): void {
+  modelCatalogVersion.update((v) => v + 1);
+}
 
 export type ModelCatalogStatus =
   | { kind: 'loading' }
@@ -53,11 +61,24 @@ export function rememberModelCatalog(agent: string, models: readonly StructuredM
   if (prev && prev.length === models.length && prev.every((m, i) => m.id === models[i].id && m.efforts.join() === models[i].efforts.join())) return;
   memory.set(agent, models.slice());
   save();
+  bumpModelCatalogVersion();
 }
 
 export function cachedModelCatalog(agent: string): StructuredModel[] | null {
   load();
   return memory.get(agent) ?? null;
+}
+
+/** Drop the saved structured catalog for one agent (or all agents when omitted). */
+export function invalidateModelCatalog(agent?: string): void {
+  load();
+  if (!agent) {
+    memory.clear();
+  } else {
+    memory.delete(agent);
+  }
+  save();
+  bumpModelCatalogVersion();
 }
 
 export function modelCatalogStatus(agent: string, state: StructuredChatState | null): ModelCatalogStatus {
@@ -87,10 +108,15 @@ export function claudeCatalogId(models: readonly { id: string }[], id: string | 
 }
 
 /** Whether the selected model and effort are valid against a loaded catalog. */
-export function selectedModelIssue(status: ModelCatalogStatus, model: string | null, effort: string | null): ModelIssue {
+export function selectedModelIssue(
+  status: ModelCatalogStatus,
+  model: string | null,
+  effort: string | null,
+  isCustomModel = false,
+): ModelIssue {
   if (status.kind !== 'loaded' || !model) return null;
   const entry = status.models.find((candidate) => candidate.id === model);
-  if (!entry) return 'unavailable';
+  if (!entry) return isCustomModel ? null : 'unavailable';
   if (effort && entry.efforts.length && !entry.efforts.includes(effort)) return 'effort-unsupported';
   return null;
 }

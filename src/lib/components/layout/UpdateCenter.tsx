@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { useUpdaterStore } from '$lib/stores/zustand/updater';
+import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { agentUpdates, checkAgentUpdates, installAgentUpdate } from '$lib/stores/agentUpdates';
 import { usageState } from '$lib/stores/usage';
 import { openChangelogPage } from '$lib/services/changelog';
@@ -19,6 +20,7 @@ export default function UpdateCenter() {
   const progress = useUpdaterStore((s) => s.updateProgress);
   const downloaded = useUpdaterStore((s) => s.updateDownloaded);
   const installOnLaunch = useUpdaterStore((s) => s.installOnLaunch);
+  const autoUpdateOnIdle = useSettingsStore((s) => s.agentAutoUpdateOnIdle);
   const agents = useStore(agentUpdates);
   const usage = useStore(usageState);
 
@@ -288,6 +290,20 @@ export default function UpdateCenter() {
 
           {unsupported.length > 0 && (
             <div className="update-center-agents">Update outside Spacron for {unsupported.map(d => d.name).join(', ')}.</div>
+          )}
+
+          <label className="update-center-idle-toggle">
+            <input
+              type="checkbox"
+              checked={autoUpdateOnIdle}
+              onChange={(event) => useSettingsStore.getState().__set('agentAutoUpdateOnIdle', event.target.checked)}
+            />
+            <span>Auto-update agent CLIs when idle</span>
+          </label>
+          {agents.lastAutoUpdated && (
+            <div className="update-center-more">
+              Auto-updated {agents.lastAutoUpdated.name} to {agents.lastAutoUpdated.to}.
+            </div>
           )}
           <div className="update-center-foot">
             {update && (

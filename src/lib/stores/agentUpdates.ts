@@ -3,6 +3,7 @@ import { writable, get } from '$lib/stores/storeCompat';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime } from '$lib/utils/tauri';
 import { usageState } from '$lib/stores/usage';
+import { agentAutoUpdateOnIdle } from '$lib/stores/settings';
 import { showToast } from '$lib/stores/notification';
 import { explainError } from '$lib/utils/explainError';
 import { agentExecutable } from '$lib/services/orchestrator/agent-rules-file';
@@ -47,6 +48,14 @@ interface NoticeState {
   failures: Failure[];
 }
 
+export interface AutoUpdateRecord {
+  command: string;
+  name: string;
+  from: string;
+  to: string;
+  at: number;
+}
+
 export interface AgentUpdatesState {
   /** Installs with a supported updater; a missing command means "not ours to update". */
   byCommand: Record<string, AgentUpdateInfo>;
@@ -56,6 +65,7 @@ export interface AgentUpdatesState {
   checking: boolean;
   lastCheckedAt: number;
   checkFailed?: boolean;
+  lastAutoUpdated?: AutoUpdateRecord | null;
 }
 
 const NOTICE_KEY = 'spacron.agentUpdateNotices';
@@ -202,6 +212,69 @@ export function refreshAgentUpdatesIfStale(): void {
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let idleSweepTimer: ReturnType<typeof setInterval> | null = null;
+let autoSweepRunning = false;
+/**
+ * Versions whose automatic idle install failed, keyed by command -> latest.
+ * Prevents background loops from retrying the same broken release every tick
+ * while still allowing a newer release or a manual click to retry immediately.
+ */
+const autoUpdateFailedVersion = new Map<string, string>();
+
+const IDLE_SWEEP_INTERVAL_MS = 60 * 1000;
+
+export function __resetIdleAutoUpdateForTests(): void {
+  autoUpdateFailedVersion.clear();
+  autoSweepRunning = false;
+}
+
+async function refreshModelsAfterUpgrade(command: string): Promise<void> {
+  try {
+    const { refreshUpdatedAgentModels } = await import('$lib/services/live-agent-models');
+    await refreshUpdatedAgentModels(command);
+  } catch {
+    // Non-fatal: the next model picker open will still refresh on demand.
+  }
+}
+
+/**
+ * Install any available agent CLI updates whose sessions are completely idle.
+ * Runs sequentially (shared package manager prefix) and silently skips busy
+ * agents or versions that already failed automatic installation.
+ */
+export async function runIdleAutoUpdateSweep(): Promise<string[]> {
+  if (!isTauriRuntime() || !get(agentAutoUpdateOnIdle) || autoSweepRunning) return [];
+  const snapshot = get(agentUpdates);
+  if (snapshot.updating.length > 0) return [];
+
+  const candidates = Object.values(snapshot.byCommand).filter((info) => {
+    if (!info.updateAvailable || !info.latest) return false;
+    if (snapshot.updating.includes(info.command) || snapshot.waiting?.includes(info.command)) return false;
+    if (autoUpdateFailedVersion.get(info.command) === info.latest) return false;
+    return true;
+  });
+  if (!candidates.length) return [];
+
+  autoSweepRunning = true;
+  const installed: string[] = [];
+  try {
+    for (const info of candidates) {
+      if (!get(agentAutoUpdateOnIdle)) break;
+      const current = get(agentUpdates);
+      if (current.updating.length > 0) break;
+      const latestInfo = updateFor(current, info.command);
+      if (!latestInfo || !latestInfo.latest) continue;
+      if (autoUpdateFailedVersion.get(info.command) === latestInfo.latest) continue;
+      const busy = await runningSessionsOf(info.command);
+      if (busy > 0) continue;
+      const ok = await installAgentUpdate(info.command, { automatic: true });
+      if (ok) installed.push(info.command);
+    }
+  } finally {
+    autoSweepRunning = false;
+  }
+  return installed;
+}
 
 async function syncRuntime() {
   try {
@@ -219,6 +292,7 @@ export function startAgentUpdateChecks(): () => void {
   let stopped = false;
   let previous = '';
   let unsubscribe: (() => void) | undefined;
+  let unsubscribeAutoUpdate: (() => void) | undefined;
   let pending = false;
   let checking = false;
   async function maintain(force = false) {
@@ -228,7 +302,10 @@ export function startAgentUpdateChecks(): () => void {
       return;
     }
     const state = get(agentUpdates);
-    if (!force && !state.checkFailed && state.lastCheckedAt && Date.now() - state.lastCheckedAt < STALE_AFTER_MS) return;
+    if (!force && !state.checkFailed && state.lastCheckedAt && Date.now() - state.lastCheckedAt < STALE_AFTER_MS) {
+      if (get(agentAutoUpdateOnIdle)) void runIdleAutoUpdateSweep();
+      return;
+    }
     checking = true;
     try {
       // A scan in progress may have started before detection found a new agent.
@@ -239,6 +316,9 @@ export function startAgentUpdateChecks(): () => void {
       if (checked.checkFailed) return;
       if (checked.byCommand['antigravity-runtime'] || checked.byCommand.agy) {
         await syncRuntime();
+      }
+      if (!stopped && get(agentAutoUpdateOnIdle)) {
+        await runIdleAutoUpdateSweep();
       }
     } catch (error) {
       console.warn('[agent-updates] maintenance failed', error);
@@ -259,18 +339,27 @@ export function startAgentUpdateChecks(): () => void {
       previous = key;
       void maintain(true);
     });
+    unsubscribeAutoUpdate = agentAutoUpdateOnIdle.subscribe((enabled) => {
+      if (enabled && !stopped) void runIdleAutoUpdateSweep();
+    });
     window.addEventListener('focus', resume);
     window.addEventListener('online', reconnect);
   }, FIRST_CHECK_DELAY_MS);
   timer = setInterval(() => void maintain(true), CHECK_INTERVAL_MS);
+  idleSweepTimer = setInterval(() => {
+    if (!stopped && get(agentAutoUpdateOnIdle)) void runIdleAutoUpdateSweep();
+  }, IDLE_SWEEP_INTERVAL_MS);
   return () => {
     stopped = true;
     clearTimeout(first);
     unsubscribe?.();
+    unsubscribeAutoUpdate?.();
     window.removeEventListener('focus', resume);
     window.removeEventListener('online', reconnect);
     if (timer) clearInterval(timer);
     timer = null;
+    if (idleSweepTimer) clearInterval(idleSweepTimer);
+    idleSweepTimer = null;
   };
 }
 
@@ -316,15 +405,26 @@ async function runningSessionsOf(command: string): Promise<number> {
  * Install the update behind `command` in a hidden process. The agent is greyed
  * out everywhere while it runs; the result lands as a toast, and a failure
  * also as an inbox notice.
+ *
+ * When `options.automatic` is true (idle CLI auto-update), busy agents are
+ * silently skipped for a later sweep instead of queuing a waiting toast, and a
+ * failed version is remembered so background checks don't retry it in a loop.
  */
-export async function installAgentUpdate(command: string): Promise<void> {
+export async function installAgentUpdate(
+  command: string,
+  options?: { automatic?: boolean },
+): Promise<boolean> {
+  const automatic = Boolean(options?.automatic);
   const state = get(agentUpdates);
-  if (state.updating.includes(command) || state.waiting?.includes(command) || !updateFor(state, command)) return;
+  const targetInfo = updateFor(state, command);
+  if (state.updating.includes(command) || state.waiting?.includes(command) || !targetInfo) return false;
+  if (!automatic) autoUpdateFailedVersion.delete(command);
   const name = agentName(command);
   const running = await runningSessionsOf(command);
   const current = get(agentUpdates);
-  if (current.updating.includes(command) || current.waiting?.includes(command) || !updateFor(current, command)) return;
+  if (current.updating.includes(command) || current.waiting?.includes(command) || !updateFor(current, command)) return false;
   if (running || current.updating.length) {
+    if (automatic) return false;
     agentUpdates.update(s => ({ ...s, waiting: [...(s.waiting ?? []), command] }));
     showToast(
       running
@@ -342,10 +442,11 @@ export async function installAgentUpdate(command: string): Promise<void> {
       await installAgentUpdate(command);
     };
     setTimeout(retry, 2000);
-    return;
+    return false;
   }
 
   agentUpdates.update((s) => ({ ...s, updating: [...s.updating, command] }));
+  let succeeded = false;
   try {
     const result = await invoke<{ package: string; from: string; to: string; warning?: string }>(
       'agent_update_install',
@@ -355,14 +456,30 @@ export async function installAgentUpdate(command: string): Promise<void> {
       await syncRuntime();
     }
     const changed = result.from !== result.to;
+    autoUpdateFailedVersion.delete(command);
+    succeeded = true;
+    if (changed) {
+      void refreshModelsAfterUpgrade(command);
+      if (automatic) {
+        agentUpdates.update((s) => ({
+          ...s,
+          lastAutoUpdated: { command, name, from: result.from, to: result.to, at: Date.now() },
+        }));
+      }
+    }
     if (result.warning) {
       // The CLI moved but a companion (Codex's daemon) did not: say so, and
       // keep the toast up until it is read, since sessions still run the old one.
       const [summary, hint, ...raw] = result.warning.split('\n');
       showToast(summary, 'warning', 0, true, undefined, { hint, details: raw.join('\n') || undefined });
     } else if (changed) {
-      showToast(`${name} updated to ${result.to}.`, 'success', 5000, true);
-    } else {
+      showToast(
+        automatic ? `${name} auto-updated to ${result.to}.` : `${name} updated to ${result.to}.`,
+        'success',
+        5000,
+        true,
+      );
+    } else if (!automatic) {
       showToast(`${name} is already up to date (${result.to}).`, 'success', 5000, true);
     }
     agentUpdateNotices.update((n) => ({
@@ -371,6 +488,9 @@ export async function installAgentUpdate(command: string): Promise<void> {
     }));
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
+    if (automatic && targetInfo.latest) {
+      autoUpdateFailedVersion.set(command, targetInfo.latest);
+    }
     showToast(`${name} could not be updated. Details are in your inbox.`, 'error', 7000, true);
     agentUpdateNotices.update((n) => ({
       ...n,
@@ -383,6 +503,7 @@ export async function installAgentUpdate(command: string): Promise<void> {
     agentUpdates.update((s) => ({ ...s, updating: s.updating.filter((c) => c !== command) }));
     await checkAgentUpdates(true);
   }
+  return succeeded;
 }
 
 // ─── Inbox ───────────────────────────────────────────────────────────────────

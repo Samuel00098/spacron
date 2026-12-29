@@ -159,3 +159,20 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.titlebar .update-center-idle-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.titlebar .update-center-idle-toggle input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}

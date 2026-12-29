@@ -3,6 +3,15 @@ import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { useStore } from '$lib/react/useStore';
 import { favouriteAgentCommands, isFavouriteAgent, toggleFavouriteAgent } from '$lib/stores/agentFavourites';
 import { favouriteModels, isFavouriteModel, sortModelsByFavourite, toggleFavouriteModel } from '$lib/stores/modelFavourites';
+import { customAgentModels } from '$lib/stores/settings';
+import {
+  addCustomAgentModel,
+  customModelsForAgent,
+  hasCustomModel,
+  mergeCustomAgentModels,
+  normalizeCustomModelSlug,
+  removeCustomAgentModel,
+} from '$lib/services/custom-agent-models';
 import { openAgentInstallDocs } from '$lib/services/agent-install';
 import type { AgentProviderModel } from '$lib/services/agent-provider-catalogue';
 import type { ModelToggleId, ModelToggleSpec } from '$lib/services/model-toggles';
@@ -15,7 +24,7 @@ import {
   useStructuredAgentCatalog,
   useTerminalAgentCatalog,
 } from '$lib/services/structured-chat/agent-catalog';
-import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
+import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, modelCatalogVersion, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { commandForStructuredAgent, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import type { StructuredChatState } from '$lib/services/structured-chat/provider';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
@@ -141,6 +150,8 @@ export default function StructuredAgentModelPicker({
   const terminalCatalog = useTerminalAgentCatalog();
   useStore(favouriteAgentCommands);
   const pins = useStore(favouriteModels);
+  const customModelsMap = useStore(customAgentModels);
+  const liveCatalogVersion = useStore(modelCatalogVersion);
 
   const wasOpenRef = useRef(false);
   useEffect(() => {
@@ -240,8 +251,9 @@ export default function StructuredAgentModelPicker({
   );
   const terminalModels = useMemo(() => {
     if (!previewTerminalEntry) return [];
-    const list = probedTerminalModels[previewTerminalEntry.command]
+    const rawList = probedTerminalModels[previewTerminalEntry.command]
       ?? peekTerminalAgentModels(previewTerminalEntry.command);
+    const list = mergeCustomAgentModels(rawList, customModelsForAgent(customModelsMap, previewTerminalEntry.command));
     const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
     const cleaned = list.filter((m) => m.id !== 'default');
     if (!terms.length) return cleaned;
@@ -249,7 +261,7 @@ export default function StructuredAgentModelPicker({
       const fields = [modelName(m), m.label, m.id, previewTerminalEntry.name, previewTerminalEntry.command].join(' ').toLowerCase();
       return terms.every((term) => fields.includes(term));
     });
-  }, [previewTerminalEntry, probedTerminalModels, query]);
+  }, [previewTerminalEntry, probedTerminalModels, query, customModelsMap, liveCatalogVersion]);
   const matchingTerminalAgents = useMemo(() => {
     const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
     if (!terms.length || previewTerminalEntry || !onSelectTerminal) return [];
@@ -261,16 +273,18 @@ export default function StructuredAgentModelPicker({
 
   const activeModels = useMemo(() => {
     const resolved = resolveStructuredAgentModels(activeAgent, liveState);
-    return resolved.length ? resolved : (probedModels[activeAgent] ?? []);
-  }, [activeAgent, liveState, probedModels]);
+    const base = resolved.length ? resolved : (probedModels[activeAgent] ?? []);
+    return mergeCustomAgentModels(base, customModelsForAgent(customModelsMap, commandForStructuredAgent(activeAgent)));
+  }, [activeAgent, liveState, probedModels, customModelsMap, liveCatalogVersion]);
 
   const previewEntry = catalog.find((item) => item.agent === previewAgent) ?? activeEntry;
   const previewModels = useMemo(() => {
-    const list = previewAgent === activeAgent && liveState?.models.length && liveState.status !== 'starting'
+    const raw = previewAgent === activeAgent && liveState?.models.length && liveState.status !== 'starting'
       ? activeModels
       : probedModels[previewAgent] ?? (previewAgent === activeAgent ? activeModels : resolveStructuredAgentModels(previewAgent, null));
+    const list = mergeCustomAgentModels(raw, customModelsForAgent(customModelsMap, commandForStructuredAgent(previewAgent)));
     return sortModelsByFavourite(list, commandForStructuredAgent(previewAgent));
-  }, [previewAgent, activeAgent, activeModels, liveState, probedModels, pins]);
+  }, [previewAgent, activeAgent, activeModels, liveState, probedModels, pins, customModelsMap, liveCatalogVersion]);
 
   // Search and favorites span known catalogs without starting other CLI sessions.
   const filteredModels = useMemo(() => {
@@ -278,9 +292,10 @@ export default function StructuredAgentModelPicker({
     const all = terms.length > 0 || pinnedOnly;
     const sources = all ? installedAgents : previewEntry ? [previewEntry] : [];
     return sources.flatMap(({ agent, command, name }) => {
-      const models = agent === previewAgent ? previewModels
+      const rawModels = agent === previewAgent ? previewModels
         : agent === activeAgent ? activeModels
         : probedModels[agent] ?? resolveStructuredAgentModels(agent, null);
+      const models = mergeCustomAgentModels(rawModels, customModelsForAgent(customModelsMap, command));
       // Keep the persisted key for unpinning when Claude switches between a
       // family alias and a versioned runtime ID. Never merge distinct versions.
       const aliases = new Map<string, string>();
@@ -303,7 +318,7 @@ export default function StructuredAgentModelPicker({
         return [{ model, agent, command, name, fav, pinId, rank }];
       });
     }).sort((a, b) => b.rank - a.rank);
-  }, [query, pinnedOnly, installedAgents, previewEntry, previewAgent, previewModels, activeAgent, activeModels, probedModels, pins]);
+  }, [query, pinnedOnly, installedAgents, previewEntry, previewAgent, previewModels, activeAgent, activeModels, probedModels, pins, customModelsMap, liveCatalogVersion]);
   const collapsedModels = query.trim() ? filteredModels : filteredModels.filter(({ model, fav }) =>
     fav || model.id === activeModel || !/\b(?:legacy|deprecated)\b/i.test(model.label + ' ' + (model.description ?? '')));
 
@@ -345,9 +360,35 @@ export default function StructuredAgentModelPicker({
   const catalogStatus = previewAgent === activeAgent && liveState
     ? modelCatalogStatus(activeAgent, liveState)
     : null;
+  const activeIsCustom = hasCustomModel(customModelsMap, commandForStructuredAgent(activeAgent), selectedId);
   const catalogNote = catalogStatus && !(catalogStatus.kind === 'loading' && visibleModels.length)
-    ? modelCatalogNote(activeEntry?.name ?? activeAgent, catalogStatus, selectedModelIssue(catalogStatus, selectedId, activeEffort === 'default' ? null : activeEffort))
+    ? modelCatalogNote(activeEntry?.name ?? activeAgent, catalogStatus, selectedModelIssue(catalogStatus, selectedId, activeEffort === 'default' ? null : activeEffort, activeIsCustom))
     : null;
+
+  const customSlugCandidate = useMemo(() => {
+    const slug = normalizeCustomModelSlug(query);
+    if (!slug) return null;
+    if (previewTerminalEntry) {
+      const exists = terminalModels.some((m) => m.id.toLowerCase() === slug.toLowerCase());
+      return exists ? null : slug;
+    }
+    if (!previewEntry?.installed) return null;
+    const exists = previewModels.some((m) => m.id.toLowerCase() === slug.toLowerCase());
+    return exists ? null : slug;
+  }, [query, previewTerminalEntry, terminalModels, previewEntry, previewModels]);
+
+  function addAndSelectCustomModel(slug: string) {
+    if (previewTerminalEntry) {
+      customAgentModels.update((map) => addCustomAgentModel(map, previewTerminalEntry.command, slug)?.next ?? map);
+      setQuery('');
+      pickTerminalAgent(previewTerminalEntry.command, slug, null);
+      return;
+    }
+    if (!previewEntry) return;
+    customAgentModels.update((map) => addCustomAgentModel(map, previewEntry.command, slug)?.next ?? map);
+    setQuery('');
+    pickAgentModel(previewEntry.agent, { id: slug, label: slug, description: 'Custom model' });
+  }
 
   function pickAgentModel(targetAgent: StructuredChatAgent, model: AgentProviderModel | null) {
     const efforts = (model?.reasoningEfforts ?? []).filter((e) => e !== 'default');
@@ -643,21 +684,52 @@ export default function StructuredAgentModelPicker({
                       <small>Open in terminal</small>
                     </button>
                   </div>
-                  {terminalModels.map((model) => (
-                    <div key={`tmodel:${model.id}`} className="structured-model-row-wrap">
+                  {terminalModels.map((model) => {
+                    const isCustom = hasCustomModel(customModelsMap, previewTerminalEntry.command, model.id);
+                    return (
+                      <div key={`tmodel:${model.id}`} className="structured-model-row-wrap">
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={false}
+                          className="structured-model-row"
+                          onClick={() => pickTerminalAgent(previewTerminalEntry.command, model.id, null)}
+                        >
+                          <AgentBrandMark command={previewTerminalEntry.command} name={previewTerminalEntry.name} className="structured-model-icon" />
+                          <span className="structured-model-label" title={[model.label, model.id, model.description].filter(Boolean).join('\n')}>{modelName(model)}</span>
+                          <small>{isCustom ? 'Custom' : 'Terminal'}</small>
+                        </button>
+                        {isCustom && (
+                          <button
+                            type="button"
+                            className="structured-star-btn structured-custom-remove-btn"
+                            aria-label={`Remove custom model ${model.id}`}
+                            title="Remove custom model"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              customAgentModels.update((map) => removeCustomAgentModel(map, previewTerminalEntry.command, model.id));
+                            }}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {customSlugCandidate && (
+                    <div className="structured-model-row-wrap">
                       <button
                         type="button"
                         role="option"
                         aria-selected={false}
-                        className="structured-model-row"
-                        onClick={() => pickTerminalAgent(previewTerminalEntry.command, model.id, null)}
+                        className="structured-model-row structured-custom-add-row"
+                        onClick={() => addAndSelectCustomModel(customSlugCandidate)}
                       >
-                        <AgentBrandMark command={previewTerminalEntry.command} name={previewTerminalEntry.name} className="structured-model-icon" />
-                        <span className="structured-model-label" title={[model.label, model.id, model.description].filter(Boolean).join('\n')}>{modelName(model)}</span>
-                        <small>Terminal</small>
+                        <span className="structured-model-label">Use custom model “{customSlugCandidate}”</span>
+                        <small>+ Save</small>
                       </button>
                     </div>
-                  ))}
+                  )}
                   {loadingTerminalCommand === previewTerminalEntry.command && terminalModels.length === 0 && (
                     <div className="structured-model-status">Checking {previewTerminalEntry.name} models…</div>
                   )}
@@ -666,8 +738,9 @@ export default function StructuredAgentModelPicker({
               <div className="structured-model-list" role="listbox" aria-label="Models">
                 {visibleModels.map(({ model, agent, command, name, fav, pinId }, index) => {
                   const selected = agent === effectiveAgent && model.id === effectiveSelectedId;
+                  const isCustom = hasCustomModel(customModelsMap, command, model.id);
                   return (
-                    <div key={agent + ':' + model.id} className={`structured-model-row-wrap${selected ? ' selected' : ''}`}>
+                    <div key={agent + ':' + model.id} className={`structured-model-row-wrap${selected ? ' selected' : ''}${isCustom ? ' is-custom' : ''}`}>
                       <button
                         type="button"
                         role="option"
@@ -678,9 +751,23 @@ export default function StructuredAgentModelPicker({
                         <AgentBrandMark command={command} name={name} className="structured-model-icon" />
                         <span className="structured-model-label" title={[model.label, model.id, model.description].filter(Boolean).join('\n')}>{modelName(model)}</span>
                         {selected && <span aria-hidden="true">&#10003;</span>}
-                        {agent === 'opencode' && <small>{providerName(model.id)}</small>}
+                        {isCustom ? <small className="structured-custom-badge">Custom</small> : agent === 'opencode' && <small>{providerName(model.id)}</small>}
                         {index < 9 && <kbd>{formatShortcutLabel(`Ctrl+${index + 1}`)}</kbd>}
                       </button>
+                      {isCustom && (
+                        <button
+                          type="button"
+                          className="structured-custom-remove-btn"
+                          aria-label={`Remove custom model ${model.id}`}
+                          title="Remove custom model"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            customAgentModels.update((map) => removeCustomAgentModel(map, command, model.id));
+                          }}
+                        >
+                          ×
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={`structured-star-btn${fav ? ' pinned' : ''}`}
@@ -696,6 +783,22 @@ export default function StructuredAgentModelPicker({
                     </div>
                   );
                 })}
+
+                {customSlugCandidate && previewEntry && (
+                  <div className="structured-model-row-wrap">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="structured-model-row structured-custom-add-row"
+                      onClick={() => addAndSelectCustomModel(customSlugCandidate)}
+                    >
+                      <AgentBrandMark command={previewEntry.command} name={previewEntry.name} className="structured-model-icon" />
+                      <span className="structured-model-label">Use custom model “{customSlugCandidate}”</span>
+                      <small>+ Save</small>
+                    </button>
+                  </div>
+                )}
 
                 {matchingTerminalAgents.map((entry) => (
                   <div key={`match-term:${entry.command}`} className="structured-model-row-wrap">
@@ -722,7 +825,7 @@ export default function StructuredAgentModelPicker({
                 {pinnedOnly && !query.trim() && !filteredModels.length && (
                   <div className="structured-model-status">No pinned models.</div>
                 )}
-                {filteredModels.length === 0 && matchingTerminalAgents.length === 0 && query.trim() && (
+                {filteredModels.length === 0 && matchingTerminalAgents.length === 0 && !customSlugCandidate && query.trim() && (
                   <div className="terminal-chat-menu-empty">No models match “{query.trim()}”</div>
                 )}
                 {!pinnedOnly && filteredModels.length === 0 && !query.trim() && (

@@ -395,6 +395,43 @@
   padding: 7px 4px;
   overflow-wrap: anywhere;
 }
+.structured-agent-popover .structured-custom-add-row {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.structured-agent-popover .structured-custom-add-row:enabled:hover,
+.structured-agent-popover .structured-custom-add-row:focus-visible {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.structured-custom-badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.structured-agent-popover .structured-custom-remove-btn {
+  position: absolute;
+  right: 32px;
+  top: 2px;
+  width: 22px;
+  height: 23px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--picker-muted);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+}
+.structured-model-row-wrap.is-custom:is(:hover, :focus-within) .structured-custom-remove-btn,
+.structured-model-row-wrap:is(:hover, :focus-within) .structured-star-btn.structured-custom-remove-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+.structured-agent-popover .structured-custom-remove-btn:hover {
+  color: var(--text-primary);
+  background: var(--picker-hover);
+}
 
 @container (max-width: 610px) {
   .structured-effort-strip { width: 130px; padding: 0 8px; }

@@ -22,6 +22,8 @@ import type { AgentProviderModel } from '$lib/services/agent-provider-catalogue'
 import { reasoningLevelsFor } from '$lib/services/orchestrator/reasoning-levels';
 import type { ChatReasoningEffort } from '$lib/types/chat';
 import { cachedModelCatalog, rememberModelCatalog } from './model-catalog';
+import { customAgentModels } from '$lib/stores/settings';
+import { customModelsForAgent, mergeCustomAgentModels } from '$lib/services/custom-agent-models';
 import { commandForStructuredAgent, structuredChatAgentFor, type StructuredChatAgent } from './panes';
 import type { StructuredChatState, StructuredModel } from './provider';
 
@@ -178,8 +180,11 @@ export function collapseAntigravityEfforts(models: AgentProviderModel[]): AgentP
 }
 
 function finalizeAgentModels(agent: StructuredChatAgent, list: AgentProviderModel[]): AgentProviderModel[] {
-  const base = agent === 'antigravity' ? collapseAntigravityEfforts(list) : list;
-  return base.map((model) => enrichModelEfforts(agent, model));
+  const command = commandForStructuredAgent(agent);
+  const custom = customModelsForAgent(get(customAgentModels), command);
+  const collapsed = agent === 'antigravity' ? collapseAntigravityEfforts(list) : list;
+  const merged = custom.length ? mergeCustomAgentModels(collapsed, custom) : collapsed;
+  return merged.map((model) => enrichModelEfforts(agent, model));
 }
 
 function fromStructuredModel(agent: StructuredChatAgent, model: StructuredModel): AgentProviderModel {
@@ -372,9 +377,10 @@ export function resolveStructuredAgentModels(
     return finalizeAgentModels(agent, peeked);
   }
   if (agent === 'claude') {
-    return CLAUDE_FALLBACK_MODELS.map((model) => ({ ...model }));
+    return finalizeAgentModels(agent, CLAUDE_FALLBACK_MODELS.map((model) => ({ ...model })));
   }
-  return [];
+  const custom = customModelsForAgent(get(customAgentModels), command);
+  return custom.length ? finalizeAgentModels(agent, []) : [];
 }
 
 const localModelProbes = new Map<string, Promise<AgentProviderModel[]>>();
@@ -434,7 +440,9 @@ export async function loadTerminalAgentModels(
   command: string,
   force = false,
 ): Promise<AgentProviderModel[]> {
-  return force
+  const list = force
     ? await freshLiveAgentProviderModels(command, true)
     : await loadLiveAgentProviderModels(command);
+  const custom = customModelsForAgent(get(customAgentModels), command);
+  return custom.length ? mergeCustomAgentModels(list, custom) : list;
 }

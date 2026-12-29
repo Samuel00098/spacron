@@ -1,11 +1,28 @@
 import { expect, it, vi } from 'vitest';
 import { get } from './storeCompat';
 import { showToast } from './notification';
-import { agentUpdates, installAgentUpdate, isAgentUpdating, startAgentUpdateChecks } from './agentUpdates';
+import { agentAutoUpdateOnIdle } from './settings';
+import {
+  __resetIdleAutoUpdateForTests,
+  agentUpdates,
+  installAgentUpdate,
+  isAgentUpdating,
+  runIdleAutoUpdateSweep,
+  startAgentUpdateChecks,
+} from './agentUpdates';
 
-const live = vi.hoisted(() => ({ desktop: false, detected: [] as { command: string; launchAlias: string; installed: boolean }[], status: 'working', install: vi.fn(async (_cmd: string): Promise<unknown> => ({to:'2'})) }));
+const live = vi.hoisted(() => ({
+  desktop: false,
+  detected: [] as { command: string; launchAlias: string; installed: boolean }[],
+  status: 'working',
+  install: vi.fn(async (_cmd: string): Promise<unknown> => ({ to: '2' })),
+  refreshedModels: vi.fn(async (_cmd: string) => []),
+}));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: live.install }));
 vi.mock('$lib/utils/tauri', () => ({ isTauriRuntime: () => live.desktop }));
+vi.mock('$lib/services/live-agent-models', () => ({
+  refreshUpdatedAgentModels: live.refreshedModels,
+}));
 vi.mock('$lib/services/antigravity-runtime', () => ({
   getAntigravityRuntimeStatus: async () => null,
   syncAntigravityLauncher: vi.fn(),
@@ -108,4 +125,54 @@ it('installs only an agent that has an update, and says so when it was already c
   agentUpdates.set({ byCommand: { 'cursor-agent': newer }, updating: [], checking: false, lastCheckedAt: 1 } as never);
   await installAgentUpdate('cursor-agent');
   expect(vi.mocked(showToast).mock.lastCall?.[0]).toContain('already up to date');
+});
+
+it('auto-updates idle CLIs, skips busy ones silently, refreshes models, and avoids retrying failed versions', async () => {
+  __resetIdleAutoUpdateForTests();
+  live.desktop = true;
+  live.refreshedModels.mockClear();
+  agentAutoUpdateOnIdle.set(true);
+  const codex = { command: 'codex', package: '@openai/codex', installed: '1.0.0', latest: '1.1.0', updateAvailable: true };
+  try {
+    // Busy chat -> skipped silently with no waiting queue.
+    live.status = 'working';
+    agentUpdates.set({ byCommand: { codex }, updating: [], checking: false, lastCheckedAt: 1 });
+    live.install.mockReset();
+    const skipped = await runIdleAutoUpdateSweep();
+    expect(skipped).toEqual([]);
+    expect(live.install).not.toHaveBeenCalled();
+    expect(get(agentUpdates).waiting ?? []).toEqual([]);
+
+    // Idle -> installs automatically, records lastAutoUpdated, and refreshes model catalogue.
+    live.status = 'ready';
+    live.install.mockReset().mockImplementation(async (cmd) => {
+      if (cmd === 'agent_update_install') return { package: '@openai/codex', from: '1.0.0', to: '1.1.0' };
+      return [{ ...codex, installed: '1.1.0', updateAvailable: false }];
+    });
+    const updated = await runIdleAutoUpdateSweep();
+    expect(updated).toEqual(['codex']);
+    expect(live.install).toHaveBeenCalledWith('agent_update_install', { command: 'codex' });
+    expect(get(agentUpdates).lastAutoUpdated).toMatchObject({ command: 'codex', from: '1.0.0', to: '1.1.0' });
+    await vi.waitFor(() => {
+      expect(live.refreshedModels).toHaveBeenCalledWith('codex');
+    });
+
+    // Failed automatic install -> does not spin-retry the exact same broken version.
+    const broken = { command: 'codex', package: '@openai/codex', installed: '1.1.0', latest: '1.2.0', updateAvailable: true };
+    agentUpdates.set({ byCommand: { codex: broken }, updating: [], checking: false, lastCheckedAt: 1 });
+    live.install.mockReset().mockImplementation(async (cmd) => {
+      if (cmd === 'agent_update_install') throw new Error('registry 500');
+      return [broken];
+    });
+    expect(await runIdleAutoUpdateSweep()).toEqual([]);
+    const installAttempts = live.install.mock.calls.filter(([cmd]) => cmd === 'agent_update_install').length;
+    expect(installAttempts).toBe(1);
+    expect(await runIdleAutoUpdateSweep()).toEqual([]);
+    const installAttemptsAfter = live.install.mock.calls.filter(([cmd]) => cmd === 'agent_update_install').length;
+    expect(installAttemptsAfter).toBe(1);
+  } finally {
+    agentAutoUpdateOnIdle.set(false);
+    live.desktop = false;
+    __resetIdleAutoUpdateForTests();
+  }
 });

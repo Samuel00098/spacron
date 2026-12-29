@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { favouriteModels } from '$lib/stores/modelFavourites';
+import { customAgentModels } from '$lib/stores/settings';
 import type { StructuredChatState } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 
@@ -170,4 +171,31 @@ it('lists terminal-only agents and launches them via onSelectTerminal', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Open in terminal' }));
   expect(onSelectTerminal).toHaveBeenLastCalledWith('aider', null, null);
   view.unmount();
+});
+
+it('lets the user save, select, and remove a custom model slug directly from the picker', () => {
+  customAgentModels.set({});
+  const onSelect = vi.fn();
+  const view = render(
+    <StructuredAgentModelPicker
+      activeAgent="claude"
+      activeModel="opus"
+      activeEffort="medium"
+      liveState={null}
+      onSelect={onSelect}
+    />,
+  );
+  try {
+    fireEvent.click(screen.getByText('Opus 5.6'));
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'claude-opus-4-7[1m]' } });
+    fireEvent.click(screen.getByText(/Use custom model/));
+    expect(onSelect).toHaveBeenCalledWith('claude', 'claude-opus-4-7[1m]', null);
+    expect(screen.getByText('Custom')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Remove custom model claude-opus-4-7[1m]'));
+    expect(screen.queryByText('Custom')).toBeNull();
+  } finally {
+    view.unmount();
+    customAgentModels.set({});
+  }
 });

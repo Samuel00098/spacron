@@ -15,7 +15,17 @@ vi.mock('$lib/stores/remoteWorkspace', () => ({
   },
 }));
 
-import { loadLiveAgentProviderModels, freshLiveAgentProviderModels, resetLiveAgentModelCacheForTests } from './live-agent-models';
+import {
+  freshLiveAgentProviderModels,
+  invalidateLiveAgentProviderModels,
+  liveAgentModelsVersion,
+  loadLiveAgentProviderModels,
+  peekLiveAgentProviderModels,
+  resetLiveAgentModelCacheForTests,
+  sanitizeLaunchSelection,
+} from './live-agent-models';
+import { customAgentModels } from '$lib/stores/settings';
+import { get } from '$lib/stores/storeCompat';
 
 describe('live agent models', () => {
   it('refreshes the current model catalog instead of returning a persisted list', async () => {
@@ -172,5 +182,24 @@ describe('live agent models', () => {
     await loadLiveAgentProviderModels('codex');
     // One failed probe, then one real probe served twice.
     expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('merges custom models into peek/sanitize and invalidates cached live catalogues', async () => {
+    invoke.mockResolvedValueOnce({ exitCode: 0, output: '', models: [{ id: 'gpt-6-astra', label: 'GPT-6' }] });
+    await loadLiveAgentProviderModels('codex');
+    customAgentModels.set({ codex: [{ id: 'gpt-6-preview', label: 'Preview', addedAt: 1 }] });
+    try {
+      expect(peekLiveAgentProviderModels('codex')?.map((m) => m.id)).toEqual(['gpt-6-astra', 'gpt-6-preview']);
+      const sanitized = sanitizeLaunchSelection('codex', 'gpt-6-preview', undefined);
+      expect(sanitized.model).toBe('gpt-6-preview');
+      expect(sanitized.dropped).toEqual([]);
+
+      const before = get(liveAgentModelsVersion);
+      invalidateLiveAgentProviderModels('codex');
+      expect(get(liveAgentModelsVersion)).toBeGreaterThan(before);
+      expect(peekLiveAgentProviderModels('codex')?.map((m) => m.id)).toEqual(['gpt-6-preview']);
+    } finally {
+      customAgentModels.set({});
+    }
   });
 });

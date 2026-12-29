@@ -50,5 +50,12 @@ it('never lists agents whose version lookup failed, nor calls them up to date', 
   fireEvent.pointerEnter(view.container.querySelector('.update-center')!);
   expect(await screen.findByText("Couldn't check for updates")).toBeTruthy();
   expect(screen.queryByText(/could not verify|codex|up to date/i)).toBeNull();
+
+  const toggle = screen.getByLabelText('Auto-update agent CLIs when idle') as HTMLInputElement;
+  expect(toggle.checked).toBe(false);
+  fireEvent.click(toggle);
+  expect(toggle.checked).toBe(true);
+  fireEvent.click(toggle);
+  expect(toggle.checked).toBe(false);
   view.unmount();
 });

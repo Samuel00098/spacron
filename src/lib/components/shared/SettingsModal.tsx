@@ -33,6 +33,8 @@ import {
   agentWorkspaceTrustOverrides,
   agentStatusHooksEnabled,
   agentAutoGenerateTitles,
+  agentAutoUpdateOnIdle,
+  customAgentModels,
   agentCodexOwnServer,
   agentWarnCodexSharedServer,
   mcpServers,
@@ -199,6 +201,13 @@ import { canDeclareTurnEnd } from '$lib/services/orchestrator/agent-failover';
 import { refreshUsage, usageState } from '$lib/stores/usage';
 import { favouriteAgentCommands, toggleFavouriteAgent } from '$lib/stores/agentFavourites';
 import { agentUpdates, checkAgentUpdates, installAgentUpdate } from '$lib/stores/agentUpdates';
+import {
+  addCustomAgentModel,
+  normalizeCustomModelSlug,
+  removeCustomAgentModel,
+} from '$lib/services/custom-agent-models';
+import { refreshAllLiveAgentProviderModels } from '$lib/services/live-agent-models';
+import { STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { getAntigravityRuntimeStatus, installAntigravityRuntime, syncAntigravityLauncher, type AntigravityRuntimeStatus } from '$lib/services/antigravity-runtime';
 import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import { builtinAcpLauncher } from '$lib/services/acp-launchers';
@@ -2971,6 +2980,195 @@ function ManagedAgentInstalls() {
 }
 
 /**
+ * Idle CLI auto-update toggle, live model catalogue refresh, and custom model
+ * slugs per agent CLI (T3 Code-style dynamic models).
+ */
+function DynamicModelsAndIdleUpdatesSection() {
+  const autoUpdateOnIdle = useStore(agentAutoUpdateOnIdle);
+  const customMap = useStore(customAgentModels);
+  const usage = useStore(usageState);
+  const updates = useStore(agentUpdates);
+
+  const [selectedCommand, setSelectedCommand] = useState('claude');
+  const [slugInput, setSlugInput] = useState('');
+  const [labelInput, setLabelInput] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState('');
+  const [slugError, setSlugError] = useState('');
+
+  const agentOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: DropdownOption[] = [];
+    for (const def of STRUCTURED_AGENT_DEFS) {
+      seen.add(def.command);
+      options.push({ value: def.command, label: def.name });
+    }
+    for (const detected of usage.detected) {
+      if (!detected.command || seen.has(detected.command)) continue;
+      seen.add(detected.command);
+      options.push({ value: detected.command, label: detected.name || detected.command });
+    }
+    return options;
+  }, [usage.detected]);
+
+  const savedRows = useMemo(
+    () => Object.entries(customMap)
+      .flatMap(([command, list]) => (list ?? []).map((entry) => ({
+        command,
+        agentName: agentOptions.find((o) => o.value === command)?.label ?? command,
+        entry,
+      }))),
+    [customMap, agentOptions],
+  );
+
+  function handleAddCustomModel(event: React.FormEvent) {
+    event.preventDefault();
+    const normalized = normalizeCustomModelSlug(slugInput);
+    if (!normalized) {
+      setSlugError('Enter a valid model ID without spaces (for example, claude-opus-4-7[1m] or openrouter/model).');
+      return;
+    }
+    const result = addCustomAgentModel(get(customAgentModels), selectedCommand, normalized, labelInput);
+    if (!result) return;
+    customAgentModels.set(result.next);
+    setSlugInput('');
+    setLabelInput('');
+    setSlugError('');
+    showToast(`Added custom model ${result.entry.id}`, 'success', 3000);
+  }
+
+  async function handleRefreshCatalogs() {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshNote('');
+    try {
+      const installed = usage.detected.filter((d) => d.installed).map((d) => d.command);
+      const targets = installed.length ? installed : STRUCTURED_AGENT_DEFS.map((d) => d.command);
+      const refreshed = await refreshAllLiveAgentProviderModels(targets);
+      setRefreshNote(
+        refreshed > 0
+          ? `Refreshed live models for ${refreshed} agent${refreshed === 1 ? '' : 's'}.`
+          : 'Checked installed agents; no live model lists returned.',
+      );
+    } catch {
+      setRefreshNote('Could not refresh live model lists right now.');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  return (
+    <Section title="Updates & dynamic models">
+      <SettingRow
+        title="Auto-update agent CLIs when idle"
+        detail={
+          updates.lastAutoUpdated
+            ? `Installs CLI updates when no terminals, active chats, or bots use that agent, then refreshes its models. Last auto-updated ${updates.lastAutoUpdated.name} to ${updates.lastAutoUpdated.to}.`
+            : 'Installs CLI updates in the background when no terminals, active chats, or local bots use that agent, then refreshes its model list.'
+        }
+      >
+        <Toggle
+          label="Auto-update agent CLIs when idle"
+          checked={autoUpdateOnIdle}
+          onChange={agentAutoUpdateOnIdle.set}
+        />
+      </SettingRow>
+
+      <SettingRow
+        title="Live model catalogs"
+        detail={refreshNote || 'Re-probe installed CLIs for newly released models right away.'}
+      >
+        <button
+          type="button"
+          className="settings-secondary"
+          disabled={refreshing}
+          onClick={() => void handleRefreshCatalogs()}
+        >
+          {refreshing ? 'Refreshing…' : 'Refresh all models'}
+        </button>
+      </SettingRow>
+
+      <SettingRow
+        title="Custom model slugs"
+        detail="Add preview, gateway, or fine-tuned model IDs to any agent picker without waiting for a CLI update."
+      >
+        <form
+          onSubmit={handleAddCustomModel}
+          style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}
+        >
+          <Dropdown
+            ariaLabel="Agent for custom model"
+            value={selectedCommand}
+            onChange={setSelectedCommand}
+            options={agentOptions}
+          />
+          <input
+            type="text"
+            value={slugInput}
+            onChange={(event) => {
+              setSlugInput(event.target.value);
+              if (slugError) setSlugError('');
+            }}
+            placeholder="Model ID (e.g. claude-opus-4-7[1m])"
+            aria-label="Custom model ID"
+            style={{ width: '210px', padding: '6px 8px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text-primary)' }}
+          />
+          <input
+            type="text"
+            value={labelInput}
+            onChange={(event) => setLabelInput(event.target.value)}
+            placeholder="Label (optional)"
+            aria-label="Custom model label"
+            style={{ width: '130px', padding: '6px 8px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text-primary)' }}
+          />
+          <button type="submit" className="settings-secondary">Add</button>
+        </form>
+      </SettingRow>
+
+      {slugError && (
+        <p className="shell-hint" style={{ marginTop: '-4px', color: 'var(--warning)' }}>
+          {slugError}
+        </p>
+      )}
+
+      {savedRows.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' }}>
+          {savedRows.map(({ command, agentName, entry }) => (
+            <div
+              key={`${command}:${entry.id}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                padding: '6px 10px',
+                borderRadius: '6px',
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                fontSize: '12px',
+              }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <strong>{agentName}</strong> · <code>{entry.id}</code>
+                {entry.label && entry.label !== entry.id ? ` (${entry.label})` : ''}
+              </span>
+              <button
+                type="button"
+                className="settings-secondary"
+                style={{ padding: '2px 8px', fontSize: '11px' }}
+                onClick={() => customAgentModels.update((map) => removeCustomAgentModel(map, command, entry.id))}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/**
  * The CLI includes ACP. A managed installation also works without a CLI on PATH.
  */
 function AntigravityRuntimeRow() {
@@ -5344,6 +5542,8 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     </p>
                   )}
                 </Section>
+
+                <DynamicModelsAndIdleUpdatesSection />
 
                 {SHOW_CHAT_THREAD_SETTINGS && <Section title="Long-running work">
                   <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
