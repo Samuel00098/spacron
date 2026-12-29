@@ -378,10 +378,13 @@ fn acp_help_argument(help: &str) -> Option<&'static str> {
     }
 }
 
+#[cfg(any(not(windows), test))]
 const SHELL_PATH_START: &str = "__SPACRON_PATH_START__";
+#[cfg(any(not(windows), test))]
 const SHELL_PATH_END: &str = "__SPACRON_PATH_END__";
 
 /// Extract PATH directories emitted between our sentinel markers by a login/interactive shell.
+#[cfg(any(not(windows), test))]
 fn parse_marked_shell_path(stdout: &str) -> Vec<PathBuf> {
     let Some((_, rest)) = stdout.split_once(SHELL_PATH_START) else {
         return Vec::new();
@@ -455,6 +458,7 @@ fn nvm_node_bin_dirs(nvm_dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Discover fnm Node `bin` directories under `$HOME`.
+#[cfg(any(not(windows), test))]
 fn fnm_node_bin_dirs(home: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for direct in [
@@ -496,7 +500,7 @@ fn fnm_node_bin_dirs(home: &Path) -> Vec<PathBuf> {
 /// Standard user and package-manager bin directories on Linux and macOS that
 /// GUI desktop launchers frequently omit from `PATH` (notably `~/.opencode/bin`,
 /// `~/.local/bin`, nvm, pnpm, Bun, Volta, mise, Cargo, Go, and Homebrew).
-#[allow(dead_code)]
+#[cfg(any(not(windows), test))]
 fn unix_fallback_dirs_from(home: &Path, is_macos: bool) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     for suffix in [
