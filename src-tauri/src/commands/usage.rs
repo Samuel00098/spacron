@@ -321,13 +321,8 @@ pub const PROVIDERS: &[ProviderSpec] = &[
         command: "cursor-agent",
         aliases: &[],
         name: "Cursor",
-        // Not a credential — `cli-config.json` holds permissions and model
-        // settings, and Cursor's real auth lives in the IDE's `state.vscdb`
-        // plus a web session cookie. Keeping it here means "this file exists",
-        // which is a weaker signal than "signed in", but it is the closest
-        // thing Cursor writes that is stable; the meter itself reads through
-        // the linked browser session (see `fetch_cursor`).
-        auth_path: Some(&[".cursor", "cli-config.json"]),
+        // CLI settings can exist before login. Ask Cursor for its auth state.
+        auth_path: None,
         probe: None,
         supports_usage: true,
     },
@@ -365,14 +360,8 @@ pub const PROVIDERS: &[ProviderSpec] = &[
         command: "cody",
         aliases: &[],
         name: "Cody",
-        // No credential file: Cody authenticates through Sourcegraph access
-        // tokens handed to the CLI via the documented `SRC_ACCESS_TOKEN` /
-        // `CODY_ACCESS_TOKEN` environment variables (see `cody_env_or_marker`
-        // below). Spacron launches agents with this same environment, so a set
-        // variable is the honest signal — and env-variable auth means there is
-        // nothing to read on disk.
         auth_path: None,
-        probe: None,
+        probe: Some("cody auth whoami"),
         supports_usage: false,
     },
     // The remaining presets have no OAuth credential file and no keychain
@@ -778,22 +767,24 @@ fn auth_file_for(spec: &ProviderSpec, account: Option<&str>) -> Option<PathBuf> 
             Some(id) => id.to_string(),
             None => crate::commands::agent_accounts::selected_account(spec.provider),
         };
-        if let Some(path) =
-            crate::commands::agent_accounts::account_credential_path(spec.provider, &resolved)
-        {
-            return Some(path);
-        }
-        // An account with no credential yet (directory created, login not
-        // finished) is genuinely signed out; falling back to the default
-        // account's file here would report the wrong account's numbers.
-        if resolved != crate::commands::agent_accounts::DEFAULT_ACCOUNT_ID {
-            return None;
-        }
-        if spec.provider == "codex" && std::env::var_os("CODEX_HOME").is_some_and(|value| !value.is_empty()) {
-            return None;
-        }
+        // Never fall back to a different login when an explicit home is empty.
+        return crate::commands::agent_accounts::account_credential_path(spec.provider, &resolved);
     }
     let segments = spec.auth_path?;
+    let override_path = match (spec.provider, segments) {
+        ("kimi", [".kimi", suffix @ ..]) => Some(("KIMI_SHARE_DIR", suffix)),
+        ("opencode" | "amp", [".local", "share", suffix @ ..]) => Some(("XDG_DATA_HOME", suffix)),
+        _ => None,
+    };
+    if let Some((variable, suffix)) = override_path {
+        if let Some(mut path) = std::env::var_os(variable)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            path.extend(suffix);
+            return path.is_file().then_some(path);
+        }
+    }
     let mut path = home_dir()?;
     for segment in segments {
         path.push(segment);
@@ -897,6 +888,10 @@ fn keychain_credential(provider: &str) -> Credential {
             .insert(provider.to_string());
     };
 
+    // The unscoped system entry belongs to the stock Claude home.
+    if provider == "claude" && std::env::var_os("CLAUDE_CONFIG_DIR").is_some_and(|v| !v.is_empty()) {
+        return Credential::Missing;
+    }
     let Some(service) = keychain_service(provider) else {
         return Credential::Missing;
     };
@@ -1182,28 +1177,36 @@ fn build_detected(spec: &ProviderSpec, installed: bool, signed_in: bool) -> Dete
 /// sign-in is knowable at all is `detects_sign_in`, which the UI reads to
 /// phrase the badge honestly.
 async fn signed_in_by_file_or_marker(spec: &ProviderSpec, force: bool) -> bool {
+    if spec.provider == "cursor" {
+        let id = super::agent_accounts::selected_account("cursor");
+        return super::agent_accounts::cursor_signed_in(&id, force).await;
+    }
+    if spec.provider == "opencode" {
+        if let Some(status) = json_probe("opencode auth list --format json", force).await {
+            return status;
+        }
+    }
     if auth_file(spec).is_some() {
         return true;
     }
-    if matches!(spec.provider, "codex" | "antigravity") {
+    if matches!(spec.provider, "codex" | "antigravity" | "claude") {
         use super::agent_accounts::{selected_account, DEFAULT_ACCOUNT_ID};
         // A default keychain login must never light up a different account.
         if selected_account(spec.provider) != DEFAULT_ACCOUNT_ID {
             return false;
+        }
+        if spec.provider == "claude" && keychain_has_credential("claude") {
+            return true;
         }
         if spec.provider == "antigravity" && antigravity_credential_present() {
             return true;
         }
         return default_cli_signed_in(spec.provider, force).await;
     }
-    // macOS keeps some credentials in the login Keychain instead (Claude Code
-    // writes no file there at all). Detection has to agree with the meter, or
-    // the spawn picker calls a signed-in CLI signed-out on every Mac.
-    if matches!(keychain_credential(spec.provider), Credential::Json(_)) {
-        return true;
-    }
     match spec.provider {
         "gemini" if gemini_settings_marker() => return true,
+        "droid" if configured_key("FACTORY_API_KEY") => return true,
+        "amp" if configured_key("AMP_API_KEY") => return true,
         "cody" if cody_env_or_marker() => return true,
         "copilot" if copilot_login_marker() => return true,
         _ => {}
@@ -1238,11 +1241,15 @@ fn gemini_settings_marker_from(home: &std::path::Path) -> bool {
         .and_then(|a| a.get("selectedType"))
         .and_then(Value::as_str)
         .unwrap_or("");
-    selected.ends_with("LOGIN_WITH_GOOGLE") || selected.ends_with("COMPUTE_ADC")
+    selected == "oauth-personal" || selected.ends_with("LOGIN_WITH_GOOGLE") || selected.ends_with("COMPUTE_ADC")
+}
+
+fn configured_key(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|s| !s.trim().is_empty())
 }
 
 fn gemini_settings_marker() -> bool {
-    home_dir()
+    configured_key("GEMINI_API_KEY") || home_dir()
         .map(|home| gemini_settings_marker_from(&home))
         .unwrap_or(false)
 }
@@ -1253,10 +1260,8 @@ fn gemini_settings_marker() -> bool {
 /// "signed in" marker. The CLI also authenticates from the documented
 /// `COPILOT_GITHUB_TOKEN` / `GH_TOKEN` / `GITHUB_TOKEN` variables, which
 /// spawned agents inherit, so those count too.
-fn copilot_login_marker_from(home: &std::path::Path) -> bool {
-    let mut path = home.to_path_buf();
-    path.push(".copilot");
-    path.push("config.json");
+fn copilot_login_marker_from(dir: &std::path::Path) -> bool {
+    let path = dir.join("config.json");
     let Ok(text) = std::fs::read_to_string(&path) else {
         return false;
     };
@@ -1264,22 +1269,24 @@ fn copilot_login_marker_from(home: &std::path::Path) -> bool {
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))
         .collect::<Vec<_>>()
-        .join("
-");
+        .join("\n");
     let Ok(json) = serde_json::from_str::<Value>(&body) else {
         return false;
     };
-    json.get("loggedInUsers")
-        .and_then(Value::as_array)
-        .is_some_and(|users| !users.is_empty())
+    ["loggedInUsers", "logged_in_users"].iter().any(|key| {
+        json[*key].as_array().is_some_and(|users| !users.is_empty())
+    })
 }
 
 fn copilot_login_marker() -> bool {
     ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
         .iter()
         .any(|name| std::env::var(name).is_ok_and(|v| !v.trim().is_empty()))
-        || home_dir()
-            .map(|home| copilot_login_marker_from(&home))
+        || std::env::var_os("COPILOT_HOME")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home_dir().map(|home| home.join(".copilot")))
+            .map(|dir| copilot_login_marker_from(&dir))
             .unwrap_or(false)
 }
 
@@ -1290,7 +1297,7 @@ fn copilot_login_marker() -> bool {
 /// terminal would see, so "signed in here" and "signed in when spawned" can
 /// never disagree.
 fn cody_env_or_marker() -> bool {
-    std::env::var("SRC_ACCESS_TOKEN").is_ok() || std::env::var("CODY_ACCESS_TOKEN").is_ok()
+    configured_key("SRC_ACCESS_TOKEN") || configured_key("CODY_ACCESS_TOKEN")
 }
 
 /// Providers whose sign-in is knowable through a per-OS marker rather than a
@@ -1302,7 +1309,7 @@ fn cody_env_or_marker() -> bool {
 /// other.
 fn marker_sign_in_detectable(provider: &str) -> bool {
     match provider {
-        "gemini" | "cody" | "copilot" => true,
+        "gemini" | "cody" | "copilot" | "cursor" => true,
         "antigravity" => true,
         _ => false,
     }
@@ -1335,8 +1342,42 @@ fn remember_probe(command: &str, signed_in: bool) {
     }
 }
 
+// A successful process exit can mean "status printed", even when logged out.
+// Cache only an explicit answer. Older releases can fall back to local markers.
+fn json_login_status(command: &str, body: &Value) -> Option<bool> {
+    match command {
+        "claude auth status --json" => body["loggedIn"].as_bool(),
+        "cursor-agent status --format json" => body["isAuthenticated"].as_bool(),
+        "opencode auth list --format json" => {
+            let entries = body.as_array()?;
+            if entries.iter().any(|e| !e["connections"].is_array()) { return None; }
+            Some(entries.iter().any(|e| e["connections"].as_array().is_some_and(|a| !a.is_empty())))
+        }
+        _ => None,
+    }
+}
+
+async fn json_probe(command: &str, force: bool) -> Option<bool> {
+    if !force {
+        if let Some(answer) = cached_probe(command) { return Some(answer); }
+    }
+    let mut parts = command.split_whitespace();
+    let path = which(parts.next()?)?;
+    let args: Vec<_> = parts.collect();
+    let output = tokio::time::timeout(PROBE_TIMEOUT, spawn_probe(&path, &args)).await.ok()?.ok()?;
+    let body = serde_json::from_slice(&output.stdout).ok()?;
+    let answer = json_login_status(command, &body)?;
+    remember_probe(command, answer);
+    Some(answer)
+}
+
+pub(crate) async fn cursor_cli_status(force: bool) -> Option<bool> {
+    json_probe("cursor-agent status --format json", force).await
+}
+
 pub(crate) async fn default_cli_signed_in(provider: &str, force: bool) -> bool {
     let command = match provider {
+        "claude" => return json_probe("claude auth status --json", force).await.unwrap_or(false),
         "codex" => "codex login status",
         "antigravity" => "agy login --status",
         _ => return false,
@@ -1440,6 +1481,12 @@ const CLAUDE_OAUTH_BETA: &str = "oauth-2025-04-20";
 /// `cedar_ember` resets ineligible with `"ineligible_reason": "surface"`.
 const CLAUDE_CLI_USER_AGENT: &str = "claude-cli/2.1.358 (external, cli)";
 
+fn signed_in_without_limits(spec: &ProviderSpec) -> ProviderUsage {
+    let mut usage = ProviderUsage::blank(spec, UsageStatus::Unsupported);
+    usage.note = Some("Signed in. Usage unavailable for this account.".into());
+    usage
+}
+
 async fn fetch_claude(
     client: &reqwest::Client,
     spec: &ProviderSpec,
@@ -1450,15 +1497,20 @@ async fn fetch_claude(
     // arm this returned SignedOut for every signed-in Mac user.
     let json = match credential_json(spec, account) {
         Credential::Json(json) => json,
-        Credential::Missing => return ProviderUsage::blank(spec, UsageStatus::SignedOut),
+        Credential::Missing => {
+            let id = account.map(str::to_owned)
+                .unwrap_or_else(|| super::agent_accounts::selected_account("claude"));
+            if id == super::agent_accounts::DEFAULT_ACCOUNT_ID && default_cli_signed_in("claude", true).await {
+                return signed_in_without_limits(spec);
+            }
+            return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+        }
         Credential::Unreadable(e) => return ProviderUsage::failed(spec, e),
     };
 
-    let Some(oauth) = json.get("claudeAiOauth") else {
-        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
-    };
+    let oauth = &json["claudeAiOauth"];
     let Some(token) = oauth.get("accessToken").and_then(Value::as_str) else {
-        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+        return ProviderUsage::failed(spec, "Could not read a usage token from the saved login");
     };
 
     // `expiresAt` is unix milliseconds. Report expiry rather than refreshing —
@@ -1508,11 +1560,11 @@ async fn fetch_claude(
     let (reset_available, reset_credits) = parse_claude_reset_credits(&body);
     usage.reset_credits_available = reset_available;
     usage.reset_credits = reset_credits;
-    if usage.windows.is_empty() {
-        usage.status = UsageStatus::Error;
-        usage.error = Some("Anthropic reported no usage windows".to_string());
-    }
     usage.note = claude_spend_note(&body);
+    if usage.windows.is_empty() && usage.note.is_none() {
+        usage.status = UsageStatus::Unsupported;
+        usage.note = Some("Signed in. Anthropic reported no usage limits.".into());
+    }
     usage
 }
 
@@ -1888,12 +1940,6 @@ const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const CODEX_RESET_CREDITS_URL: &str =
     "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 
-fn signed_in_without_limits(spec: &ProviderSpec) -> ProviderUsage {
-    let mut usage = ProviderUsage::blank(spec, UsageStatus::Unsupported);
-    usage.note = Some("Signed in. Usage unavailable for this account.".into());
-    usage
-}
-
 fn codex_cli_usage(spec: &ProviderSpec, account: &Value, result: &Value) -> ProviderUsage {
     if account["type"].as_str().is_none() {
         return ProviderUsage::blank(spec, UsageStatus::SignedOut);
@@ -2183,8 +2229,8 @@ fn grok_session(json: &Value) -> Option<(String, Option<String>)> {
     Some((token, user_id))
 }
 
-async fn fetch_grok(client: &reqwest::Client, spec: &ProviderSpec) -> ProviderUsage {
-    let Some(path) = auth_file(spec) else {
+async fn fetch_grok(client: &reqwest::Client, spec: &ProviderSpec, account: Option<&str>) -> ProviderUsage {
+    let Some(path) = auth_file_for(spec, account) else {
         return ProviderUsage::blank(spec, UsageStatus::SignedOut);
     };
     let json = match read_auth_json(&path) {
@@ -2192,7 +2238,7 @@ async fn fetch_grok(client: &reqwest::Client, spec: &ProviderSpec) -> ProviderUs
         Err(e) => return ProviderUsage::failed(spec, e),
     };
     let Some((token, user_id)) = grok_session(&json) else {
-        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+        return ProviderUsage::failed(spec, "Could not read a usage token from the saved login");
     };
 
     // Credits first, then the plain form. An account answers one shape or the
@@ -2358,7 +2404,7 @@ async fn fetch_kimi(client: &reqwest::Client, spec: &ProviderSpec) -> ProviderUs
         Err(e) => return ProviderUsage::failed(spec, e),
     };
     let Some(token) = json.get("access_token").and_then(Value::as_str) else {
-        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+        return ProviderUsage::failed(spec, "Could not read a usage token from the saved login");
     };
 
     // Same rule as Claude/Codex/Grok: report expiry, never refresh. Rotating
@@ -2515,6 +2561,9 @@ const AMP_BALANCE_URL: &str = "https://ampcode.com/api/internal";
 /// that does not match yields no windows and a `note`, never a fabricated bar.
 async fn fetch_amp(client: &reqwest::Client, spec: &ProviderSpec) -> ProviderUsage {
     let Some(path) = auth_file(spec) else {
+        if configured_key("AMP_API_KEY") {
+            return signed_in_without_limits(spec);
+        }
         return ProviderUsage::blank(spec, UsageStatus::SignedOut);
     };
     let json = match read_auth_json(&path) {
@@ -2529,7 +2578,7 @@ async fn fetch_amp(client: &reqwest::Client, spec: &ProviderSpec) -> ProviderUsa
         })
         .and_then(Value::as_str);
     let Some(token) = token else {
-        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+        return ProviderUsage::failed(spec, "Could not read a usage token from the saved login");
     };
 
     let response = match client
@@ -3089,6 +3138,9 @@ const GEMINI_CLIENT_SECRET: &str = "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";
 
 async fn fetch_gemini(client: &reqwest::Client, spec: &ProviderSpec) -> ProviderUsage {
     let Some(path) = auth_file(spec) else {
+        if gemini_settings_marker() {
+            return signed_in_without_limits(spec);
+        }
         return ProviderUsage::blank(spec, UsageStatus::SignedOut);
     };
     let json = match read_auth_json(&path) {
@@ -3096,7 +3148,7 @@ async fn fetch_gemini(client: &reqwest::Client, spec: &ProviderSpec) -> Provider
         Err(e) => return ProviderUsage::failed(spec, e),
     };
     let Some(access) = json.get("access_token").and_then(Value::as_str) else {
-        return ProviderUsage::blank(spec, UsageStatus::SignedOut);
+        return ProviderUsage::failed(spec, "Could not read a usage token from the saved login");
     };
 
     // Gemini's access tokens last an hour, so an expired one is the *normal*
@@ -3714,7 +3766,7 @@ async fn fetch_one(
     let usage = match spec.provider {
         "claude" => fetch_claude(client, spec, account).await,
         "codex" => fetch_codex(client, spec, account).await,
-        "grok" => fetch_grok(client, spec).await,
+        "grok" => fetch_grok(client, spec, account).await,
         "gemini" => fetch_gemini(client, spec).await,
         "antigravity" => fetch_antigravity(client, spec, account).await,
         "kimi" => fetch_kimi(client, spec).await,
@@ -4774,6 +4826,37 @@ mod tests {
     }
 
     #[test]
+    fn structured_status_requires_an_explicit_login() {
+        let claude = "claude auth status --json";
+        let cursor = "cursor-agent status --format json";
+        let opencode = "opencode auth list --format json";
+        for (command, field) in [(claude, "loggedIn"), (cursor, "isAuthenticated")] {
+            for state in [true, false] {
+                assert_eq!(json_login_status(command, &serde_json::json!({(field): state})), Some(state));
+            }
+            assert_eq!(json_login_status(command, &serde_json::json!({"status":"ok"})), None);
+        }
+        assert_eq!(json_login_status(opencode, &serde_json::json!([{"connections":[]} ])), Some(false));
+        assert_eq!(json_login_status(opencode, &serde_json::json!([{"connections":[{"type":"oauth"}]}])), Some(true));
+        assert_eq!(json_login_status(opencode, &serde_json::json!([{"name":"provider"}])), None);
+    }
+
+    #[tokio::test]
+    async fn missing_managed_login_never_borrows_the_selected_home() {
+        let client = reqwest::Client::new();
+        for provider in ["claude", "grok"] {
+            let spec = PROVIDERS.iter().find(|s| s.provider == provider).unwrap();
+            let id = format!("missing-login-{}", std::process::id());
+            let usage = if provider == "grok" {
+                fetch_grok(&client, spec, Some(&id)).await
+            } else {
+                fetch_claude(&client, spec, Some(&id)).await
+            };
+            assert_eq!(usage.status, UsageStatus::SignedOut);
+        }
+    }
+
+    #[test]
     fn antigravity_sign_in_uses_cli_on_all_platforms() {
         assert!(marker_sign_in_detectable("antigravity"));
         assert!(marker_sign_in_detectable("gemini"));
@@ -4791,12 +4874,14 @@ mod tests {
         let file = cfg.join("config.json");
         std::fs::write(&file, "// managed automatically
 { \"loggedInUsers\": [{ \"host\": \"https://github.com\", \"login\": \"someone\" }] }").unwrap();
-        assert!(copilot_login_marker_from(&dir));
+        assert!(copilot_login_marker_from(&cfg));
+        std::fs::write(&file, r#"{"logged_in_users":[{"login":"someone"}]}"#).unwrap();
+        assert!(copilot_login_marker_from(&cfg));
         std::fs::write(&file, "// managed automatically
 { \"loggedInUsers\": [] }").unwrap();
-        assert!(!copilot_login_marker_from(&dir));
+        assert!(!copilot_login_marker_from(&cfg));
         std::fs::remove_file(&file).unwrap();
-        assert!(!copilot_login_marker_from(&dir));
+        assert!(!copilot_login_marker_from(&cfg));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4831,6 +4916,9 @@ mod tests {
 
         // A Google login is a sign-in marker; the file also being absent is not.
         write(r#"{"security":{"auth":{"selectedType":"LOGIN_WITH_GOOGLE"}}}"#);
+        assert!(gemini_settings_marker_from(&dir));
+
+        write(r#"{"security":{"auth":{"selectedType":"oauth-personal"}}}"#);
         assert!(gemini_settings_marker_from(&dir));
 
         // An API-key selection is NOT a Google login, and a missing file is

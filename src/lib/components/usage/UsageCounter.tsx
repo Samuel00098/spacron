@@ -50,7 +50,7 @@ const FULL_RING = 'M18 3A15 15 0 0 1 18 33A15 15 0 0 1 18 3';
 
 /** Why a ring is empty, in a few words; its panel has the full reason and fix. */
 function idleReason({ status, note }: ProviderUsage): string {
-  if (status === 'unsupported' && note) return note;
+  if ((status === 'unsupported' || status === 'ok') && note) return note;
   if (status === 'notConnected') return 'Not connected. Click to connect';
   if (status === 'signedOut') return 'Not signed in';
   if (status === 'expired') return 'Session expired';

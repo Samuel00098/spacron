@@ -181,8 +181,14 @@ fn account_id_is_safe(id: &str) -> bool {
 /// managed one otherwise.
 pub fn config_dir_for(spec: &AccountProvider, account_id: &str) -> Option<PathBuf> {
     if account_id == DEFAULT_ACCOUNT_ID {
-        if spec.provider == "codex" {
-            if let Some(home) = std::env::var_os("CODEX_HOME").filter(|value| !value.is_empty()) {
+        let override_name = match spec.provider {
+            "codex" => Some("CODEX_HOME"),
+            "claude" => Some("CLAUDE_CONFIG_DIR"),
+            "grok" => Some("GROK_HOME"),
+            _ => None,
+        };
+        if let Some(name) = override_name {
+            if let Some(home) = std::env::var_os(name).filter(|value| !value.is_empty()) {
                 return Some(PathBuf::from(home));
             }
         }
@@ -369,9 +375,17 @@ fn account_dir(provider: &str, account_id: &str) -> Option<PathBuf> {
     Some(managed_root()?.join(CURSOR).join(account_id))
 }
 
-fn cursor_accounts() -> Vec<AgentAccount> {
+pub(crate) async fn cursor_signed_in(id: &str, force: bool) -> bool {
+    if id != DEFAULT_ACCOUNT_ID {
+        return cursor_key(id).is_some();
+    }
+    super::usage::cursor_cli_status(force).await.unwrap_or_else(|| cursor_account_email().is_some())
+}
+
+async fn cursor_accounts() -> Vec<AgentAccount> {
     let managed = managed_ids(CURSOR);
-    if managed.is_empty() && !cursor_default_dir().is_some_and(|dir| dir.is_dir()) {
+    let signed_in = cursor_signed_in(DEFAULT_ACCOUNT_ID, true).await;
+    if !signed_in && managed.is_empty() && !cursor_default_dir().is_some_and(|dir| dir.is_dir()) {
         return Vec::new();
     }
     let active = selected_account(CURSOR);
@@ -387,7 +401,7 @@ fn cursor_accounts() -> Vec<AgentAccount> {
     let mut accounts = vec![row(
         DEFAULT_ACCOUNT_ID.to_string(),
         email.clone().unwrap_or_else(|| "Default account".to_string()),
-        email.is_some(),
+        signed_in,
     )];
     for id in managed {
         let has_key = cursor_key(&id).is_some();
@@ -471,7 +485,8 @@ fn label_for(spec: &AccountProvider, account_id: &str) -> Option<String> {
 /// can resolve somewhere other than the config directory — see
 /// [`AccountProvider::label_file_home`].
 fn label_path(spec: &AccountProvider, account_id: &str) -> Option<PathBuf> {
-    if account_id == DEFAULT_ACCOUNT_ID {
+    let custom_home = std::env::var_os(spec.config_env).is_some_and(|value| !value.is_empty());
+    if account_id == DEFAULT_ACCOUNT_ID && !custom_home {
         if let Some(segments) = spec.label_file_home {
             let mut path = home_dir()?;
             path.extend(segments);
@@ -593,7 +608,7 @@ pub async fn usage_list_accounts() -> Vec<AgentAccount> {
         }
     }
 
-    accounts.extend(cursor_accounts());
+    accounts.extend(cursor_accounts().await);
     accounts
 }
 
@@ -1015,7 +1030,12 @@ mod tests {
     fn the_default_account_maps_to_the_users_own_config_directory() {
         let spec = provider_spec("claude").expect("claude");
         let dir = config_dir_for(spec, DEFAULT_ACCOUNT_ID).expect("home dir");
-        assert!(dir.ends_with(".claude"));
+        if let Some(custom) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+            assert_eq!(dir, PathBuf::from(custom));
+            assert_eq!(label_path(spec, DEFAULT_ACCOUNT_ID), Some(dir.join(".claude.json")));
+        } else {
+            assert!(dir.ends_with(".claude"));
+        }
 
         let managed = config_dir_for(spec, "work").expect("managed dir");
         assert!(managed.ends_with(PathBuf::from("claude").join("work")));

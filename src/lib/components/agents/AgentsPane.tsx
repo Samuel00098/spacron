@@ -370,7 +370,7 @@ function AgentRowView({
             <span
               className="agents-row-badge"
               data-tone="partial"
-              title={`Installed but no sign-in detected. Run \`${row.command}\` once to sign in, then hit Rescan if you already did.`}
+              title="No sign-in detected. Choose Sign in, or Rescan if you have already signed in."
             >
               Installed
             </span>
