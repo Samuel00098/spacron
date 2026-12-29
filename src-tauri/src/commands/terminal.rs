@@ -107,6 +107,75 @@ pub fn terminal_create(
     Ok(id)
 }
 
+// Launch only the provider's login process. No shell prompt survives a login,
+// and interactive prompts stay out of project terminals and agent history.
+fn login_args(agent: &str) -> Result<Vec<String>, String> {
+    let args: &[&str] = match agent {
+        "claude" | "opencode" | "cody" => &["auth", "login"],
+        "grok" => &["login", "--oauth"],
+        "copilot" => &["login", "--web-flow"],
+        "cursor-agent" | "agy" | "amp" | "kimi" => &["login"],
+        "gemini" | "droid" => &[], // first-run interactive authentication
+        _ => return Err("Unsupported sign-in provider".into()),
+    };
+    Ok(args.iter().map(|arg| arg.to_string()).collect())
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub async fn terminal_agent_login(
+    agent: String,
+    account_id: Option<String>,
+    cols: u16,
+    rows: u16,
+    on_data: BinaryChannel,
+    on_exit: RpcChannel<i32>,
+    state: State<'_, AppState>,
+) -> Result<u32, String> {
+    use super::agent_accounts as accounts;
+    let mut args = login_args(&agent)?;
+    let provider = match agent.as_str() {
+        "agy" => "antigravity",
+        "cursor-agent" => "cursor",
+        other => other,
+    };
+    let account = account_id.unwrap_or_else(|| accounts::selected_account(provider));
+    let env = accounts::usage_account_env(provider.into(), Some(account.clone())).await;
+    if account != accounts::DEFAULT_ACCOUNT_ID && (env.is_empty() || provider == "cursor") {
+        return Err("This account cannot use browser sign-in".into());
+    }
+    if agent == "agy" {
+        if let Some(home) = env.get("GEMINI_HOME") {
+            args.insert(0, format!("--gemini_dir={home}"));
+        }
+    }
+    let path = super::agent_probe::which(&agent).ok_or("Agent executable not found")?;
+    let program = path.to_string_lossy().to_string();
+    #[cfg(windows)]
+    let program = if matches!(path.extension().and_then(|s| s.to_str()).map(str::to_lowercase).as_deref(), Some("cmd" | "bat")) {
+        // npm launchers need a command interpreter. Quote all values as literal
+        // PowerShell strings, including account paths containing spaces.
+        let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
+        let line = format!("& {} {}; exit $LASTEXITCODE", quote(&program),
+            args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" "));
+        args = vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), line];
+        "powershell.exe".to_string()
+    } else { program };
+    let cwd = dirs::home_dir().ok_or("Home directory unavailable")?;
+    let child = session::spawn(
+        cols, rows, ShellConfig { program, args }, cwd.to_string_lossy().into_owned(),
+        Box::new(on_data), Box::new(on_exit), Some(env),
+    )?;
+    Ok(state.pty_manager.insert(child))
+}
+
+#[test]
+fn login_commands_are_restricted_to_sign_in_providers() {
+    assert_eq!(login_args("claude").unwrap(), ["auth", "login"]);
+    assert_eq!(login_args("grok").unwrap(), ["login", "--oauth"]);
+    assert!(login_args("cmd").is_err());
+    assert!(login_args("claude; echo").is_err());
+}
+
 /// Attach a fresh frontend channel pair to an existing backend PTY session.
 /// Used after the webview reloads while the Rust process kept the shell alive.
 /// Returns the buffered output history; it is deliberately NOT sent over

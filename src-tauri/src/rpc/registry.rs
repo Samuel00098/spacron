@@ -310,6 +310,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::env_vars::env_vault_get,
         crate::commands::env_vars::env_vault_set,
         crate::commands::env_vars::env_vault_import_dotenv,
+        crate::commands::terminal::terminal_agent_login,
         crate::commands::terminal::terminal_create,
         crate::commands::acp::acp_start,
         crate::commands::acp::acp_request,

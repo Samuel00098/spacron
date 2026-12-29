@@ -6,11 +6,7 @@ import { useStore } from '$lib/react/useStore';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import Dropdown from '$lib/components/shared/Dropdown';
 import { usageState, refreshUsage, PANEL_POLL_INTERVAL_MS, type DetectedAgent } from '$lib/stores/usage';
-import { activeProject } from '$lib/stores/workspace';
 import { closeSettings } from '$lib/stores/layout';
-import { layoutSnapshot } from '$lib/stores/layoutControl';
-import { showToast } from '$lib/stores/notification';
-import { signInCodex } from '$lib/services/codex-signin';
 import { runAgentSignIn, shouldOfferSignIn } from '$lib/services/agent-signin';
 import { installDocsFor, openAgentInstallDocs } from '$lib/services/agent-install';
 import { getAgentPresetCatalog } from '$lib/stores/runs';
@@ -80,9 +76,6 @@ export default function AgentsPane() {
     () => detectedProviders.filter((provider) => provider.provider !== 'minimax'),
     [detectedProviders],
   );
-  const project = useStore(activeProject);
-  const layout = useStore(layoutSnapshot);
-  const isDev = layout.ambient === 'development';
   const $customAgents = useStore(customAgents);
   const $removedPresetAgents = useStore(removedPresetAgents);
   const $agentPermissionMode = useStore(agentPermissionMode);
@@ -127,15 +120,7 @@ export default function AgentsPane() {
   const customized = hasCustomizedYoloAgents($agentPermissionMode, overrides);
 
   const handleSignIn = (command: string, name: string) => {
-    if (command === 'codex') { void signInCodex(); return; }
-    const cwd = project?.root_path;
-    const projectId = project?.id;
-    if (!cwd || !projectId) {
-      showToast('Open a project first to sign in to an agent', 'warning');
-      return;
-    }
-    closeSettings();
-    void runAgentSignIn({ command, name, cwd, projectId, isDev });
+    void runAgentSignIn({ command, name });
   };
 
   const rows = useMemo<AgentRow[]>(() => {
@@ -435,7 +420,7 @@ function AgentRowView({
               type="button"
               className="agents-signin-btn"
               onClick={() => onSignIn(row.command, row.name)}
-              title={row.command === 'codex' ? 'Sign in with ChatGPT in your browser' : `Run \`${row.command}\` in a new terminal to sign in, then hit Rescan.`}
+              title={`Sign in to ${row.name} and refresh automatically`}
             >
               <svg
                 width="9"

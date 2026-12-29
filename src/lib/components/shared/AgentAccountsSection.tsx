@@ -5,7 +5,6 @@ import {
   accountsState,
   accountsFor,
   addKeyAccount,
-  accountEnvFor,
   addAccount,
   connectWebSession,
   disconnectWebSession,
@@ -15,11 +14,7 @@ import {
   switchableProviders,
   DEFAULT_ACCOUNT_ID,
 } from '$lib/stores/agentAccounts';
-import { activeProject } from '$lib/stores/workspace';
-import { layoutSnapshot } from '$lib/stores/layoutControl';
-import { closeSettings } from '$lib/stores/layout';
 import { showToast } from '$lib/stores/notification';
-import { signInCodex } from '$lib/services/codex-signin';
 import { runAgentSignIn } from '$lib/services/agent-signin';
 import './AgentAccountsSection.css';
 
@@ -29,14 +24,10 @@ import './AgentAccountsSection.css';
  * usage panel's switcher only picks between accounts listed here.
  *
  * Spacron never writes a credential. Adding an account creates the empty
- * config directory the CLI will log into; **Sign in** selects it and opens a
- * terminal running the CLI with that directory's variable set, so the CLI's own
- * login writes the token there instead of over the default account in `~`.
+ * config directory. The provider runs its own login under that account.
  */
 export default function AgentAccountsSection() {
   const accounts = useStore(accountsState);
-  const project = useStore(activeProject);
-  const layout = useStore(layoutSnapshot);
   const [addingFor, setAddingFor] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -48,40 +39,14 @@ export default function AgentAccountsSection() {
   const providers = switchableProviders(accounts);
 
   async function signIn(provider: string, providerName: string, accountId: string) {
-    const cwd = project?.root_path;
-    const projectId = project?.id;
-    if (provider !== 'codex' && (!cwd || !projectId)) {
-      showToast('Open a project first to sign in to an account', 'warning');
-      return;
-    }
     if (!await selectAccount(provider, accountId)) {
       showToast(`Could not switch ${providerName} account`, 'error');
       return;
     }
-    if (provider === 'codex') return signInCodex();
-    if (!cwd || !projectId) return;
-    let env: Record<string, string>;
-    try {
-      env = await accountEnvFor(provider, accountId);
-    } catch {
-      // Keep the sign-in tied to the chosen account if settings change or its
-      // config directory disappears before the terminal opens.
-      showToast(`Spacron can't open sign-in for that ${providerName} account`, 'error');
-      return;
-    }
-    closeSettings();
     await runAgentSignIn({
-      // Provider id and launch command: Antigravity CLI is 'agy', others match provider.
       command: provider === 'antigravity' ? 'agy' : provider === 'cursor' ? 'cursor-agent' : provider,
       name: providerName,
-      cwd,
-      projectId,
-      isDev: layout.ambient === 'development',
-      extraEnv: env,
-      toast:
-        accountId === DEFAULT_ACCOUNT_ID
-          ? `Signing in to ${providerName}. Complete the login in the agent panel.`
-          : `Signing in to ${providerName} as this account. The login writes into its own directory, not your default one.`,
+      accountId,
     });
   }
 
@@ -178,7 +143,7 @@ export default function AgentAccountsSection() {
                         <button
                           type="button"
                           className="settings-link-button"
-                          title={provider === 'codex' ? 'Sign in to this account in your browser' : `Open a terminal running \`${provider}\` with this account's config directory, so its login writes here`}
+                          title={`Sign in to this ${name} account`}
                           onClick={() => void signIn(provider, name, account.id)}
                         >
                           Sign in
@@ -246,8 +211,7 @@ export default function AgentAccountsSection() {
                   <small>
                     {provider === 'cursor'
                       ? 'Create a user API key in the Cursor dashboard for that account. It is kept in your system keychain, and agents started under this account can read it. Usage numbers still come from the connected cursor.com session.'
-                      : provider === 'codex' ? 'Sign in with ChatGPT in your browser. Codex saves this login separately.'
-                      : <>Opens {name}&apos;s own login in a terminal, pointed at a fresh config directory. Spacron never sees your credentials.</>}
+                      : <>Follow the sign-in prompts for {name}. This login is saved separately from your default account.</>}
                   </small>
                 </div>
               )}

@@ -45,7 +45,7 @@ export function openPty(
 ): Promise<PtySession> {
   return get(remoteTarget)
     ? openPtyRemote(cols, rows, handlers, cwd, shellProgram, env)
-    : openPtyLocal(cols, rows, handlers, cwd, shellProgram, env);
+    : openPtyLocal(cols, rows, handlers, { cwd, shellProgram, env });
 }
 
 export function attachPty(id: number, handlers: PtyHandlers): Promise<PtySession> {
@@ -73,13 +73,16 @@ async function getAvailableShellsLocal(): Promise<ShellInfo[]> {
   }
 }
 
+export function openAgentLogin(agent: string, accountId: string | undefined, handlers: PtyHandlers) {
+  return openPtyLocal(88, 20, handlers, { agent, accountId });
+}
+
 async function openPtyLocal(
   cols: number,
   rows: number,
   handlers: PtyHandlers,
-  cwd?: string,
-  shellProgram?: string,
-  env?: Record<string, string>,
+  launch: { agent: string; accountId?: string }
+    | { cwd?: string; shellProgram?: string; env?: Record<string, string> },
 ): Promise<PtySession> {
   const onData = new Channel<ArrayBuffer>();
   const onExit = new Channel<number>();
@@ -115,15 +118,15 @@ async function openPtyLocal(
     freeBackend();
   };
 
-  const id = await invoke<number>('terminal_create', {
-    cols,
-    rows,
-    cwd: cwd ?? null,
-    shellProgram: shellProgram ?? null,
-    onData,
-    onExit,
-    env: env ?? null,
-  });
+  const channels = { cols, rows, onData, onExit };
+  const id = 'agent' in launch
+    ? await invoke<number>('terminal_agent_login', { ...launch, ...channels })
+    : await invoke<number>('terminal_create', {
+        ...channels,
+        cwd: launch.cwd ?? null,
+        shellProgram: launch.shellProgram ?? null,
+        env: launch.env ?? null,
+      });
   backendId = id;
   // If the child exited during creation (before the id resolved), free it now
   // that we finally have the id to address.
