@@ -114,6 +114,17 @@
 }
 .terminal-chat-view button.tcs-end:hover { color: var(--accent); }
 .terminal-chat-view button.tcs-end:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.terminal-chat-view button.tcs-end[data-needs-you='true'] {
+  color: var(--warning, #fbbf24);
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.45), 0 8px 24px rgba(0, 0, 0, 0.34) !important;
+}
+.terminal-chat-view .tcs-end-needs-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning, #f59e0b);
+  flex-shrink: 0;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .tcs-turn svg, .tcs-item .tcr-actions, .terminal-chat-view button.tcs-end { transition: none; }

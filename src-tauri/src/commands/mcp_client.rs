@@ -768,6 +768,55 @@ pub async fn mcp_client_close(state: crate::rpc::State<'_, Arc<McpClients>>, ser
     Ok(())
 }
 
+/// Process-wide lazy connection pool shared by `/lazy/{key}` HTTP endpoints
+/// so every agent CLI talking to an on-demand stdio server shares one warm
+/// child process (with automatic 15-minute idle reaping).
+pub(crate) fn shared_lazy_clients() -> &'static Arc<McpClients> {
+    static POOL: std::sync::OnceLock<Arc<McpClients>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| Arc::new(McpClients::default()))
+}
+
+/// Lazily connect and return raw MCP `tools/list` entries for an on-demand server.
+pub(crate) async fn lazy_list_tools(
+    server_id: &str,
+    spec: &McpServerSpec,
+) -> Result<Vec<serde_json::Value>, String> {
+    let pool = shared_lazy_clients();
+    let tools = with_connection(pool, server_id, spec, |c| Box::pin(c.list_tools())).await?;
+    Ok(tools
+        .into_iter()
+        .map(|t| {
+            let mut obj = serde_json::json!({
+                "name": t.name,
+                "description": t.description,
+                "inputSchema": t.input_schema,
+            });
+            if t.read_only {
+                obj["annotations"] = serde_json::json!({ "readOnlyHint": true });
+            }
+            obj
+        })
+        .collect())
+}
+
+/// Lazily connect and forward a raw MCP `tools/call` request for an on-demand server.
+pub(crate) async fn lazy_call_tool(
+    server_id: &str,
+    spec: &McpServerSpec,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let pool = shared_lazy_clients();
+    with_connection(pool, server_id, spec, |c| {
+        Box::pin(async move { c.request("tools/call", params, CALL_TIMEOUT).await })
+    })
+    .await
+}
+
+/// Shut down any warm lazy child process for `server_id`.
+pub(crate) async fn lazy_close(server_id: &str) {
+    shared_lazy_clients().close(server_id).await;
+}
+
 fn collect_content(result: &serde_json::Value, server_id: &str) -> McpCallResult {
     let mut parts: Vec<String> = Vec::new();
     let mut images = Vec::new();

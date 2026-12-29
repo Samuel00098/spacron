@@ -190,6 +190,7 @@ import { openSideChat, runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/se
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
 import { rememberStructuredSources } from '$lib/services/structured-chat/session-store';
+import { stepReasoningEffort } from '$lib/services/structured-chat/chat-ux';
 import type { StructuredAccess, StructuredChatState } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge, { PhoneSwitchButton } from './RemoteControlBadge';
@@ -1372,7 +1373,7 @@ export default function TerminalChatView({
         if (output) {
           const id = nextCommandId();
           followLatest();
-          setSentCommands((list) => [...list, { id, text, seen: Number.MAX_SAFE_INTEGER, at: itemsRef.current.length, sentAt: Date.now(), output }]);
+          setSentCommands((list) => [...list, { id, text: result.displayText ?? text, seen: Number.MAX_SAFE_INTEGER, at: itemsRef.current.length, sentAt: Date.now(), output }]);
         }
         return;
       }
@@ -1789,6 +1790,29 @@ export default function TerminalChatView({
 
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     event.stopPropagation();
+    // Shift+Up / Shift+Down steps reasoning effort up or down without touching
+    // multi-line text selection or an open suggestion menu.
+    if (
+      event.shiftKey
+      && (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+      && !event.ctrlKey
+      && !event.metaKey
+      && !event.altKey
+      && !event.nativeEvent.isComposing
+      && !suggestions.length
+      && !draft.includes('\n')
+      && efforts.length > 1
+      && effortApply.kind !== 'none'
+      && !optionsLocked
+    ) {
+      const next = stepReasoningEffort(efforts, currentEffort, event.key === 'ArrowUp' ? 1 : -1);
+      if (next) {
+        event.preventDefault();
+        void applyOption(effortApply, next, 'effort');
+        showToast(`Reasoning effort: ${next}`, 'info', 2500);
+        return;
+      }
+    }
     if (event.key === 'ArrowRight' && !event.nativeEvent.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !draft && followUp) {
       event.preventDefault();
       setDraft(followUp);
@@ -3041,6 +3065,7 @@ export default function TerminalChatView({
         placeKey={structuredMode ? savedThreadId : undefined}
         structured={structuredMode}
         unread={unread}
+        needsYou={Boolean((structuredState?.approvals.length ?? 0) > 0 || asking?.questions || textAsk || structuredRecord?.awaitingAnswer)}
         before={<MessageRail scroller={scrollEl} turns={userTurns} revision={items} onJump={(id) => scrollerRef.current?.toRow(userRowId(id))} />}
       >
           {truncated && <ChatItem rowId="truncated"><div className="terminal-chat-notice">Earlier messages are in the terminal history</div></ChatItem>}

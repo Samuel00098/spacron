@@ -51,6 +51,12 @@ export interface McpServer {
    * `withSignInProxy`.
    */
   oauth?: boolean;
+  /**
+   * `stdio` only: route agent CLIs through Spacron's local `/lazy/<key>` HTTP
+   * proxy so the command spawns only when a tool is first listed or called,
+   * sharing one process across open agents and reaping it after idle.
+   */
+  onDemand?: boolean;
 }
 
 /** The namespace every key Spacron writes lives in. See invariant 1 above. */
@@ -143,6 +149,61 @@ export function withSignInProxy(servers: McpServer[], spacronHttpUrl: string | n
       ? { ...server, transport: 'http', url: signInProxyUrl(spacronHttpUrl, serverKey(server)), headers: undefined }
       : server,
   );
+}
+
+/**
+ * Spacron's on-demand proxy URL for a local `stdio` MCP server: swaps `/mcp`
+ * for `/lazy/<key>` so agents connect over lightweight HTTP and Spacron starts
+ * one shared child process only on first tool use.
+ */
+export function lazyProxyUrl(spacronHttpUrl: string, key: string): string {
+  return spacronHttpUrl.replace(/\/mcp(\?|$)/, `/lazy/${key}$1`);
+}
+
+/**
+ * Route enabled `stdio` servers with `onDemand: true` through Spacron's local
+ * `/lazy/<key>` endpoint so agent CLIs do not eagerly spawn duplicate child
+ * processes on startup.
+ */
+export function withOnDemandProxy(servers: McpServer[], spacronHttpUrl: string | null | undefined): McpServer[] {
+  if (!spacronHttpUrl) return servers;
+  return servers.map((server) =>
+    server.transport === 'stdio' && server.onDemand
+      ? {
+          ...server,
+          transport: 'http',
+          url: lazyProxyUrl(spacronHttpUrl, serverKey(server)),
+          headers: undefined,
+          command: undefined,
+          args: undefined,
+          env: undefined,
+        }
+      : server,
+  );
+}
+
+export interface LazyMcpSpec {
+  transport: 'stdio';
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+}
+
+/** Map of `spacron-*` key -> stdio spec for every enabled on-demand server. */
+export function lazyServerSpecs(servers: McpServer[]): Record<string, LazyMcpSpec> {
+  const out: Record<string, LazyMcpSpec> = {};
+  for (const { key, server } of enabledServers(servers)) {
+    if (server.transport !== 'stdio' || !server.onDemand) continue;
+    const args = argList(server);
+    const env = cleanMap(server.env);
+    out[key] = {
+      transport: 'stdio',
+      command: server.command?.trim(),
+      args: args.length ? args : undefined,
+      env,
+    };
+  }
+  return out;
 }
 
 /**

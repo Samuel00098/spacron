@@ -382,6 +382,9 @@ pub struct McpServerHandle {
     reserved_names: Arc<Mutex<Vec<NameReservation>>>,
     /// Computer-use switch and grants, shared with the server. See `crate::desktop`.
     pub desktop: Arc<crate::desktop::DesktopState>,
+    /// User stdio MCP servers configured as on-demand (started lazily on first
+    /// `tools/list` or `tools/call` instead of eagerly per agent CLI).
+    pub lazy_servers: Arc<Mutex<HashMap<String, crate::commands::mcp_client::McpServerSpec>>>,
 }
 
 impl McpServerHandle {
@@ -689,6 +692,8 @@ pub fn start(
     let agent_presets: Arc<Mutex<Vec<AgentPreset>>> = Arc::new(Mutex::new(Vec::new()));
     let assistant_names: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let media_settings: Arc<Mutex<MediaSettings>> = Arc::new(Mutex::new(MediaSettings::default()));
+    let lazy_servers: Arc<Mutex<HashMap<String, crate::commands::mcp_client::McpServerSpec>>> =
+        Arc::new(Mutex::new(HashMap::new()));
     let reserved_names: Arc<Mutex<Vec<NameReservation>>> = Arc::new(Mutex::new(Vec::new()));
     let sse_sessions: SseSessions = Arc::new(DashMap::new());
     // Persistent bearer-equivalent shared secret, loaded from the user's config
@@ -722,6 +727,7 @@ pub fn start(
         agent_presets: agent_presets.clone(),
         assistant_names: assistant_names.clone(),
         media_settings: media_settings.clone(),
+        lazy_servers: lazy_servers.clone(),
         reserved_names: reserved_names.clone(),
         sse_sessions,
     });
@@ -765,6 +771,15 @@ pub fn start(
         // Signed-in remote servers, reached through Spacron so the agent never
         // holds the OAuth token. See `commands::mcp_oauth`.
         .route("/proxy/{key}", axum::routing::any(proxy_handler))
+        // On-demand local stdio MCP servers: answer `initialize`/`ping` without
+        // spawning a child process, and lazily start/share one process on first
+        // `tools/list` or `tools/call` (reaped after idle).
+        .route(
+            "/lazy/{key}",
+            post(lazy_mcp_handler)
+                .get(streamable_no_stream)
+                .delete(streamable_no_stream),
+        )
         .with_state(server_state);
 
     crate::rpc::runtime::spawn(async move {
@@ -811,6 +826,7 @@ pub fn start(
         media_settings,
         reserved_names,
         desktop,
+        lazy_servers,
     };
 
     Ok((handle, actual_port))
@@ -871,6 +887,8 @@ struct ServerState {
     sse_sessions: SseSessions,
     /// Computer use: the global switch and per-session grants.
     desktop: Arc<crate::desktop::DesktopState>,
+    /// On-demand user stdio MCP server specs keyed by `spacron-*` server key.
+    lazy_servers: Arc<Mutex<HashMap<String, crate::commands::mcp_client::McpServerSpec>>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -2096,6 +2114,126 @@ async fn proxy_send(
         }
     }
     req.send().await.map_err(|e| e.to_string())
+}
+
+/// Streamable HTTP endpoint for on-demand (`stdio`) MCP servers.
+///
+/// Handshake methods (`initialize`, `notifications/initialized`, `ping`) are
+/// answered in-process with zero child processes spawned. Only when an agent
+/// actually calls `tools/list` or `tools/call` does Spacron lazily start (or
+/// reuse) one shared stdio child process through [`crate::commands::mcp_client`].
+async fn lazy_mcp_handler(
+    State(state): State<Arc<ServerState>>,
+    axum::extract::Path(key): axum::extract::Path<String>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    if let Err(rejection) = authorize(&state, &headers, &query) {
+        return rejection;
+    }
+    let msg: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": { "code": -32700, "message": format!("Parse error: {e}") }
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    let method = msg.get("method").and_then(|v| v.as_str()).unwrap_or("");
+    let id = msg.get("id").cloned();
+
+    // JSON-RPC notifications (e.g. `notifications/initialized`) have no id and
+    // require no response body or child process startup.
+    if id.is_none() || method.starts_with("notifications/") {
+        return StatusCode::ACCEPTED.into_response();
+    }
+    let id = id.unwrap();
+
+    if method == "initialize" {
+        return Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": key, "version": "1.0.0" }
+            }
+        }))
+        .into_response();
+    }
+
+    if method == "ping" {
+        return Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {}
+        }))
+        .into_response();
+    }
+
+    let spec = {
+        let map = state.lazy_servers.lock().await;
+        map.get(&key).cloned()
+    };
+    let Some(spec) = spec else {
+        return Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": -32601,
+                "message": format!("On-demand MCP server '{key}' is not configured or disabled.")
+            }
+        }))
+        .into_response();
+    };
+
+    match method {
+        "tools/list" => match crate::commands::mcp_client::lazy_list_tools(&key, &spec).await {
+            Ok(tools) => Json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "tools": tools }
+            }))
+            .into_response(),
+            Err(e) => Json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": -32000, "message": e }
+            }))
+            .into_response(),
+        },
+        "tools/call" => {
+            let params = msg.get("params").cloned().unwrap_or_else(|| serde_json::json!({}));
+            match crate::commands::mcp_client::lazy_call_tool(&key, &spec, params).await {
+                Ok(result) => Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": result
+                }))
+                .into_response(),
+                Err(e) => Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": { "code": -32000, "message": e }
+                }))
+                .into_response(),
+            }
+        }
+        _ => Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": -32601, "message": format!("Method '{method}' is not supported by the on-demand MCP proxy.") }
+        }))
+        .into_response(),
+    }
 }
 
 /// Forward an agent's MCP request to the server the user signed in to under
@@ -5074,7 +5212,53 @@ mod tests {
             reserved_names: Arc::new(Mutex::new(Vec::new())),
             sse_sessions: Arc::new(DashMap::new()),
             desktop: crate::desktop::DesktopState::new(crate::desktop::DesktopHooks::noop()),
+            lazy_servers: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    #[tokio::test]
+    async fn lazy_mcp_answers_initialize_and_ping_without_spawning() {
+        let state = Arc::new(state_with_token("tok"));
+        let auth = Query(AuthQuery {
+            token: Some("tok".into()),
+            ..Default::default()
+        });
+        let init_body = axum::body::Bytes::from_static(
+            br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        );
+        let resp = lazy_mcp_handler(
+            State(state.clone()),
+            axum::extract::Path("spacron-demo".into()),
+            auth,
+            HeaderMap::new(),
+            init_body,
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 64).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["id"], 1);
+        assert_eq!(json["result"]["serverInfo"]["name"], "spacron-demo");
+
+        // Unconfigured server returns JSON-RPC -32601 on tools/list without spawning.
+        let auth2 = Query(AuthQuery {
+            token: Some("tok".into()),
+            ..Default::default()
+        });
+        let list_body = axum::body::Bytes::from_static(
+            br#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        );
+        let resp2 = lazy_mcp_handler(
+            State(state),
+            axum::extract::Path("spacron-missing".into()),
+            auth2,
+            HeaderMap::new(),
+            list_body,
+        )
+        .await;
+        let bytes2 = axum::body::to_bytes(resp2.into_body(), 1024 * 64).await.unwrap();
+        let json2: serde_json::Value = serde_json::from_slice(&bytes2).unwrap();
+        assert_eq!(json2["error"]["code"], -32601);
     }
 
     /// A state carrying the roster and a small name pool, as a running app has.

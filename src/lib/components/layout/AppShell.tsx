@@ -170,7 +170,7 @@ import { toggleActiveTerminalChatView } from '$lib/services/terminal-chat';
 import type { RightDrawerTool } from '$lib/stores/layout';
 import SideChatPane from '$lib/components/terminal/SideChatPane';
 import { useProjectPanelState } from '$lib/react/useProjectPanelState';
-import { isVirtualStructuredPane, listStandaloneStructuredRecords, recordForPane, structuredSessions } from '$lib/services/structured-chat/session-store';
+import { isVirtualStructuredPane, listStandaloneStructuredRecords, recordForPane, reopenLatestClosedChat, structuredSessions } from '$lib/services/structured-chat/session-store';
 import { removeSideChat, sideChatOwner, sideChats } from '$lib/services/structured-chat/side-chats';
 import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { hoveredStageRoom, layoutControlCommand, publishLayoutSnapshot } from '$lib/stores/layoutControl';
@@ -1681,6 +1681,23 @@ export default function AppShell() {
         } else {
           newStandaloneStructuredChat();
         }
+        return true;
+      }
+      case 'reopenClosedChat': {
+        const reopened = reopenLatestClosedChat(project?.id ?? null);
+        if (!reopened) {
+          showToast('No recently closed chat to reopen.', 'info', 3000);
+          return true;
+        }
+        if (botsLayerOpen) closeBots();
+        if (reopened.standalone || !reopened.projectId) {
+          showStandaloneStructuredChat(reopened.id);
+        } else {
+          if (standaloneLayerOpen) dismissStandaloneChat();
+          hideStageTools();
+          showProjectListChat(reopened.projectId, reopened.id);
+        }
+        showToast(`Reopened "${reopened.title || 'chat'}"`, 'info', 2500);
         return true;
       }
       case 'toggleStandaloneChat': {
@@ -4103,6 +4120,7 @@ export default function AppShell() {
     for (const item of layoutActionItems) bridge[`layout.${item.id}`] = item.onClick;
     const fakeEvent = { repeat: false } as KeyboardEvent;
     bridge['chat.new_project'] = () => { shortcutHandlerRef.current('newProjectChat', fakeEvent); };
+    bridge['chat.reopen_closed'] = () => { shortcutHandlerRef.current('reopenClosedChat', fakeEvent); };
     bridge['chat.toggle_standalone'] = () => { shortcutHandlerRef.current('toggleStandaloneChat', fakeEvent); };
     bridge['chat.new_standalone'] = () => { shortcutHandlerRef.current('newStandaloneChat', fakeEvent); };
     bridge['bots.toggle'] = () => { shortcutHandlerRef.current('toggleBots', fakeEvent); };
@@ -4163,6 +4181,7 @@ export default function AppShell() {
     }
     const shellCommands: { id: string; name: string; category: string; shortcut?: string }[] = [
       { id: 'chat.new_project', name: 'New Project Chat', category: 'Chats & Bots', shortcut: shortcutOf('newProjectChat') },
+      { id: 'chat.reopen_closed', name: 'Reopen Closed Chat', category: 'Chats & Bots', shortcut: shortcutOf('reopenClosedChat') },
       { id: 'chat.toggle_standalone', name: 'Toggle Standalone Chat', category: 'Chats & Bots', shortcut: shortcutOf('toggleStandaloneChat') },
       { id: 'chat.new_standalone', name: 'New Standalone Chat', category: 'Chats & Bots', shortcut: shortcutOf('newStandaloneChat') },
       { id: 'bots.toggle', name: 'Toggle Bots', category: 'Chats & Bots', shortcut: shortcutOf('toggleBots') },

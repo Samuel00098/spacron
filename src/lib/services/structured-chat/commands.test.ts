@@ -35,7 +35,18 @@ const h = vi.hoisted(() => {
     clearStructuredConversation: vi.fn(async () => true),
     compactStructuredSession: vi.fn(() => true),
     forkStructuredSession: vi.fn(async (_id, opts) => ({ id: 'fork-1', title: opts?.title ?? 'Chat (fork)', forkMode: 'native' })),
+    hasStructuredTurnCheckpoint: vi.fn(() => false),
     rewindStructuredSession: vi.fn(async () => true),
+    rewindStructuredSessionDetailed: vi.fn(async () => ({
+      ok: true,
+      filesRestored: {
+        checkpointId: 'ckpt-1',
+        root: '/repo',
+        restoredFiles: ['src/app.ts'],
+        removedFiles: ['src/new.ts'],
+        skippedIgnored: ['.env'],
+      },
+    })),
     renameStructuredSession: vi.fn(() => true),
     resumeStoppedTurn: vi.fn(async () => true),
     // A chat opened and never used (id `empty`) holds nothing worth resuming.
@@ -151,6 +162,12 @@ describe('structured slash commands', () => {
     expect(rewindRes.handled).toBe(true);
     expect(h.store.rewindStructuredSession).toHaveBeenCalledWith(1);
     expect(rewindRes.output).toContain('Rewound conversation');
+
+    const rewindFilesRes = await runStructuredCommand('codex', 1, '/rewind --files');
+    expect(rewindFilesRes.handled).toBe(true);
+    expect(h.store.rewindStructuredSessionDetailed).toHaveBeenCalledWith(1, { restoreFiles: true });
+    expect(rewindFilesRes.output).toContain('restored 1 file, removed 1 added file');
+    expect(rewindFilesRes.output).toContain('1 ignored preserved');
 
     const forkRes = await runStructuredCommand('codex', 1, '/fork Feature-x');
     expect(forkRes.handled).toBe(true);

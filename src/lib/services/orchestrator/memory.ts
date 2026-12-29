@@ -1,5 +1,6 @@
 import { writable, get } from '$lib/stores/storeCompat';
 import { readProjectState, writeProjectState } from '$lib/services/project-state';
+import { redactSecrets } from '$lib/services/secret-redaction';
 import type { ActivityEvent } from '$lib/services/orchestrator/activity-log';
 import type { OrchestratorTask } from '$lib/services/orchestrator/task-lifecycle';
 
@@ -18,7 +19,7 @@ const STALE_MEMORY_MS = 7 * 24 * 60 * 60 * 1000;
 export const orchestratorMemory = writable<Record<string, OrchestratorMemoryEntry[]>>({});
 
 function compactText(raw: string, maxChars: number): string {
-  const text = raw.replace(/\s+/g, ' ').trim();
+  const text = redactSecrets(raw).replace(/\s+/g, ' ').trim();
   if (!text) return '';
   return text.length <= maxChars ? text : `${text.slice(0, maxChars - 1)}...`;
 }

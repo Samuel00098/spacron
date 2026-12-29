@@ -637,6 +637,31 @@ pub fn mcp_desktop_grants(handle: State<'_, McpServer>) -> Result<Vec<crate::des
     Ok(handle.get()?.desktop.active_grants())
 }
 
+/// Publish the user's on-demand (`stdio`) MCP server specs to Spacron's local
+/// `/lazy/{key}` proxy so agent CLIs connect via lightweight HTTP and only
+/// spawn a shared child process when a tool is actually listed or called.
+#[spacron_rpc_macro::spacron_command]
+pub async fn mcp_set_lazy_servers(
+    handle: State<'_, McpServer>,
+    servers: std::collections::HashMap<String, crate::commands::mcp_client::McpServerSpec>,
+) -> Result<(), String> {
+    let h = handle.get()?;
+    let removed: Vec<String> = {
+        let mut map = h.lazy_servers.lock().await;
+        let gone: Vec<String> = map
+            .iter()
+            .filter(|(k, prev)| servers.get(*k) != Some(*prev))
+            .map(|(k, _)| k.clone())
+            .collect();
+        *map = servers;
+        gone
+    };
+    for key in removed {
+        crate::commands::mcp_client::lazy_close(&key).await;
+    }
+    Ok(())
+}
+
 /// Withdraw every permission one agent or chat holds.
 #[spacron_rpc_macro::spacron_command]
 pub fn mcp_desktop_revoke(handle: State<'_, McpServer>, caller: String) -> Result<(), String> {

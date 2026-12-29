@@ -79,6 +79,7 @@ pub mod thread_pr;
 pub mod theme;
 pub mod usage;
 pub mod token_doctor;
+pub mod turn_checkpoints;
 pub mod turn_files;
 pub mod usage_stats;
 pub mod vad;

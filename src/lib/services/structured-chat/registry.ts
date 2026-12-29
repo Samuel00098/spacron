@@ -140,6 +140,12 @@ export async function startStructuredChat(agent: string, sessionId: number, cwd:
 }
 
 export async function sendStructuredChat(agent: string, sessionId: number, text: string, images: string[] = []): Promise<void> {
+  try {
+    const { captureStructuredTurnCheckpoint } = await import('./session-store');
+    await captureStructuredTurnCheckpoint(sessionId, text);
+  } catch {
+    // Checkpointing is best-effort and never blocks sending a prompt.
+  }
   await structuredChatProvider(agent)?.send(sessionId, text, images);
 }
 

@@ -15,6 +15,12 @@ import { getAgentRoster } from '$lib/stores/runs';
 import { enqueue } from '$lib/services/terminal-chat-queue';
 import { addSideChat } from './side-chats';
 import { forkToNewChat } from './fork-chat';
+import {
+  buildSecretAgentPrompt,
+  maskSecretValue,
+  parseSecretCommand,
+  storeMaskedSecret,
+} from '$lib/services/secret-redaction';
 import type { StructuredAccess, StructuredSubagentSession } from './provider';
 import { getStructuredAgentEntries, resolveStructuredAgentModels } from './agent-catalog';
 import type { StructuredChatAgent } from './panes';
@@ -29,6 +35,7 @@ import {
   listArchivedSessions,
   forkStructuredSession,
   openStructuredRecordBeside,
+  hasStructuredTurnCheckpoint,
   listStructuredSessions,
   recordForPane,
   recordHasConversation,
@@ -36,6 +43,7 @@ import {
   resumeStoppedTurn,
   resumeStructuredSessionInPane,
   rewindStructuredSession,
+  rewindStructuredSessionDetailed,
 } from './session-store';
 
 export interface StructuredCommandResult {
@@ -43,6 +51,8 @@ export interface StructuredCommandResult {
   handled: boolean;
   /** A line to show in the chat as the command's output. */
   output?: string;
+  /** Masked replacement for the typed command text (e.g. `/secret NAME=••••`). */
+  displayText?: string;
   spawnedSubagent?: StructuredSubagentSession;
   error?: string;
   /** A UI action the caller performs (switch view, open the handoff picker). */
@@ -78,9 +88,10 @@ export const STRUCTURED_COMMANDS: SlashCommand[] = [
   { name: '/stop', description: 'Cancel the running turn' },
   { name: '/continue', description: 'Resume a stopped turn without adding a user message' },
   { name: '/retry', description: 'Send your last message again' },
-  { name: '/rewind', description: 'Rewind conversation to previous checkpoint: /rewind' },
+  { name: '/rewind', description: 'Rewind to previous turn (add --files to also restore Git checkpoint): /rewind [--files]' },
   { name: '/fork', description: 'Copy this conversation into a new chat and open it: /fork [title]' },
   { name: '/steer', description: 'Inject guidance into current turn: /steer <text>' },
+  { name: '/secret', description: 'Send a secret privately without logging its value in chat: /secret NAME=VALUE [note]' },
   { name: '/rename', description: 'Rename this chat: /rename <title>' },
   { name: '/subagent', description: 'Spawn a sub-agent (provider-native where supported, else Spacron-managed): /subagent [preset] <task>' },
   { name: '/history', description: 'List earlier chats with this agent' },
@@ -129,7 +140,7 @@ export function resumable(paneId: number) {
 }
 
 /** Commands that change this pane's session, which only Spacron can do. */
-const PANE_COMMANDS = new Set(['/agent', '/switch', '/model', '/effort', '/permissions', '/compact', '/clear', '/stop', '/continue', '/resume', '/sidebar', '/side', '/btw', '/terminal', '/handoff']);
+const PANE_COMMANDS = new Set(['/agent', '/switch', '/model', '/effort', '/permissions', '/compact', '/clear', '/stop', '/continue', '/resume', '/sidebar', '/side', '/btw', '/terminal', '/handoff', '/secret']);
 
 export interface StructuredCommandContext {
   lastUserMessage?: string | null;
@@ -320,6 +331,19 @@ export async function runStructuredCommand(
       if (mode === 'none') {
         return { handled: true, error: `${provider.label} does not support rewind.` };
       }
+      const wantsFiles = /^(--files|files|-f)\b/i.test(arg);
+      if (wantsFiles) {
+        const res = await rewindStructuredSessionDetailed(paneId, { restoreFiles: true });
+        if (!res.ok) {
+          return { handled: true, error: res.error || 'Could not rewind conversation and files.' };
+        }
+        const restored = res.filesRestored?.restoredFiles.length ?? 0;
+        const removed = res.filesRestored?.removedFiles.length ?? 0;
+        const ignored = res.filesRestored?.skippedIgnored.length ?? 0;
+        const fileSummary = `restored ${restored} file${restored === 1 ? '' : 's'}, removed ${removed} added file${removed === 1 ? '' : 's'}${ignored ? ` (${ignored} ignored preserved)` : ''}`;
+        return { handled: true, output: `Rewound conversation and workspace files (${fileSummary}).` };
+      }
+      const hadCheckpoint = hasStructuredTurnCheckpoint?.(paneId) ?? false;
       const ok = await rewindStructuredSession(paneId);
       if (!ok) return { handled: true, error: 'Could not rewind conversation.' };
       // Say what actually changed: neither path reverts files on disk, and only
@@ -327,7 +351,8 @@ export async function runStructuredCommand(
       const modeDesc = mode === 'native-provider'
         ? `native ${provider.label} thread rollback, conversation only: files on disk are unchanged`
         : `conversation reset, not a native ${provider.label} rollback: this chat restarted with the shortened history and ${provider.label}'s own saved session still has the undone turn. Files on disk are unchanged`;
-      return { handled: true, output: `Rewound conversation to previous turn (${modeDesc}).` };
+      const hint = hadCheckpoint ? ' Tip: run /rewind --files next time to also restore workspace files from the Git checkpoint.' : '';
+      return { handled: true, output: `Rewound conversation to previous turn (${modeDesc}).${hint}` };
     }
     case '/fork':
     case '/branch': {
@@ -501,6 +526,35 @@ export async function runStructuredCommand(
         };
       } catch (err) {
         return { handled: true, error: `Failed to spawn sub-agent: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    }
+    case '/secret': {
+      const parsed = parseSecretCommand(arg);
+      if (!parsed.ok) {
+        return { handled: true, displayText: '/secret', error: parsed.error };
+      }
+      const masked = maskSecretValue(parsed.value);
+      const displayText = `/secret ${parsed.name}=${masked}${parsed.note ? ` ${parsed.note}` : ''}`;
+      try {
+        let activePaneId = paneId;
+        if (context.lazyStart && context.ensureStarted) {
+          const started = await context.ensureStarted();
+          if (started != null) activePaneId = started;
+        }
+        const filePath = await storeMaskedSecret(parsed.name, parsed.value);
+        const prompt = buildSecretAgentPrompt(parsed.name, filePath, parsed.note);
+        await provider.send(activePaneId, prompt);
+        return {
+          handled: true,
+          displayText,
+          output: `Saved ${parsed.name} (${masked}) to a private 24h key file and sent its path to ${provider.label}. The raw secret was not recorded in chat history.`,
+        };
+      } catch (err) {
+        return {
+          handled: true,
+          displayText,
+          error: `Could not deliver secret: ${err instanceof Error ? err.message : String(err)}`,
+        };
       }
     }
     case '/handoff':

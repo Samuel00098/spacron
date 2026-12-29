@@ -2144,6 +2144,7 @@ export function McpSettingsPane() {
       command: draft.transport === 'stdio' ? draft.command?.trim() : undefined,
       args: draft.transport === 'stdio' ? parseLines(argsText) : undefined,
       env: draft.transport === 'stdio' ? parsePairs(envText, '=') : undefined,
+      onDemand: draft.transport === 'stdio' ? Boolean(draft.onDemand) : undefined,
     };
     const current = get(mcpServers);
     const problem = validateServer(candidate, current);
@@ -2211,6 +2212,9 @@ export function McpSettingsPane() {
                         <span className="mcp-catalog-badge">
                           {server.transport === 'stdio' ? 'Local' : server.transport.toUpperCase()}
                         </span>
+                        {server.transport === 'stdio' && server.onDemand && (
+                          <span className="mcp-catalog-badge">On-demand</span>
+                        )}
                         {isSignedIn && (
                           <span className="agents-row-badge" data-tone="ready">Signed in</span>
                         )}
@@ -2394,6 +2398,14 @@ export function McpSettingsPane() {
                   onChange={(e) => setEnvText(e.target.value)}
                   rows={2}
                 />
+                <label className="shell-hint" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draft.onDemand)}
+                    onChange={(e) => setDraft({ ...draft, onDemand: e.target.checked })}
+                  />
+                  <span>Start on demand (lazy) — spawns only on first tool call and shares one process across agents.</span>
+                </label>
               </>
             )}
             {error && <p className="shell-hint mcp-server-problem">{error}</p>}

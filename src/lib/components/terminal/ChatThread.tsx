@@ -120,7 +120,7 @@ function rememberPlace(key: string, viewport: HTMLElement): void {
 }
 
 export function ChatScroller({
-  placeKey, handle, viewportRef, contentRef, onAway, hold, structured, unread, before, children,
+  placeKey, handle, viewportRef, contentRef, onAway, hold, structured, unread, needsYou = false, before, children,
 }: {
   /** The chat whose reading place is kept while another one is on screen. */
   placeKey?: string;
@@ -133,6 +133,8 @@ export function ChatScroller({
   hold: boolean;
   structured: boolean;
   unread: number;
+  /** True when a waiting approval or question is scrolled offscreen below. */
+  needsYou?: boolean;
   /** Drawn beside the viewport (the message rail). */
   before?: React.ReactNode;
   /** `ChatItem`s only: the scroller treats every direct child as one row. */
@@ -193,9 +195,17 @@ export function ChatScroller({
             {children}
           </MessageScroller.Content>
         </MessageScroller.Viewport>
-        <MessageScroller.Button className="tcs-end" behavior="auto" title={`Scroll to end (${formatShortcutLabel('Ctrl+End')})`}>
+        <MessageScroller.Button
+          className="tcs-end"
+          data-needs-you={needsYou ? 'true' : undefined}
+          behavior="auto"
+          title={needsYou ? 'Jump to waiting question or approval' : `Scroll to end (${formatShortcutLabel('Ctrl+End')})`}
+        >
+          {needsYou && <span className="tcs-end-needs-dot" aria-hidden="true" />}
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-          {unread > 0 ? (unread === 1 ? '1 new message' : `${unread} new messages`) : 'Scroll to end'}
+          {needsYou
+            ? (unread > 0 ? `Needs you · ${unread} new` : 'Needs you · Jump to latest')
+            : (unread > 0 ? (unread === 1 ? '1 new message' : `${unread} new messages`) : 'Scroll to end')}
         </MessageScroller.Button>
       </MessageScroller.Root>
     </MessageScroller.Provider>

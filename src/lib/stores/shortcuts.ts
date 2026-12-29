@@ -56,6 +56,7 @@ export const shortcutActions: ShortcutAction[] = [
   { id: 'spawnAgent', label: 'New Terminal Agent', category: 'General' },
 
   { id: 'newProjectChat', label: 'New Project Chat', category: 'Chats & Bots' },
+  { id: 'reopenClosedChat', label: 'Reopen Closed Chat', category: 'Chats & Bots' },
   { id: 'toggleStandaloneChat', label: 'Toggle Standalone Chat', category: 'Chats & Bots' },
   { id: 'newStandaloneChat', label: 'New Standalone Chat', category: 'Chats & Bots' },
   { id: 'toggleBots', label: 'Toggle Bots', category: 'Chats & Bots' },
@@ -105,6 +106,7 @@ export const defaultShortcuts: KeyboardShortcut[] = [
   { id: 'spawnAgent', label: 'New Terminal Agent', keys: 'Ctrl+Shift+A' },
 
   { id: 'newProjectChat', label: 'New Project Chat', keys: 'Ctrl+Shift+N' },
+  { id: 'reopenClosedChat', label: 'Reopen Closed Chat', keys: 'Alt+Shift+T' },
   { id: 'toggleStandaloneChat', label: 'Toggle Standalone Chat', keys: 'Alt+Shift+C' },
   { id: 'newStandaloneChat', label: 'New Standalone Chat', keys: 'Alt+Shift+N' },
   { id: 'toggleBots', label: 'Toggle Bots', keys: 'Alt+Shift+B' },

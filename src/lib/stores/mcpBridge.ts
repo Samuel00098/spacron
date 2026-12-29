@@ -59,6 +59,7 @@ import {
   grokTable,
   headersLostOnCodex,
   isSpacronKey,
+  lazyServerSpecs,
   mergeMap,
   opencodeEntry,
   qwenEntry,
@@ -66,6 +67,7 @@ import {
   SPACRON_OWN_KEY,
   standardEntry,
   untypedEntry,
+  withOnDemandProxy,
   withSignInProxy,
   type McpServer,
 } from '$lib/services/mcp-servers';
@@ -762,7 +764,13 @@ export function initMcpBridge(): void {
   }
 
   // The chat uses the same MCP servers the agents get (Settings > MCP).
-  mcpServers.subscribe((servers) => syncChatMcpServers(servers ?? []));
+  mcpServers.subscribe((servers) => {
+    const list = servers ?? [];
+    syncChatMcpServers(list);
+    invoke('mcp_set_lazy_servers', { servers: lazyServerSpecs(list) }).catch((e) =>
+      console.warn('[mcp] Could not publish on-demand MCP servers:', e),
+    );
+  });
 
   // A daily look at the MCP Registry for Settings > MCP > New servers.
   void import('$lib/services/mcp-registry')
@@ -1524,8 +1532,11 @@ function userServers(): McpServer[] {
   try {
     const value = get(mcpServers);
     // Every writer fetches the HTTP URL before calling this, so the cache is
-    // warm; signed-in servers then go through Spacron's proxy.
-    return Array.isArray(value) ? withSignInProxy(value, serverHttpUrl) : [];
+    // warm; signed-in servers and on-demand stdio servers then go through
+    // Spacron's local proxies.
+    return Array.isArray(value)
+      ? withOnDemandProxy(withSignInProxy(value, serverHttpUrl), serverHttpUrl)
+      : [];
   } catch {
     return [];
   }

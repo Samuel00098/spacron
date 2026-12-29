@@ -79,6 +79,15 @@ import {
 } from './visuals';
 import { imageDataUrlFor, imageDataUrlsFor, savedImageRef, withoutImageMarker } from './attachments';
 import { isSafeVisualsKey } from '$lib/services/visualControls';
+import {
+  captureTurnCheckpoint,
+  pruneTurnCheckpoints,
+  restoreTurnCheckpoint,
+  verifyTurnCheckpoint,
+  type StoredTurnCheckpoint,
+  type TurnCheckpointRestoreResult,
+} from './turn-checkpoints';
+import { pickReopenableClosedChat } from './chat-ux';
 
 export type StructuredLifecycle = 'starting' | 'ready' | 'working' | 'failed' | 'detached' | 'closed';
 
@@ -194,6 +203,8 @@ export interface StructuredSessionRecord {
   machine?: ChatMachine;
   /** Persistent folder key under Spacron's chat-visuals directory for this chat's HTML pages. */
   visualsKey?: string | null;
+  /** Hidden Git ref checkpoints keyed by user turn item id, for safe file rewind. */
+  turnCheckpoints?: Record<string, StoredTurnCheckpoint>;
   createdAt: number;
   updatedAt: number;
 }
@@ -650,6 +661,51 @@ function lifecycleOf(state: StructuredChatState | null): StructuredLifecycle {
   return state.status === 'closed' ? 'detached' : state.status;
 }
 
+const pendingTurnCheckpoints = new Map<number, StoredTurnCheckpoint>();
+
+/**
+ * Capture a hidden Git ref checkpoint before a user prompt runs on `paneId`.
+ * Stored transiently until the corresponding `user.message` item is journaled.
+ */
+export async function captureStructuredTurnCheckpoint(
+  paneId: number,
+  label?: string,
+): Promise<StoredTurnCheckpoint | null> {
+  const record = recordForPane(paneId);
+  if (!record?.cwd || record.machine) return null;
+  const checkpoint = await Promise.race([
+    captureTurnCheckpoint(record.cwd, label),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+  ]);
+  if (checkpoint) pendingTurnCheckpoints.set(paneId, checkpoint);
+  return checkpoint;
+}
+
+/** Attach an explicit checkpoint to a specific user turn id (primarily for tests/tools). */
+export function attachStructuredTurnCheckpoint(
+  paneId: number,
+  turnId: string,
+  checkpoint: StoredTurnCheckpoint,
+): void {
+  const record = recordForPane(paneId);
+  if (!record) return;
+  patchRecord(record.id, {
+    turnCheckpoints: pruneTurnCheckpoints({ ...record.turnCheckpoints, [turnId]: checkpoint }),
+    updatedAt: Date.now(),
+  });
+  scheduleSave();
+}
+
+/** True when a Git file checkpoint exists for `turnId` (or the latest user turn). */
+export function hasStructuredTurnCheckpoint(paneId: number, turnId?: string): boolean {
+  const current = recordForPane(paneId);
+  if (!current?.turnCheckpoints) return false;
+  if (turnId) return Boolean(current.turnCheckpoints[turnId]);
+  const items = journalFor(current).snapshot().items;
+  const cut = items.map((item) => item.kind === 'user').lastIndexOf(true);
+  return cut >= 0 && Boolean(current.turnCheckpoints[items[cut].id]);
+}
+
 function recordState(paneId: number): void {
   const attachment = attachments.get(paneId);
   if (!attachment) return;
@@ -699,6 +755,20 @@ function recordState(paneId: number): void {
     || added.some((event) => event.type === 'turn.started' || event.type === 'user.message')
   ) {
     if (record.lastCompletedAt != null) patch.lastCompletedAt = null;
+  }
+  const pendingCheckpoint = pendingTurnCheckpoints.get(paneId);
+  if (pendingCheckpoint) {
+    const userEvent = [...added].reverse().find((event) => event.type === 'user.message');
+    const itemId = userEvent && typeof (userEvent.payload as { item?: { id?: unknown } })?.item?.id === 'string'
+      ? (userEvent.payload as { item: { id: string } }).item.id
+      : null;
+    if (itemId) {
+      pendingTurnCheckpoints.delete(paneId);
+      patch.turnCheckpoints = pruneTurnCheckpoints({
+        ...record.turnCheckpoints,
+        [itemId]: pendingCheckpoint,
+      });
+    }
   }
   if (report?.state === 'needs_input') patch.awaitingAnswer = true;
   else if (record.awaitingAnswer && (report || state.status === 'working')) patch.awaitingAnswer = false;
@@ -2125,29 +2195,68 @@ export async function forkStructuredSession(
   return record;
 }
 
+export interface RewindStructuredResult {
+  ok: boolean;
+  error?: string;
+  filesRestored?: TurnCheckpointRestoreResult;
+}
+
 /**
  * Take a prompt and everything after it out of the conversation: the one named
- * by `turnId`, or the last one. A provider that can do it natively (Codex)
- * drops them from its own thread. Otherwise the agent restarts without them,
- * resumed from its last kept reply (Claude) or seeded with the kept history.
- * False leaves the conversation as it was.
+ * by `turnId`, or the last one. When `restoreFiles` is set, verifies the hidden
+ * Git checkpoint *before* truncating the conversation so a failed restore never
+ * loses chat history.
  */
-export async function rewindStructuredSession(
+export async function rewindStructuredSessionDetailed(
   paneId: number,
-  target?: { turnId?: string } | number,
-): Promise<boolean> {
+  target?: { turnId?: string; restoreFiles?: boolean } | number,
+): Promise<RewindStructuredResult> {
   const attachment = attachments.get(paneId);
   const provider = structuredChatProvider(recordForPane(paneId)?.provider);
-  if (!attachment || !provider) return false;
+  if (!attachment || !provider) return { ok: false, error: 'No active chat session to rewind.' };
   recordState(paneId);
   const current = recordForPane(paneId);
-  if (!current) return false;
+  if (!current) return { ok: false, error: 'No active chat session to rewind.' };
 
   const journal = journalFor(current);
   const items = journal.snapshot().items;
   const named = typeof target === 'object' ? target?.turnId : undefined;
+  const restoreFiles = typeof target === 'object' ? Boolean(target?.restoreFiles) : false;
   const cut = items.map((item) => item.kind === 'user' && (!named || item.id === named)).lastIndexOf(true);
-  if (cut < 0) return false;
+  if (cut < 0) return { ok: false, error: 'No previous user turn found to rewind to.' };
+
+  let filesRestored: TurnCheckpointRestoreResult | undefined;
+  if (restoreFiles) {
+    const checkpoint = current.turnCheckpoints?.[items[cut].id];
+    if (!checkpoint) {
+      return {
+        ok: false,
+        error: 'No Git checkpoint was recorded for that turn. Conversation and files were left unchanged.',
+      };
+    }
+    const verification = await verifyTurnCheckpoint(checkpoint.root, checkpoint.id).catch((err) => ({
+      ok: false,
+      checkpointId: checkpoint.id,
+      root: checkpoint.root,
+      toRestore: [],
+      toRemove: [],
+      reason: err instanceof Error ? err.message : String(err),
+    }));
+    if (!verification.ok) {
+      return {
+        ok: false,
+        error: verification.reason || 'Could not verify checkpoint files. Conversation was left unchanged.',
+      };
+    }
+    try {
+      filesRestored = await restoreTurnCheckpoint(checkpoint.root, checkpoint.id);
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Could not restore checkpoint files (${err instanceof Error ? err.message : String(err)}). Conversation was left unchanged.`,
+      };
+    }
+  }
 
   // The journal drops images. Keep showing the ones on screen now.
   const history = get(structuredChatHistory)[paneId] ?? [];
@@ -2158,6 +2267,8 @@ export async function rewindStructuredSession(
     return live ? { ...item, text: live.text, images: live.images } : item;
   });
   const kept = items.slice(0, cut);
+  const keptIds = new Set(kept.map((item) => item.id));
+  const prunedCheckpoints = pruneTurnCheckpoints(current.turnCheckpoints, keptIds);
   const shorten = () => {
     journals.set(current.id, new StructuredEventJournal(current.id, provider.agent, { v: 1, base: { seq: 0, items: kept, turns: 0 }, events: [] }));
     dirtyJournals.add(current.id);
@@ -2174,11 +2285,12 @@ export async function rewindStructuredSession(
     showJournaledHistory(paneId, current, shown.slice(0, cut));
     patchRecord(current.id, {
       nativeSessionId: provider.conversationId?.(paneId) ?? current.nativeSessionId,
+      turnCheckpoints: prunedCheckpoints,
       lastSeq: 0, turnId: null, updatedAt: Date.now(),
     });
     dismissAwaitingAnswer(current.id);
     scheduleSave();
-    return true;
+    return { ok: true, filesRestored };
   }
 
   const source = current.nativeSessionId ?? current.forkSourceId ?? null;
@@ -2189,6 +2301,7 @@ export async function rewindStructuredSession(
   patchRecord(current.id, {
     nativeSessionId: null, forkSourceId: forkAt ? source : null, forkAt,
     seedContext: !forkAt && kept.some((item) => item.kind === 'user'),
+    turnCheckpoints: prunedCheckpoints,
     lastSeq: 0, turnId: null, lifecycle: 'starting', updatedAt: Date.now(),
   });
   const reopen = async () => {
@@ -2205,14 +2318,37 @@ export async function rewindStructuredSession(
     dirtyJournals.add(current.id);
     patchRecord(current.id, {
       nativeSessionId: current.nativeSessionId, forkSourceId: current.forkSourceId, forkAt: current.forkAt,
-      seedContext: current.seedContext, lastSeq: journal.lastSeq, turnId: current.turnId,
+      seedContext: current.seedContext, turnCheckpoints: current.turnCheckpoints, lastSeq: journal.lastSeq, turnId: current.turnId,
     });
     await reopen();
   }
   if (ok) dismissAwaitingAnswer(current.id);
   showJournaledHistory(paneId, current, ok ? shown.slice(0, cut) : shown);
   scheduleSave();
-  return ok;
+  return { ok, filesRestored };
+}
+
+export async function rewindStructuredSession(
+  paneId: number,
+  target?: { turnId?: string; restoreFiles?: boolean } | number,
+): Promise<boolean> {
+  const res = await rewindStructuredSessionDetailed(paneId, target);
+  return res.ok;
+}
+
+/**
+ * Find the most recently archived or closed structured chat (preferring the
+ * active project), unarchive it if needed, and return it so the shell can open
+ * it back in view.
+ */
+export function reopenLatestClosedChat(activeProjectId?: string | null): StructuredSessionRecord | null {
+  startSessionStore();
+  const target = pickReopenableClosedChat(Object.values(get(structuredSessions)), activeProjectId);
+  if (!target) return null;
+  if (target.archived) {
+    archiveStructuredRecord(target.id, false);
+  }
+  return get(structuredSessions)[target.id] ?? target;
 }
 
 /** Claim the latest closed chat in this project, worktree, and provider account. */

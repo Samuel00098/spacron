@@ -213,4 +213,44 @@ describe('deepSeekMcpPatch', () => {
     expect(patch).not.toContain('old.example');
     expect(deepSeekMcpPatch([])).toBe('');
   });
+
+  it('routes on-demand stdio servers through the local /lazy/<key> HTTP proxy', async () => {
+    const { lazyProxyUrl, lazyServerSpecs, withOnDemandProxy } = await import('./mcp-servers');
+    const url = 'http://127.0.0.1:51379/mcp?token=secret';
+    const lazyServer = {
+      id: 'lazy-1',
+      name: 'Filesystem',
+      transport: 'stdio' as const,
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-filesystem'],
+      env: { ROOT: '/work' },
+      enabled: true,
+      onDemand: true,
+    };
+    const eagerServer = {
+      id: 'eager-1',
+      name: 'Playwright Local',
+      transport: 'stdio' as const,
+      command: 'npx',
+      args: ['playwright-mcp'],
+      enabled: true,
+    };
+    const [proxied, untouched] = withOnDemandProxy([lazyServer, eagerServer], url);
+    expect(proxied.transport).toBe('http');
+    expect(proxied.url).toBe('http://127.0.0.1:51379/lazy/spacron-filesystem?token=secret');
+    expect(proxied.command).toBeUndefined();
+    expect(untouched).toBe(eagerServer);
+    expect(withOnDemandProxy([lazyServer], null)[0]).toBe(lazyServer);
+    expect(lazyProxyUrl('http://127.0.0.1:1/mcp', 'spacron-fs')).toBe('http://127.0.0.1:1/lazy/spacron-fs');
+
+    const specs = lazyServerSpecs([lazyServer, eagerServer]);
+    expect(specs).toEqual({
+      'spacron-filesystem': {
+        transport: 'stdio',
+        command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-filesystem'],
+        env: { ROOT: '/work' },
+      },
+    });
+  });
 });
