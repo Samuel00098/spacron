@@ -424,11 +424,16 @@ async fn openrouter_image(key: &str, model: &str, prompt: &str, refs: &[Referenc
     for r in refs {
         content.push(json!({"type": "image_url", "image_url": {"url": r.data_url()}}));
     }
-    let reply = send_json("openrouter", http
+    let ask = |modalities: Value| send_json("openrouter", http
         .post("https://openrouter.ai/api/v1/chat/completions")
         .bearer_auth(key)
         .header("X-Title", "Spacron")
-        .json(&json!({"model": model, "messages": [{"role": "user", "content": content}], "modalities": ["image", "text"]}))).await?;
+        .json(&json!({"model": model, "messages": [{"role": "user", "content": content}], "modalities": modalities})));
+    // Image-only models (Flux, Riverflow) are refused when text is asked for too.
+    let reply = match ask(json!(["image", "text"])).await {
+        Err(error) if error.contains("output modalities") => ask(json!(["image"])).await?,
+        other => other?,
+    };
     let message = &reply["choices"][0]["message"];
     let url = message["images"][0]["image_url"]["url"].as_str().ok_or_else(|| {
         let said = message["content"].as_str().unwrap_or("").trim();
@@ -620,9 +625,161 @@ async fn replicate(key: &str, model: &str, kind: Kind, prompt: &str, refs: &[Ref
     Ok(Media { bytes, extension, revised_prompt: None })
 }
 
+// ---------------------------------------------------------------------------
+// Live model lists, so Settings offers what each saved key can use today.
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct MediaModel {
+    id: String,
+    label: String,
+}
+
+/// fal pages its catalogue; this bounds a cursor that never ends.
+const FAL_MAX_PAGES: usize = 10;
+
+/// The image or video models a provider lists for the saved key.
+#[spacron_rpc_macro::spacron_command]
+pub async fn list_media_models(provider: String, kind: String) -> Result<Vec<MediaModel>, String> {
+    let kind = Kind::parse(&kind)?;
+    if default_model(&provider, kind).is_none() {
+        return Err(unsupported(&provider, kind));
+    }
+    let key = crate::commands::secrets::media_api_key(&provider)?;
+    let work = async {
+        let http = client()?;
+        let mut models = Vec::new();
+        match provider.as_str() {
+            "fal" => {
+                let category = if kind == Kind::Video { "text-to-video" } else { "text-to-image" };
+                let mut cursor: Option<String> = None;
+                for _ in 0..FAL_MAX_PAGES {
+                    let mut query = vec![("category", category), ("status", "active"), ("limit", "100")];
+                    if let Some(cursor) = cursor.as_deref() {
+                        query.push(("cursor", cursor));
+                    }
+                    let page = send_json("fal", http.get("https://api.fal.ai/v1/models")
+                        .header("Authorization", format!("Key {key}")).query(&query)).await?;
+                    models.extend(parse_media_models("fal", kind, &page));
+                    cursor = page["next_cursor"].as_str().filter(|_| page["has_more"] == true).map(str::to_string);
+                    if cursor.is_none() {
+                        break;
+                    }
+                }
+            }
+            "replicate" => {
+                let collection = if kind == Kind::Video { "text-to-video" } else { "text-to-image" };
+                let page = send_json("replicate", http
+                    .get(format!("https://api.replicate.com/v1/collections/{collection}")).bearer_auth(&key)).await?;
+                models = parse_media_models("replicate", kind, &page);
+            }
+            other => {
+                let request = match other {
+                    "openai" => http.get(format!("{OPENAI_BASE}/models")).bearer_auth(&key),
+                    "google" => http.get(format!("{GEMINI_BASE}/models?pageSize=1000")).header("x-goog-api-key", &key),
+                    "openrouter" => http.get("https://openrouter.ai/api/v1/models?output_modalities=image").bearer_auth(&key),
+                    _ => http.get(crate::commands::secrets::VERCEL_MODELS_URL).bearer_auth(&key),
+                };
+                models = parse_media_models(other, kind, &send_json(other, request).await?);
+            }
+        }
+        models.sort_by_key(|m| m.label.to_lowercase());
+        models.dedup_by(|a, b| a.id == b.id);
+        Ok(models)
+    };
+    tokio::time::timeout(Duration::from_secs(30), work)
+        .await
+        .map_err(|_| format!("timeout: {} did not send its model list in time", provider_label(&provider)))?
+}
+
+/// Keep the entries `generate` can run for this kind.
+fn parse_media_models(provider: &str, kind: Kind, payload: &Value) -> Vec<MediaModel> {
+    let list = match provider {
+        "openai" | "openrouter" | "vercel" => &payload["data"],
+        _ => &payload["models"],
+    };
+    let has = |list: &Value, wanted: &str| list.as_array().is_some_and(|l| l.iter().any(|v| v == wanted));
+    list.as_array().into_iter().flatten().filter_map(|item| {
+        let (id, label) = match provider {
+            "fal" => (item["endpoint_id"].as_str()?.to_string(), item["metadata"]["display_name"].as_str()),
+            "replicate" => {
+                let name = format!("{}/{}", item["owner"].as_str()?, item["name"].as_str()?);
+                // Only official models run by name; the rest need their version.
+                let id = if item["is_official"] == true { name } else { format!("{name}:{}", item["latest_version"]["id"].as_str()?) };
+                (id, item["name"].as_str())
+            }
+            "google" => {
+                let id = item["name"].as_str()?.trim_start_matches("models/").to_string();
+                let methods = &item["supportedGenerationMethods"];
+                let fits = match kind {
+                    Kind::Image if id.starts_with("imagen") => has(methods, "predict"),
+                    Kind::Image => id.contains("image") && has(methods, "generateContent"),
+                    Kind::Video => id.starts_with("veo") && has(methods, "predictLongRunning"),
+                };
+                if !fits { return None; }
+                (id, item["displayName"].as_str())
+            }
+            _ => {
+                let id = item["id"].as_str()?.to_string();
+                let fits = match (provider, kind) {
+                    ("openai", Kind::Image) => id.contains("image") || id.starts_with("dall-e"),
+                    ("openai", Kind::Video) => id.starts_with("sora"),
+                    // Routers may pick a text model, and batch ids are not served live.
+                    ("openrouter", Kind::Image) => has(&item["architecture"]["output_modalities"], "image")
+                        && !id.starts_with("openrouter/") && !id.ends_with(":batch"),
+                    ("vercel", Kind::Image) => item["type"] == "image",
+                    ("vercel", Kind::Video) => item["type"] == "video",
+                    _ => false,
+                };
+                if !fits { return None; }
+                (id, item["name"].as_str())
+            }
+        };
+        let label = label.filter(|l| !l.trim().is_empty()).unwrap_or(&id).to_string();
+        Some(MediaModel { id, label })
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listed(provider: &str, kind: Kind, payload: Value) -> Vec<String> {
+        parse_media_models(provider, kind, &payload).into_iter().map(|m| m.id).collect()
+    }
+
+    #[test]
+    fn live_lists_keep_only_models_the_adapter_can_run() {
+        let openai = json!({"data": [{"id": "gpt-image-2"}, {"id": "sora-3"}, {"id": "gpt-5"}]});
+        assert_eq!(listed("openai", Kind::Image, openai.clone()), ["gpt-image-2"]);
+        assert_eq!(listed("openai", Kind::Video, openai), ["sora-3"]);
+
+        let google = json!({"models": [
+            {"name": "models/gemini-3-image", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/imagen-5", "supportedGenerationMethods": ["predict"]},
+            {"name": "models/veo-4", "supportedGenerationMethods": ["predictLongRunning"]},
+            {"name": "models/gemini-3-pro", "supportedGenerationMethods": ["generateContent"]},
+        ]});
+        assert_eq!(listed("google", Kind::Image, google.clone()), ["gemini-3-image", "imagen-5"]);
+        assert_eq!(listed("google", Kind::Video, google), ["veo-4"]);
+
+        let image = json!({"output_modalities": ["image"]});
+        assert_eq!(listed("openrouter", Kind::Image, json!({"data": [
+            {"id": "a/flux", "architecture": image}, {"id": "a/flux:batch", "architecture": image},
+            {"id": "openrouter/auto", "architecture": image}, {"id": "a/chat", "architecture": {"output_modalities": ["text"]}},
+        ]})), ["a/flux"]);
+        assert_eq!(listed("vercel", Kind::Video, json!({"data": [{"id": "a/v", "type": "video"}, {"id": "a/i", "type": "image"}]})), ["a/v"]);
+        assert_eq!(listed("fal", Kind::Image, json!({"models": [{"endpoint_id": "x/y", "metadata": {"display_name": "Y"}}]})), ["x/y"]);
+    }
+
+    #[test]
+    fn unofficial_replicate_models_carry_their_version() {
+        assert_eq!(listed("replicate", Kind::Image, json!({"models": [
+            {"owner": "a", "name": "official", "is_official": true, "latest_version": {"id": "v1"}},
+            {"owner": "b", "name": "community", "is_official": false, "latest_version": {"id": "v2"}},
+            {"owner": "c", "name": "unrunnable", "is_official": false, "latest_version": null},
+        ]})), ["a/official", "b/community:v2"]);
+    }
 
     #[test]
     fn spent_balance_is_always_quota() {

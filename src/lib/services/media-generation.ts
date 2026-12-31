@@ -97,6 +97,16 @@ export async function generateMedia(options: {
   });
 }
 
+export interface MediaModel {
+  id: string;
+  label: string;
+}
+
+/** The image or video models a provider lists right now for its saved key. */
+export function listMediaModels(provider: string, kind: MediaKind): Promise<MediaModel[]> {
+  return invoke<MediaModel[]>('list_media_models', { provider, kind });
+}
+
 export function cancelMediaGeneration(requestId: string): void {
   void invoke('generate_image_cancel', { requestId }).catch(() => {});
 }

@@ -21,8 +21,8 @@ const XAI_TTS_URL: &str = "https://api.x.ai/v1/tts";
 const FISH_URL: &str = "https://api.fish.audio";
 /// The Fish Audio engine Spacron uses until the user picks another.
 const FISH_MODEL: &str = "s2.1-pro";
-/// Fish Audio picks its engine with a `model` header and publishes no engine
-/// catalogue, so this documented list is returned once the key is verified.
+/// Display names, and the list shown when Fish Audio's live one (see
+/// `fish_live_models`) cannot be read.
 const FISH_MODELS: &[(&str, &str)] = &[
     ("s2.1-pro", "S2.1 Pro"),
     ("s3-pro", "S3 Pro"),
@@ -526,10 +526,53 @@ fn fish_catalog_voices(payload: &Value, detail: &str) -> Vec<SpeechVoice> {
 /// List Fish Audio's engines, each carrying the voices it can read with, so the
 /// Voice list follows the chosen model. Fetching the voices also verifies the
 /// key. Fish documents no per-engine voice restriction, so every engine gets the
-/// account's voices plus the popular public ones.
+/// account's voices plus the popular public ones. The engines are live; the
+/// built-in list only stands in when Fish's schema cannot be read.
 async fn fish_speech_models(client: &reqwest::Client) -> Result<Vec<SpeechModel>, String> {
-    let voices: Vec<String> = fish_voices(client).await?.into_iter().map(|v| v.id).collect();
-    Ok(FISH_MODELS.iter().map(|(id, name)| SpeechModel { id: (*id).into(), name: (*name).into(), voices: voices.clone() }).collect())
+    let (voices, live) = tokio::join!(fish_voices(client), fish_live_models(client, "/v1/tts"));
+    let voices: Vec<String> = voices?.into_iter().map(|v| v.id).collect();
+    let ids = live.unwrap_or_else(|_| FISH_MODELS.iter().map(|(id, _)| (*id).to_string()).collect());
+    Ok(ids.into_iter().map(|id| SpeechModel { name: fish_model_name(&id), id, voices: voices.clone() }).collect())
+}
+
+/// Fish Audio has no model-list endpoint, but its public API schema names every
+/// model a route accepts today in that route's `model` header.
+pub(crate) async fn fish_live_models(client: &reqwest::Client, route: &str) -> Result<Vec<String>, String> {
+    let schema: Value = client
+        .get(format!("{FISH_URL}/openapi.json"))
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|err| safe_request_error("Could not load Fish Audio models", err))?
+        .json()
+        .await
+        .map_err(|_| "Fish Audio returned an unreadable model list.")?;
+    let models = fish_schema_models(&schema, route);
+    if models.is_empty() {
+        return Err("Fish Audio returned no models.".into());
+    }
+    Ok(models)
+}
+
+fn fish_schema_models(schema: &Value, route: &str) -> Vec<String> {
+    schema["paths"][route]["post"]["parameters"].as_array().into_iter().flatten()
+        .filter(|parameter| parameter["name"] == "model")
+        .flat_map(|parameter| parameter["schema"]["enum"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .filter(|id| speech_model_id_is_safe(id))
+        .map(str::to_string)
+        .collect()
+}
+
+/// `s3-pro-free` → `S3 Pro Free`, unless a nicer name is on file.
+pub(crate) fn fish_model_name(id: &str) -> String {
+    if let Some((_, name)) = FISH_MODELS.iter().find(|(known, _)| *known == id) {
+        return (*name).to_string();
+    }
+    id.split('-').map(|word| {
+        let mut chars = word.chars();
+        chars.next().map(|first| first.to_uppercase().chain(chars).collect::<String>()).unwrap_or_default()
+    }).collect::<Vec<_>>().join(" ")
 }
 
 async fn google_live_voices(client: &reqwest::Client) -> Result<Vec<SpeechVoice>, String> {
@@ -859,6 +902,17 @@ mod tests {
         assert!(gemini_speech_audio(&json!({"steps": [{"type": "model_output", "content": [{"type": "audio", "data": "bad"}]}]})).is_err());
     }
 
+
+    #[test]
+    fn fish_models_come_from_the_route_schema() {
+        let schema = json!({ "paths": { "/v1/tts": { "post": { "parameters": [
+            { "name": "authorization", "schema": { "enum": ["nope"] } },
+            { "name": "model", "schema": { "enum": ["s2.1-pro", "s9-ultra", "bad id"] } },
+        ] } } } });
+        assert_eq!(fish_schema_models(&schema, "/v1/tts"), ["s2.1-pro", "s9-ultra"]);
+        assert!(fish_schema_models(&schema, "/v1/asr").is_empty());
+        assert_eq!(fish_model_name("s9-ultra"), "S9 Ultra");
+    }
 
     #[test]
     fn fish_catalog_reads_ids_and_titles_and_skips_unsafe_ids() {

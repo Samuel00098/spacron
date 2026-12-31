@@ -102,6 +102,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::speech::read_aloud_openrouter_models,
         crate::commands::speech::read_aloud_provider_models,
         crate::commands::images::allow_generations_dir,
+        crate::commands::media::list_media_models,
         crate::commands::images::list_generations,
         crate::commands::images::save_edit_mark,
         crate::commands::images::download_usage_card,

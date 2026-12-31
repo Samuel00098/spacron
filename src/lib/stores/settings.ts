@@ -870,7 +870,10 @@ export function getVoiceInputModelOptions(provider: VoiceInputProviderId): AiMod
     case 'vercel':
       return vercelVoiceInputModels;
     case 'fish':
-      return [{ id: 'transcribe-1-pro', label: 'Transcribe 1 Pro', description: 'Speech recognition via Fish Audio.' }];
+      return [
+        { id: 'transcribe-1-pro', label: 'Transcribe 1 Pro', description: 'Speech recognition via Fish Audio.' },
+        { id: 'transcribe-2-pro', label: 'Transcribe 2 Pro', description: 'Newer speech recognition via Fish Audio.' },
+      ];
     case 'openai':
       return openAiVoiceInputModels;
     case 'groq':

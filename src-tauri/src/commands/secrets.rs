@@ -1856,9 +1856,6 @@ pub async fn ai_transcribe_audio(
     let client = shared_http_client(Duration::from_secs(60))?;
 
     if provider == "fish" {
-        if model != "transcribe-1-pro" {
-            return Err("Unsupported Fish Audio transcription model".to_string());
-        }
         let audio = reqwest::multipart::Part::bytes(audio_bytes)
             .file_name(format!("recording.{audio_format}"))
             .mime_str(&mime_type)
@@ -2292,6 +2289,17 @@ pub async fn list_provider_models(
     base_url: Option<String>,
     purpose: Option<ModelPurpose>,
 ) -> Result<Vec<ModelInfo>, String> {
+    // Fish Audio is a speech-only key: it lists dictation models and nothing else.
+    if provider == "fish" && purpose == Some(ModelPurpose::Stt) {
+        let client = shared_http_client(Duration::from_secs(20))?;
+        return Ok(super::speech::fish_live_models(&client, "/v1/asr").await?.into_iter().map(|id| ModelInfo {
+            label: super::speech::fish_model_name(&id),
+            id,
+            description: String::new(),
+            supported: true,
+            support_reason: None,
+        }).collect());
+    }
     if !is_known_provider(&provider) {
         return Err("Unknown provider".to_string());
     }

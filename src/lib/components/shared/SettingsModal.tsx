@@ -158,7 +158,7 @@ import { FIRM_RULE_USES, clearLearnedProfile, globalOrchestratorProfile, orchest
 import { clearProviderApiKey, listProviderModels, providerApiKeyExists, saveProviderApiKey } from '$lib/services/ai-keychain';
 import LiveAgentVoice from '$lib/components/terminal/LiveAgentVoice';
 import { getLiveVoiceSettings, liveVoicePresets, liveVoiceRequiresVoice, saveLiveVoiceSettings, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
-import { MEDIA_PROVIDERS, type MediaGenerationSettings, type MediaKind, type MediaProviderInfo } from '$lib/services/media-generation';
+import { MEDIA_PROVIDERS, listMediaModels, type MediaGenerationSettings, type MediaKind, type MediaModel, type MediaProviderInfo } from '$lib/services/media-generation';
 import { requestNotificationPermission, showToast } from '$lib/stores/notification';
 import { ChatGptSignIn } from './ChatGptSignIn';
 import { checkForUpdate, installUpdate, pendingUpdate, updateChecking, updateDownloading, updateProgress } from '$lib/stores/updater';
@@ -1901,17 +1901,34 @@ function MediaGenerationSection() {
 
   const update = (patch: Partial<MediaGenerationSettings>) => mediaGeneration.set({ ...settings, ...patch });
 
-  // Live model ids for a picked custom provider, offered as suggestions.
-  const [liveMediaModels, setLiveMediaModels] = useState<Record<string, string[]>>({});
+  // Live models for the picked providers, offered as suggestions. Read again
+  // when a pick or a saved key changes, and on focus while there is no list (a
+  // key may have been saved elsewhere); a failure is shown, never kept as a list.
+  const [mediaModelRefresh, setMediaModelRefresh] = useState(0);
+  const [liveMediaModels, setLiveMediaModels] = useState<Record<string, MediaModel[]>>({});
+  const [mediaModelErrors, setMediaModelErrors] = useState<Record<string, string>>({});
   useEffect(() => {
-    for (const id of [settings.imageProvider, settings.videoProvider]) {
-      if (!id.startsWith('custom-') || liveMediaModels[id]) continue;
-      void listProviderModels(id as AiProviderId)
-        .then((found) => setLiveMediaModels((current) => ({ ...current, [id]: found.map((m) => m.id) })))
-        .catch(() => {});
+    let live = true;
+    for (const [kind, id] of [['image', settings.imageProvider], ['video', settings.videoProvider]] as const) {
+      if (id === 'auto' || id === 'chatgpt') continue;
+      const slot = `${kind}:${id}`;
+      const request: Promise<MediaModel[]> = id.startsWith('custom-')
+        ? listProviderModels(id as AiProviderId)
+        : listMediaModels(id, kind);
+      void request
+        .then((found) => {
+          if (!live) return;
+          setLiveMediaModels((current) => ({ ...current, [slot]: found }));
+          setMediaModelErrors((current) => ({ ...current, [slot]: '' }));
+        })
+        .catch((error) => {
+          if (!live) return;
+          const missingKey = String(error).includes('not_configured');
+          setMediaModelErrors((current) => ({ ...current, [slot]: missingKey ? 'Save an API key to see its models.' : 'Could not load the live model list.' }));
+        });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.imageProvider, settings.videoProvider]);
+    return () => { live = false; };
+  }, [settings.imageProvider, settings.videoProvider, keys, mediaModelRefresh]);
 
   const saveKey = async (provider: string, value: string) => {
     setKeyError('');
@@ -1939,6 +1956,10 @@ function MediaGenerationSection() {
     const info = MEDIA_PROVIDERS.find((p) => p.id === chosen)
       ?? (customDef ? { id: customDef.id, label: customDef.label, image: true, video: true } as MediaProviderInfo : undefined);
     const fallback = kind === 'video' ? info?.videoDefault : info?.imageDefault;
+    const slot = `${kind}:${chosen}`;
+    const modelDetail = customDef
+      ? `Required: the ${kind} model id on ${customDef.label}. Suggestions come from its live list.`
+      : 'Leave blank for the default. Suggestions come from the live list.';
     return (
       <>
         <SettingRow title={kind === 'video' ? 'Video provider' : 'Image provider'} detail="Tried first. Others with a key are the fallback.">
@@ -1948,20 +1969,19 @@ function MediaGenerationSection() {
         {info && info.id !== 'chatgpt' && (
           <SettingRow
             title={kind === 'video' ? 'Video model' : 'Image model'}
-            detail={customDef ? `Required: the ${kind} model id on ${customDef.label}. Suggestions come from its live list.` : 'Leave blank for the default.'}
+            detail={mediaModelErrors[slot] ? `${modelDetail} ${mediaModelErrors[slot]}` : modelDetail}
           >
             <input
               type="text"
-              list={customDef ? `media-models-${customDef.id}` : undefined}
+              list={`media-models-${kind}-${info.id}`}
+              onFocus={() => { if (!liveMediaModels[slot]?.length) setMediaModelRefresh((n) => n + 1); }}
               value={settings[modelsField][info.id] ?? ''}
               placeholder={fallback ?? (kind === 'video' ? 'e.g. sora-2' : 'e.g. gpt-image-1')}
               onChange={(event) => update({ [modelsField]: { ...settings[modelsField], [info.id]: event.target.value } } as Partial<MediaGenerationSettings>)}
             />
-            {customDef && (
-              <datalist id={`media-models-${customDef.id}`}>
-                {(liveMediaModels[customDef.id] ?? []).map((id) => <option key={id} value={id} />)}
-              </datalist>
-            )}
+            <datalist id={`media-models-${kind}-${info.id}`}>
+              {(liveMediaModels[slot] ?? []).map((m) => <option key={m.id} value={m.id} label={m.label} />)}
+            </datalist>
           </SettingRow>
         )}
       </>
@@ -4000,10 +4020,11 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   }, []);
 
   const loadSttModels = useCallback(async (prov: VoiceInputProviderId, force = false) => {
-    if (!isTauriRuntime() || prov === 'webspeech' || prov === 'fish') return;
+    if (!isTauriRuntime() || prov === 'webspeech') return;
     const pid = prov as AiProviderId;
     const isLocal = isLocalProvider(pid);
-    const hasKey = isLocal ? true : await providerApiKeyExists(pid).catch(() => false);
+    // Fresh: the key may have been saved under Read aloud, past this cache.
+    const hasKey = isLocal ? true : await providerApiKeyExists(pid, { fresh: true }).catch(() => false);
     if (!hasKey) return;
     if (!force && providerSttModels[pid]) return;
 
@@ -5262,11 +5283,11 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                           label="Voice input model"
                         />
                       </SettingRow>
-                      {voiceInput !== 'fish' && <div className="settings-action-row">
+                      <div className="settings-action-row">
                         <button className="settings-secondary" onClick={() => void loadSttModels(voiceInput, true)} disabled={sttModelLoading}>
                           {sttModelLoading ? 'Refreshing...' : 'Refresh models'}
                         </button>
-                      </div>}
+                      </div>
                     </>
                   )}
                   <SettingRow
