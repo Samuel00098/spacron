@@ -22,6 +22,7 @@ import {
   updateBotBrowserTabNav,
 } from '$lib/stores/botBrowser';
 import ElectronBrowserHost from '$lib/components/preview/ElectronBrowserHost';
+import { noteAddressPress, openAddressMenu } from '$lib/components/preview/browserMenus';
 import NewTabSites from '$lib/components/preview/NewTabSites';
 import { BOT_HISTORY, browsingHistory, recordHistoryFavicon, recordHistoryVisit, visitedSites } from '$lib/stores/previewHistory';
 import { PanelSnow } from '$lib/components/shared/HolidaySnow';
@@ -286,6 +287,10 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
             onFocus={() => setUrlFocused(true)}
             onBlur={() => setUrlFocused(false)}
             onChange={(e) => setUrlDraft(e.target.value)}
+            onMouseDown={noteAddressPress}
+            onContextMenu={(e) => void openAddressMenu(e, (url) => {
+              if (activeTab) navigateBotBrowserTab(activeTab.id, url);
+            })}
           />
           {pageUrl && /^https?:\/\//i.test(pageUrl) && (
             <button

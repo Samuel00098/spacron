@@ -72,6 +72,7 @@ import DesignModePanel from './DesignModePanel';
 import BugRecorderPanel from './BugRecorderPanel';
 import { BrowserProfiles } from './BrowserProfiles';
 import { browserProfiles, isProfilePartition, sharedPartition } from '$lib/stores/browserProfiles';
+import { noteAddressPress, openAddressMenu, openTabMenu } from './browserMenus';
 import ElectronBrowserHost, { type BrowserTabNav } from './ElectronBrowserHost';
 import NewTabSites from './NewTabSites';
 import { startBugRecording } from '$lib/stores/bugRecorder';
@@ -2010,6 +2011,7 @@ export default function PreviewPanel() {
                 key={tab.id}
                 className={`preview-tab${tab.id === activeTabId ? ' active' : ''}`}
                 onClick={() => activateTab(tab.id)}
+                onContextMenu={(event) => void openTabMenu(event, tab.id)}
                 aria-current={tab.id === activeTabId ? 'page' : undefined}
                 title={title === tab.url ? title : title + '\n' + tab.url}
               >
@@ -2130,6 +2132,8 @@ export default function PreviewPanel() {
             className="address-input"
             onKeyDown={handleInputKeydown}
             onClick={(e) => (e.target as HTMLInputElement).select()}
+            onMouseDown={noteAddressPress}
+            onContextMenu={(e) => void openAddressMenu(e, (address) => void navigateTo(address))}
             spellCheck={false}
             autoComplete="off"
           />

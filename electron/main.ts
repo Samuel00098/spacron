@@ -1,4 +1,6 @@
 import { registerProfileTools } from './browser/profileTools';
+import { editFocusedField, showControlMenu } from './browser/contextMenu';
+import type { BrowserMenuRequest } from '../src/lib/platform/bridge';
 import { botHookCommand, closeBotHooks } from './botHooks';
 import {
   app,
@@ -726,6 +728,11 @@ function registerIpcHandlers(): void {
     (_e, tabId: string, params: DeviceEmulationParams) =>
       browserManager?.setDeviceEmulation(tabId, params),
   );
+  ipcMain.handle('spacron:browser:showMenu', (event, request: BrowserMenuRequest) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    return window ? showControlMenu(window, request) : null;
+  });
+  ipcMain.handle('spacron:browser:editField', editFocusedField);
   ipcMain.handle(
     'spacron:browser:toggleDevTools',
     (_e, tabId: string, mode: 'bottom' | 'right' | 'detach') =>

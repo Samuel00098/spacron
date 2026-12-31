@@ -5,7 +5,9 @@ import { sharedPartition as DEFAULT_PARTITION, storagePartition } from '$lib/sto
 import { isBotPartition } from '$lib/stores/botBrowser';
 import { pushConsoleLog } from '$lib/stores/previewConsole';
 import { useStore } from '$lib/react/useStore';
-import { showAgentBrowserCursor } from '$lib/stores/settings';
+import { get } from '$lib/stores/storeCompat';
+import { resolveBrowserSearchEngine } from '$lib/services/browser-search';
+import { browserSearchEngine, showAgentBrowserCursor } from '$lib/stores/settings';
 import { AgentBrowserCursor } from './AgentBrowserCursor';
 import { pagesToLoad, wakeAddress } from './browserSleep';
 
@@ -601,14 +603,17 @@ export default function ElectronBrowserHost({
         });
       }),
       bridge.listen('browser:new-tab-requested', (raw) => {
-        const payload = raw as { sourceTabId?: string; url?: string; partition?: string; agentName?: string };
-        if (!payload?.url) return;
+        const payload = raw as { sourceTabId?: string; url?: string; search?: string; partition?: string; agentName?: string };
+        const url = payload?.search
+          ? resolveBrowserSearchEngine(get(browserSearchEngine), true).query + encodeURIComponent(payload.search)
+          : payload?.url;
+        if (!url) return;
         if (payload.sourceTabId && (!tabIdsRef.current.has(payload.sourceTabId) ||
             parkedRef.current.has(payload.sourceTabId))) return;
         const botScoped = isBotPartition(payload.partition);
         const targetScope = botScoped ? 'bot' : 'project';
         if (scopeRef.current !== targetScope) return;
-        callbacksRef.current.onNewTabRequested?.(payload.url, payload.partition, payload.agentName);
+        callbacksRef.current.onNewTabRequested?.(url, payload.partition, payload.agentName);
       }),
       bridge.listen('browser:agent-activity', (raw) => {
         const event = raw as { tabId: string; activity: AgentActivity } | null;

@@ -1,10 +1,11 @@
-import { app, BrowserWindow, WebContents, WebContentsView, nativeImage, nativeTheme, session, webContents } from 'electron';
+import { app, BrowserWindow, Menu, WebContents, WebContentsView, nativeImage, nativeTheme, session, webContents } from 'electron';
 import {
   PageTheme,
   applyColorSchemeHeader,
   responseUsesServerColorSchemeHint,
 } from './pageTheme';
 import { chromeUserAgent, googleSignInHeaders } from './googleSignIn';
+import { pageMenu } from './contextMenu';
 import { SleepingPages } from './sleepingPages';
 import { watchYouTubeSwitches } from './youtubePlayback';
 import {
@@ -644,6 +645,23 @@ export class BrowserManager {
       }
       this.emitToShell('browser:new-tab-requested', { sourceTabId: id, url, partition });
       return { action: 'deny' };
+    });
+
+    wc.on('context-menu', (_event, params) => {
+      if (tab.hidden || tab.view) return;
+      const openTab = (target: { url: string } | { search: string }) =>
+        this.emitToShell('browser:new-tab-requested', { sourceTabId: id, partition, ...target });
+      Menu.buildFromTemplate(pageMenu(wc, params, {
+        back: () => this.goBack(id),
+        forward: () => this.goForward(id),
+        reload: () => this.reload(id),
+        openTab: (url) => openTab({ url }),
+        search: (search) => openTab({ search }),
+        inspect: (x, y) => {
+          if (!wc.isDevToolsOpened()) this.toggleDevTools(id);
+          wc.inspectElement(x, y);
+        },
+      })).popup({ window: this.mainWindow });
     });
 
     wc.on('did-start-loading', () => {

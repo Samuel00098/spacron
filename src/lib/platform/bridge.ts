@@ -29,6 +29,18 @@ import type {
   BugReplayResult,
 } from '../services/bugRecorderTypes';
 
+export type BrowserMenuRequest =
+  | { kind: 'address'; hasSelection: boolean; hasText: boolean; canUndo: boolean }
+  | { kind: 'tab'; hasOthers: boolean; hasRight: boolean };
+
+export interface BrowserMenuResult {
+  action:
+    | 'emoji' | 'undo' | 'cut' | 'copy' | 'paste' | 'paste-and-go' | 'delete' | 'selectAll' | 'search-settings'
+    | 'new-tab' | 'reload' | 'duplicate' | 'close' | 'close-others' | 'close-right';
+  /** Clipboard text, for `paste-and-go` only. */
+  text?: string;
+}
+
 export interface SpacronBridge {
   runtime: 'electron';
   platform: string;
@@ -151,6 +163,9 @@ export interface SpacronBridge {
     prepareSleep?(tabId: string): Promise<boolean>;
     setAgentChatPlaces?(places: Record<string, 'behind' | 'elsewhere'>): Promise<void>;
     setDeviceEmulation(tabId: string, params: Record<string, unknown>): Promise<void>;
+    /** Shows a native right-click menu; null when it was dismissed. */
+    showMenu?(request: BrowserMenuRequest): Promise<BrowserMenuResult | null>;
+    editField?(command: BrowserMenuResult['action']): Promise<void>;
     toggleDevTools(tabId: string, mode?: 'bottom' | 'right' | 'detach'): Promise<boolean>;
     setDesignMode(tabId: string, enabled: boolean): Promise<void>;
     captureScreenshot(opts?: Record<string, unknown>): Promise<{
