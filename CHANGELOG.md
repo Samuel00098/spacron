@@ -2,6 +2,32 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.16] - 2026-12-31
+
+Spacron 6.0.16 lets you message your bots from Discord, Slack and Telegram. Sub-agents now show up as short titled lines in the chat that started them, commands show their output while they run, and a chat stopped by a usage limit can carry on from another saved account.
+
+### Desktop
+
+- **Message bots from Discord, Slack and Telegram.** Connect a chat app in Settings > Bots > **Chat apps**, then link a channel to a bot with a one-time code. The bot answers in that channel while Spacron is open. Only the person who linked the channel is heard unless you allow everyone, and in shared channels the bot listens only when it is mentioned. Tokens stay in your system keychain.
+- **Send a chat message to a linked channel.** Right-click text in a chat and choose **Send to** followed by the channel.
+- **Switch account at a usage limit.** Turn on **Switch account when a usage limit is reached** in Chat settings to move a stopped chat to another saved account of the same agent and carry on there. It is off by default.
+- **Clearer sub-agents.** Each sub-agent gets a short title and its own line in the chat, with its time and the reason if it failed. Longer lists fold up, and a switcher in the right sidebar moves between open sub-agents.
+- **Live command output.** Open a running command in a chat to watch its output. Finished commands show how long they took, and failed ones show their exit code.
+- **Review pull requests from Tasks.** Approve a pull request or request changes without leaving Spacron.
+- **Copy files and right-click the composer.** Right-click a file in a chat and choose **Copy file** to paste it into a folder or another app. The message box has its own menu with cut, copy, paste and select all, and pasting images works there too.
+
+### Changed
+
+- **Sub-agents work in the main checkout by default.** Agents no longer ask which workspace to use, and create a separate Git worktree only when you ask for one. Sub-agents are named after their agent, such as Codex or Claude Code 2.
+
+### Fixed
+
+- **Sub-agents stay with their parent chat.** They no longer take over the screen when they start or come back as separate chats after a restart.
+
+### Android
+
+- **Android stays on 1.0.16.** There are no app changes in this release. The 1.0.16 APK was missing from the 6.0.15 downloads and is included here.
+
 ## [v6.0.15] - 2026-12-29
 
 Spacron 6.0.15 adds Git checkpoints for rewinding workspace edits alongside chat turns, background context compaction, a sub-agent inspector, custom agent model slugs, idle CLI updates, and a `/secret` command for sharing credentials without saving them in history. Sign-in and CLI detection are also more reliable across Windows, macOS and Linux. Android moves to 1.0.16 to match these desktop features.
