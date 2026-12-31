@@ -180,6 +180,16 @@ function toolSummary(name: string | null, input: Json): string {
 }
 
 /**
+ * `/compact` answers "Compacted" followed by a line for each of the user's own
+ * PreCompact/PostCompact hooks. Hooks that worked are not news; failures stay.
+ */
+function withoutCompactHooks(text: string | undefined): string | undefined {
+  if (!text?.startsWith('Compacted')) return text;
+  const kept = text.replace(/\s*(?:Pre|Post)Compact \[[^\n]*\] completed successfully(?:: [^\n]*)?/g, '').trim();
+  return kept === 'Compacted' ? 'Conversation compacted.' : kept;
+}
+
+/**
  * Map one Claude stream-json frame to chat items. An assistant frame can hold
  * text, thinking and tool calls together; a user frame carries tool results.
  */
@@ -232,7 +242,7 @@ export function chatItemsForClaude(frame: Json): TerminalChatItem[] {
     // Output of a local slash command (`/cost`, `/context`…) comes back as a
     // user frame wrapped in tags; show it as the command's reply.
     const text = typeof message?.content === 'string' ? message.content : '';
-    const local = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(text)?.[1]?.trim();
+    const local = withoutCompactHooks(/<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(text)?.[1]?.trim());
     if (local) items.push({ id, kind: 'command-output', text: local });
     return items;
   }
