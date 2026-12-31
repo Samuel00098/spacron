@@ -52,3 +52,37 @@ export async function readTextFromClipboard(): Promise<string> {
   }
   return navigator.clipboard.readText();
 }
+
+export function rgbaToPngBytes(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): Promise<Uint8Array | null> {
+  return new Promise((resolve) => {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+      const copy = new Uint8ClampedArray(width * height * 4);
+      copy.set(rgba.subarray(0, copy.length));
+      ctx.putImageData(new ImageData(copy, width, height), 0, 0);
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          resolve(null);
+          return;
+        }
+        blob.arrayBuffer().then(
+          (buf) => resolve(new Uint8Array(buf)),
+          () => resolve(null),
+        );
+      }, 'image/png');
+    } catch {
+      resolve(null);
+    }
+  });
+}

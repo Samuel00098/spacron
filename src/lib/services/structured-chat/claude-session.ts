@@ -217,12 +217,14 @@ export function chatItemsForClaude(frame: Json): TerminalChatItem[] {
       ? rec(rec(frame.tool_use_result)?.bashEditDiff) : null;
     for (const part of content) {
       if (str(part.type) === 'tool_result' && str(part.tool_use_id)) {
+        const exitCode = part.is_error === true ? /^Exit code (\d+)/.exec(textFrom(part.content))?.[1] : undefined;
         items.push({
           id: str(part.tool_use_id)!,
           kind: 'tool',
           text: '',
           toolOutput: textFrom(part.content) || null,
           toolStatus: part.is_error === true ? 'error' : 'done',
+          ...(exitCode ? { exitCode: Number(exitCode) } : {}),
           ...(shellDiff ? { toolData: { bashEditDiff: shellDiff } } : {}),
         });
       }
@@ -703,6 +705,26 @@ export function extractClaudeBackgroundTaskMeta(
   return results;
 }
 
+/**
+ * What a `task_*` frame says about the command a tool call is running. Claude
+ * streams no output for it: it only names the task whose file holds the output,
+ * and at the end how long the command took.
+ */
+export function claudeCommandUpdate(frame: Json): { id: string; patch: Pick<TerminalChatItem, 'liveTask' | 'durationMs'> } | null {
+  if (str(frame.type) !== 'system') return null;
+  const id = str(frame.tool_use_id);
+  const taskId = str(frame.task_id);
+  const conversationId = str(frame.session_id);
+  if (!id || !taskId) return null;
+  if (frame.subtype === 'task_started' && frame.task_type === 'local_bash' && conversationId) {
+    return { id, patch: { liveTask: { conversationId, taskId } } };
+  }
+  if (frame.subtype === 'task_notification' && typeof frame.duration_ms === 'number') {
+    return { id, patch: { durationMs: frame.duration_ms } };
+  }
+  return null;
+}
+
 /** Take down a card that was answered or withdrawn somewhere else. */
 function dropRequest(sessionId: number, requestId: string): void {
   const runtime = sessions.get(sessionId);
@@ -820,6 +842,13 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
         subagents: [...s.subagents.filter((sa) => sa.id !== subagentId), subagentSession],
       }));
     }
+  }
+
+  const commandUpdate = claudeCommandUpdate(value);
+  const commandItem = commandUpdate && stores.get(sessionId)?.items.find((item) => item.id === commandUpdate.id);
+  // A finished row belongs to a command that moved to the background: leave it.
+  if (commandUpdate && commandItem?.toolStatus === 'running' && !commandItem.subagentId) {
+    stores.upsert(sessionId, { ...commandItem, ...commandUpdate.patch });
   }
 
   if (runtime) {

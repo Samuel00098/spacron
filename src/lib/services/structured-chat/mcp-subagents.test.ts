@@ -60,6 +60,14 @@ vi.mock('$lib/services/orchestrator/terminal-lease', () => {
   };
 });
 
+const layoutMock = vi.hoisted(() => ({
+  setRightSidebarVisible: vi.fn(),
+}));
+
+vi.mock('$lib/stores/layout', () => ({
+  setRightSidebarVisible: (...args: unknown[]) => layoutMock.setRightSidebarVisible(...args),
+}));
+
 vi.mock('$lib/stores/layoutControl', () => {
   return {
     requestRoomControl: vi.fn(),
@@ -100,6 +108,7 @@ import {
   cancelMcpSubagent,
   cleanSubagentAssignment,
   clearMcpSubagents,
+  deriveSubagentTitle,
   getParentForChildSession,
   handleSubagentReport,
   isTrackedChildOfAny,
@@ -111,6 +120,7 @@ import {
   spawnMcpSubagent,
   subscribeAllMcpSubagents,
   subscribeMcpSubagents,
+  syncSubagentTitle,
 } from './mcp-subagents';
 import type { StructuredChatProvider } from './provider';
 import { registerStructuredChatProvider, startStructuredChat, sendStructuredChat, closeStructuredChat, getStructuredParent, getStructuredSubagents, openStructuredParent, openStructuredSubagent, spawnStructuredSubagent } from './registry';
@@ -154,7 +164,8 @@ describe('Spacron MCP subagents engine', () => {
     terminalMock.list = [];
   });
 
-  it('spawns a child subagent using Spacron MCP and worktree isolation', async () => {
+  it('spawns a child subagent in main by default without creating a worktree', async () => {
+    const { createTaskWorktree } = await import('$lib/services/orchestrator/worktree-manager');
     const parentSessionId = 42;
     let fired = false;
     const unsub = subscribeMcpSubagents(parentSessionId, () => {
@@ -166,7 +177,8 @@ describe('Spacron MCP subagents engine', () => {
     expect(sub).toBeDefined();
     expect(sub.agent).toBe('claude');
     expect(sub.childSessionId).toBe(99);
-    expect(sub.branch).toBe('worktree/mcp_test_branch');
+    expect(sub.branch).toBeUndefined();
+    expect(createTaskWorktree).not.toHaveBeenCalled();
     expect(sub.status).toBe('running');
     expect(sub.assignment).toBe('Review security in auth flow');
     expect(sub.origin).toBe('spacron');
@@ -178,12 +190,20 @@ describe('Spacron MCP subagents engine', () => {
     unsub();
   });
 
+  it('creates an isolated worktree only when workspace is explicitly new_worktree', async () => {
+    const { createTaskWorktree } = await import('$lib/services/orchestrator/worktree-manager');
+    const sub = await spawnMcpSubagent(420, 'Isolated work', { preset: 'claude', workspace: 'new_worktree' });
+
+    expect(createTaskWorktree).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'proj-parent' }));
+    expect(sub.branch).toBe('worktree/mcp_test_branch');
+  });
+
   it('derives the project and folder from the parent record, not the active project', async () => {
     const { createTaskWorktree } = await import('$lib/services/orchestrator/worktree-manager');
     const { spawnAgentPreset } = await import('$lib/stores/terminal');
     vi.mocked(createTaskWorktree).mockRejectedValueOnce(new Error('not a git repo'));
 
-    await spawnMcpSubagent(43, 'Work in the parent folder', { preset: 'codex' });
+    await spawnMcpSubagent(43, 'Work in the parent folder', { preset: 'codex', workspace: 'new_worktree' });
 
     expect(createTaskWorktree).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'proj-parent' }));
     expect(spawnAgentPreset).toHaveBeenCalledWith(
@@ -194,12 +214,16 @@ describe('Spacron MCP subagents engine', () => {
   });
 
   it('falls back to the active project when the pane has no record yet', async () => {
-    const { createTaskWorktree } = await import('$lib/services/orchestrator/worktree-manager');
+    const { spawnAgentPreset } = await import('$lib/stores/terminal');
     parentMock.record = null;
 
     const sub = await spawnMcpSubagent(44, 'No record yet', { preset: 'pi' });
 
-    expect(createTaskWorktree).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'test-project' }));
+    expect(spawnAgentPreset).toHaveBeenCalledWith(
+      'pi',
+      undefined,
+      expect.objectContaining({ projectId: 'test-project', activate: false }),
+    );
     expect(sub.parentRecordId).toBeNull();
   });
 
@@ -553,9 +577,29 @@ describe('Spacron MCP subagents engine', () => {
     });
 
     expect(child.parentRecordId).toBe('ss_project_chat');
+    layoutMock.setRightSidebarVisible.mockClear();
     expect(openMcpParentSession(126)).toBe(true);
     await vi.waitFor(() => expect(chatNavMock.showProjectListChat).toHaveBeenCalledWith('proj-parent', 'ss_project_chat'));
+    await vi.waitFor(() => expect(layoutMock.setRightSidebarVisible).toHaveBeenCalledWith(false));
     expect(switchToProject).toHaveBeenCalledWith('proj-parent');
     expect(chatNavMock.showStandaloneStructuredChat).not.toHaveBeenCalled();
+  });
+
+  it('derives a clean thread title from verbose prompts and syncs user renames', async () => {
+    expect(
+      deriveSubagentTitle('Do a concise, read-only overview research pass on this repository (do not modify any files)'),
+    ).toBe('Overview research pass on this repository');
+
+    const child = await attachMcpSubagent(88, {
+      childSessionId: 301,
+      preset: 'codex',
+      name: 'Codex',
+      assignment: 'Do a concise, read-only overview research pass on this repository (do not modify any files)',
+      view: 'chat',
+    });
+    expect(child.title).toBe('Overview research pass on this repository');
+
+    syncSubagentTitle(301, 'Custom repo summary');
+    expect(listMcpSubagents(88)[0].title).toBe('Custom repo summary');
   });
 });

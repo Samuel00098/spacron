@@ -12,6 +12,8 @@ export interface SideChat {
   subagent?: boolean;
   paneId: number;
   parentPaneId: number;
+  /** Durable record id of the parent thread that owns this subagent/side chat. */
+  parentRecordId?: string | null;
   projectId: string | null;
 }
 
@@ -61,4 +63,27 @@ export function removeSideChat(paneId: number): void {
   sideChats.update((state) => state.list.some((chat) => chat.paneId === paneId)
     ? { list: state.list.filter((chat) => chat.paneId !== paneId), show: state.show?.paneId === paneId ? null : state.show }
     : state);
+}
+
+/**
+ * Decide whether a subagent side-chat tab belongs in the currently visible
+ * thread/project's right sidebar. Strict ownership prevents subagents from
+ * other threads (or detached/legacy rooms) from inflating the current thread's
+ * subagent count.
+ */
+export function subagentSideChatBelongsTo(opts: {
+  chat: SideChat;
+  hasTrackedSubagent: boolean;
+  trackedParentRecordId?: string | null;
+  ownerRecordId?: string | null;
+  activeLayoutChatId: string | null;
+  activeProjectId: string | null;
+}): boolean {
+  if (!opts.hasTrackedSubagent) return false;
+  const ownerId = opts.chat.parentRecordId ?? opts.trackedParentRecordId ?? opts.ownerRecordId ?? null;
+  if (opts.activeLayoutChatId) {
+    return ownerId === opts.activeLayoutChatId;
+  }
+  if (ownerId != null) return false;
+  return opts.chat.projectId == null || opts.chat.projectId === opts.activeProjectId;
 }

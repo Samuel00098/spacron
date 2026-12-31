@@ -15,6 +15,7 @@ import {
 } from '$lib/stores/botChatSettings';
 import { ChatAppearanceRows } from './ChatSettingsPane';
 import Dropdown from './Dropdown';
+import MessagingSettings from './MessagingSettings';
 import RunLimitControl from './RunLimitControl';
 import { ABOUT_YOU_MAX, aboutYou } from '$lib/stores/aboutYou';
 import './ChatSettingsPane.css';
@@ -96,6 +97,8 @@ export default function BotSettingsSection({ onOpenBots }: { onOpenBots?: () => 
         <Toggle label="Starter prompts in bot chats" checked={starters} onChange={botChatSuggestedPrompts.set} />
       </Row>
     </Section>
+
+    <MessagingSettings />
 
     <BoxSignInsSection />
 

@@ -13,6 +13,7 @@ import {
   getPullRequestChecks,
   mergePullRequest,
   addPullRequestComment,
+  submitPullRequestReview,
   listWorkflowRuns,
   getWorkflowRunJobs,
   getWorkflowJobLog,
@@ -325,6 +326,14 @@ describe('work-items service', () => {
       body: 'Nice PR!',
     });
     expect(comment.id).toBe(88);
+  });
+
+  it('submits a review against the commit that was looked at', async () => {
+    mockInvoke.mockResolvedValueOnce(undefined);
+    await submitPullRequestReview('proj-1', 8, 'REQUEST_CHANGES', { body: 'Add a test', headSha: 'c0ffee1', repoPath: '/repo' });
+    expect(mockInvoke).toHaveBeenCalledWith('source_control_submit_pr_review', {
+      projectId: 'proj-1', repoPath: '/repo', prNumber: 8, event: 'REQUEST_CHANGES', body: 'Add a test', headSha: 'c0ffee1',
+    });
   });
 
   it('creates pull request', async () => {

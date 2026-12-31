@@ -211,6 +211,9 @@ export const chatPullRequests = persisted('spacron_chat_pull_requests', true, bo
 /** When a usage limit stops the agent, send "continue" once the limit resets. */
 export const chatUsageAutoContinue = persisted('spacron_chat_usage_auto_continue', false, bool(false));
 
+/** When a usage limit stops the agent, move the chat to another saved account with usage left. */
+export const chatUsageAutoSwitchAccount = persisted('spacron_chat_usage_switch_account', false, bool(false));
+
 /** Starter prompts in an empty chat. */
 export const chatSuggestedPrompts = persisted('spacron_chat_suggested_prompts', true, bool(true));
 

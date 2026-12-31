@@ -37,7 +37,7 @@ import { savedPrompts, savePrompt } from '$lib/stores/savedPrompts';
 import DOMPurify from 'dompurify';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { HolidaySnow } from '$lib/components/shared/HolidaySnow';
-import { copyTextToClipboard } from '$lib/utils/clipboard';
+import { copyTextToClipboard, rgbaToPngBytes } from '$lib/utils/clipboard';
 import { showToast } from '$lib/stores/notification';
 import { getAgentRoster } from '$lib/stores/runs';
 import { buildChatContextHandoff } from '$lib/services/chat-context-handoff';
@@ -100,7 +100,7 @@ import { requestTerminalInput, terminalInputRequest, terminalChatInputRequest } 
 import { useSessionVisuals } from '$lib/services/structured-chat/visuals';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AgentModeChip, AnswerReceipts, useApprovalReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, SubagentBackButton, looksLikeAuthError } from './StructuredChatExtras';
-import StructuredSubagentsPanel, { SubagentSpawnReceipts } from './StructuredSubagentsPanel';
+import { SubagentSpawnReceipts } from './StructuredSubagentsPanel';
 import {
   clearChatDraft, forgetInflightSend, normalizeDraft, readChatDraft, rememberInflightSend, takeInflightSend, writeChatDraft,
   type DraftOwner,
@@ -233,7 +233,14 @@ import { canProbeCommands, probeAgentCommands } from '$lib/services/agent-comman
 import { ToolRun, visibleToolRunItems } from './TerminalChatToolRun';
 import { ChatItem, ChatScroller, ChatStatus, TurnHeader, type ChatScrollerHandle } from './ChatThread';
 import { chatTurns, claimLandedSends, turnElapsed } from '$lib/services/chat-turns';
-import TerminalChatContextMenu, { type ChatMenuAgent, type ChatMenuPoint } from './TerminalChatContextMenu';
+import { linkLabel, messagingStatus, sendToChannel } from '$lib/services/messaging';
+import TerminalChatContextMenu, {
+  ComposerContextMenu,
+  openComposerContextPoint,
+  type ChatMenuAgent,
+  type ChatMenuPoint,
+  type ComposerContextPoint,
+} from './TerminalChatContextMenu';
 import { estimateContext } from '$lib/services/long-chat';
 import { ContextRing } from './ContextBreakdownPopover';
 import { visibleSwitches } from '$lib/services/structured-chat/visible-switches';
@@ -763,7 +770,8 @@ export default function TerminalChatView({
   const [findOpen, setFindOpen] = useThreadState(thread, false);
   // The text a search result was opened with.
   const [findSeed, setFindSeed] = useThreadState(thread, { query: '', id: 0 });
-  const [contextMenu, setContextMenu] = useThreadState<(ChatMenuPoint & { copyText: string; copyLabel: string }) | null>(thread, null);
+  const [contextMenu, setContextMenu] = useThreadState<(ChatMenuPoint & { copyText: string; copyLabel: string; filePath?: string }) | null>(thread, null);
+  const [composerMenu, setComposerMenu] = useThreadState<ComposerContextPoint | null>(thread, null);
   const [unread, setUnread] = useThreadState(thread, 0);
   // The first block that arrived while the reader was away ("New" line).
   const [newMarker, setNewMarker] = useThreadState<string | null>(thread, null);
@@ -1089,7 +1097,7 @@ export default function TerminalChatView({
     ?? (structuredRecord?.listChat && !samePath(root, chatProject?.root_path) ? root : null);
   const spawnReceipts = useMemo(() => structuredMode && structuredRecord ? subagentSpawnReceipts(structuredRecord) : [], [thread, structuredMode, structuredRecord]);
   const anchorKey = structuredMode
-    ? [...receipts.map((r) => r.afterItemId ?? ''), spawnReceipts[0]?.messageId ?? ''].join('\n')
+    ? [...receipts.map((r) => r.afterItemId ?? ''), ...spawnReceipts.map((r) => r.messageId ?? '')].join('\n')
     : '';
 
   const displayItems = useMemo(() => withoutPanelPrompt(items, textAsk, asking?.questions),
@@ -1563,21 +1571,43 @@ export default function TerminalChatView({
     [thread, agentPreset],
   );
 
+  const messagingLinks = useStore(messagingStatus).links;
+
   function openChatContextMenu(event: React.MouseEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
     if (target.closest('textarea, input, [contenteditable="true"]')) return;
     // Nothing to find, copy or export before the first message.
     if (newThread) return;
     event.preventDefault();
+    setComposerMenu(null);
     const selectedText = window.getSelection()?.toString().trim() ?? '';
     const messageEl = target.closest('.terminal-chat-md, .terminal-chat-user-text, .tcr-tool-body, .terminal-chat-msg');
     const messageText = messageEl?.textContent?.trim() ?? '';
+    const link = target.closest('a');
+    const href = link?.dataset.chatFilePath ?? link?.getAttribute('href') ?? '';
+    const filePath = target.closest<HTMLElement>('[data-file-path]')?.dataset.filePath
+      ?? (href && !/^[a-z][a-z\d+.-]+:\/\/|^mailto:/i.test(href) ? parseChatFileLink(href)?.path : undefined);
     setContextMenu({
       x: event.clientX,
       y: event.clientY,
       copyText: selectedText || messageText,
       copyLabel: selectedText ? 'Copy selection' : 'Copy text',
+      filePath,
     });
+  }
+
+  async function copyChatFile(path: string) {
+    setContextMenu(null);
+    const resolved = resolvePath(root, path);
+    try {
+      const found = root
+        ? await invoke<string | null>('chat_find_file', { root, path: resolved }).catch(() => null)
+        : null;
+      await invoke('fs_copy_file_to_clipboard', { path: found || resolved });
+      showToast('File copied', 'success', 1600);
+    } catch (error) {
+      showToast(typeof error === 'string' ? error : 'Could not copy the file', 'error', 5000);
+    }
   }
 
   async function handOffToAgent(target: ChatMenuAgent) {
@@ -2031,12 +2061,17 @@ export default function TerminalChatView({
     }
     return map;
   }, [thread, structuredMode, receipts, blocks]);
-  const firstSpawnMessageId = spawnReceipts[0]?.messageId;
-  const spawnReceiptBlock = useMemo(() => (firstSpawnMessageId ? blocks.find((block) =>
-    block.type === 'activity'
-      ? block.items.some((item) => item.id === firstSpawnMessageId)
-      : block.item.id === firstSpawnMessageId,
-  ) : undefined), [thread, firstSpawnMessageId, blocks]);
+  // Subagents by the block whose turn started them; -1 when it is not loaded.
+  const spawnsByBlock = useMemo(() => {
+    const map = new Map<number, typeof spawnReceipts>();
+    for (const receipt of spawnReceipts) {
+      const at = receipt.messageId ? blocks.findIndex((block) => (block.type === 'activity'
+        ? block.items.some((item) => item.id === receipt.messageId)
+        : block.item.id === receipt.messageId)) : -1;
+      map.set(at, [...(map.get(at) ?? []), receipt]);
+    }
+    return map;
+  }, [thread, spawnReceipts, blocks]);
 
   const turnRollups = useMemo(() => {
     const out = new Map<number, { items: TerminalChatItem[]; prompt: TerminalChatItem | null }>();
@@ -2783,7 +2818,7 @@ export default function TerminalChatView({
         );
       }
       const receiptsHere = receiptsByBlock.get(index);
-      const spawnsHere = block === spawnReceiptBlock;
+      const spawnsHere = spawnsByBlock.get(index);
       if (newMarker === key) markerDue = true;
       // A folded step with nothing left to show takes no row.
       if (!body && !changes && !receiptsHere && !spawnsHere) return [];
@@ -2804,7 +2839,7 @@ export default function TerminalChatView({
           {receiptsHere && <AnswerReceipts receipts={receiptsHere} />}
           {spawnsHere && (
             <SubagentSpawnReceipts
-              receipts={spawnReceipts}
+              receipts={spawnsHere}
               agent={structuredAgent ?? undefined}
               sessionId={sessionId}
               subagents={structuredRecord?.subagents}
@@ -2877,8 +2912,7 @@ export default function TerminalChatView({
     toolCallsVisibility,
     ciLines,
     receiptsByBlock,
-    spawnReceiptBlock,
-    spawnReceipts,
+    spawnsByBlock,
     newMarker,
     turnAt,
     liveTurn,
@@ -3070,8 +3104,47 @@ export default function TerminalChatView({
             () => showToast('Could not copy text', 'error', 3000),
           );
         }}
+        onCopyFile={contextMenu?.filePath ? () => void copyChatFile(contextMenu.filePath!) : undefined}
+        sendTargets={messagingLinks.map((link) => ({ id: link.id, label: linkLabel(link) }))}
+        onSendTo={(id) => {
+          const text = contextMenu?.copyText ?? '';
+          const link = messagingLinks.find((item) => item.id === id);
+          setContextMenu(null);
+          if (!text || !link) return;
+          void sendToChannel(id, text).then(
+            () => showToast(`Sent to ${linkLabel(link)}`, 'success', 2500),
+            (error) => showToast(typeof error === 'string' ? error : 'Could not send the message', 'error', 5000),
+          );
+        }}
         onCopyContext={() => void copyChatContext()}
         onExport={(format) => void exportThisChat(format)}
+      />
+      <ComposerContextMenu
+        point={composerMenu}
+        textareaRef={textareaRef}
+        value={draft}
+        disabled={!isRunning}
+        onChange={(nextValue, nextCaret) => {
+          if (lastResponse && dismissedSuggestion !== lastResponse.id) setDismissedSuggestion(lastResponse.id);
+          setDraft(nextValue);
+          const trackCaret = nextValue.includes('@') || (agent === 'codex' && nextValue.includes('$'));
+          if (trackCaret) setCaret(nextCaret);
+          else if (caret !== 0) setCaret(0);
+          if (historyAt != null && nextValue !== prompts[historyAt]) setHistoryAt(null);
+        }}
+        onPasteImage={async (image) => {
+          const png = await rgbaToPngBytes(image.bytes, image.width, image.height);
+          if (!png) return;
+          try {
+            const name = `pasted-image-${Date.now()}.png`;
+            const path = await invoke<string>('save_pasted_image', { name, data: Array.from(png) });
+            const url = URL.createObjectURL(new Blob([new Uint8Array(png)], { type: 'image/png' }));
+            addAttachment({ path, name, preview: url, revoke: url });
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          }
+        }}
+        onClose={() => setComposerMenu(null)}
       />
       {hoverLink && linkPreviews && (
         <LinkHoverCard url={hoverLink.url} rect={hoverLink.rect} onEnter={keepHoverCard} onLeave={() => onLinkHover(hoverLink.url, null)} />
@@ -3112,10 +3185,10 @@ export default function TerminalChatView({
           )}
           {/* Answered before the first row shown here (or its row is gone). */}
           {receiptsByBlock.has(-1) && <ChatItem rowId="early-answers"><AnswerReceipts receipts={receiptsByBlock.get(-1)} /></ChatItem>}
-          {!spawnReceiptBlock && spawnReceipts.length > 0 && (
+          {spawnsByBlock.has(-1) && (
             <ChatItem rowId="early-spawns">
               <SubagentSpawnReceipts
-                receipts={spawnReceipts}
+                receipts={spawnsByBlock.get(-1)}
                 agent={structuredAgent ?? undefined}
                 sessionId={sessionId}
                 subagents={structuredRecord?.subagents}
@@ -3257,7 +3330,6 @@ export default function TerminalChatView({
           </div>
         )}
         {structuredMode && <GoalPanel sessionId={sessionId} onCommand={(command) => void runSlashCommand(command)} />}
-        {structuredMode && structuredAgent && <StructuredSubagentsPanel sessionId={sessionId} agent={structuredAgent} />}
         {/* What the agent is stopped on sits right above the composer, where it
             stays in view however far the thread is scrolled. */}
         {structuredState?.approvals.filter((approval) => !approval.questions).map((approval) => (
@@ -3317,6 +3389,10 @@ export default function TerminalChatView({
         <div
           ref={composerRef}
           className={`terminal-chat-composer${isRunning ? '' : ' exited'}${dropOver ? ' drop-over' : ''}`}
+          onContextMenu={(event) => {
+            setContextMenu(null);
+            setComposerMenu(openComposerContextPoint(event, textareaRef.current));
+          }}
           onDragOver={onComposerDragOver}
           onDragLeave={onComposerDragLeave}
           onDrop={(event) => void onComposerDrop(event)}

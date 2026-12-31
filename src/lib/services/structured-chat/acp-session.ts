@@ -35,6 +35,7 @@ import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import type { StructuredChatProvider } from './provider';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore, withoutApproval } from './state';
+import { acpExitCode, createCommandTimer } from './command-result';
 import { createStartGate } from './start-gate';
 import { createAcpSubagentTracker } from './acp-subagents';
 import { createAcpBackgroundTracker, type BackgroundReport } from './acp-background-tasks';
@@ -293,9 +294,15 @@ export function chatItemForAcpUpdate(agent: string, notification: Json, fallback
     const filePaths = fileOperation && Array.isArray(update.locations)
       ? update.locations.map((location) => str(rec(location)?.path)).filter(Boolean) : [];
     const status = String(update.status ?? '').toLowerCase();
-    const toolStatus = !status && kind.includes('tool_call_update') ? undefined
+    const reported = !status && kind.includes('tool_call_update') ? undefined
       : /fail|error|cancel/.test(status) ? 'error'
         : /progress|running|pending/.test(status) || (!status && !isUpdate) ? 'running' : 'done';
+    const ended = reported === 'done' || reported === 'error';
+    const exitCode = ended ? acpExitCode(update.rawOutput) : null;
+    // Agents call a command "completed" whatever it exited with.
+    const toolStatus = exitCode ? 'error' : reported;
+    // An update that carries no output must not blank what already streamed in.
+    const hasOutput = ended || !!text || update.content != null || update.rawOutput != null;
     const toolName = str(update.title) ?? str(update.name);
     const acpKind = str(update.kind);
     return {
@@ -311,7 +318,8 @@ export function chatItemForAcpUpdate(agent: string, notification: Json, fallback
           ...(filePaths.length ? { filePaths, fileOperation } : {}),
         },
       } : {}),
-      ...(isUpdate ? { toolOutput: text } : {}),
+      ...(isUpdate && hasOutput ? { toolOutput: text } : {}),
+      ...(exitCode != null ? { exitCode } : {}),
     };
   }
   if (kind === 'plan' || kind.includes('plan_update')) {
@@ -542,6 +550,8 @@ function makeProvider(agent: string): StructuredChatProvider {
   });
   const activeAssistantIds = new Map<number, string>();
   const activeReasoningIds = new Map<number, string>();
+  const commandTimer = createCommandTimer();
+  const permissionTools = new Map<string, string>();
   let segmentSequence = 0;
   /** The id each session's agent gave its reasoning-level option. */
   const effortIds = new Map<number, string>();
@@ -1079,6 +1089,9 @@ function makeProvider(agent: string): StructuredChatProvider {
     if (!runtime) return;
     await runtime.session.respond(requestId, permissionOutcome(permissionOptions.get(String(requestId)) ?? [], decision, optionId));
     permissionOptions.delete(String(requestId));
+    const approvedTool = permissionTools.get(askKey(sessionId, requestId));
+    permissionTools.delete(askKey(sessionId, requestId));
+    if (approvedTool) commandTimer.restart(sessionId, approvedTool);
   }
 
   async function close(sessionId: number): Promise<void> {
@@ -1090,6 +1103,7 @@ function makeProvider(agent: string): StructuredChatProvider {
     effortIds.delete(sessionId);
     subagents.forget(sessionId);
     backgroundTasks.forget(sessionId);
+    commandTimer.forget(sessionId);
     stores.delete(sessionId);
     await runtime?.session.close().catch(() => undefined);
   }
@@ -1139,6 +1153,8 @@ function makeProvider(agent: string): StructuredChatProvider {
         return;
       }
       permissionOptions.set(String(request.requestId), options);
+      const askedTool = str(toolCall?.toolCallId);
+      if (askedTool) permissionTools.set(askKey(sessionId, request.requestId), askedTool);
       stores.update(sessionId, (state) => ({ approvals: [...state.approvals, { requestId: request.requestId, kind: 'other', title: str(toolCall?.title) ?? 'Allow this agent action?', detail: str(params.title) ?? str(params.description) ?? str(params.command) ?? str(toolCall?.kind), ...(offered.length ? { options: offered } : {}) }] }));
     } else {
       const kind = askKindFor(request.method);
@@ -1253,6 +1269,14 @@ function makeProvider(agent: string): StructuredChatProvider {
         if (item.kind === 'tool' && item.toolData) {
           const previous = stores.get(sessionId)?.items.find((entry) => entry.id === item.id);
           item.toolData = { ...rec(previous?.toolData), ...rec(item.toolData) };
+        }
+        if (item.kind === 'tool') {
+          if (item.toolStatus === 'running') {
+            if (rec(item.toolData)?.acpKind === 'execute') commandTimer.start(sessionId, item.id);
+          } else if (item.toolStatus) {
+            const durationMs = commandTimer.finish(sessionId, item.id);
+            if (durationMs) item.durationMs = durationMs;
+          }
         }
         stores.upsert(sessionId, item);
       }

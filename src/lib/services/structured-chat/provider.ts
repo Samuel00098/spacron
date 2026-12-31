@@ -58,8 +58,10 @@ export interface StructuredSubagentSession {
   id: string;
   parentSessionId: number;
   agent: string;
-  /** Assigned human-readable name (e.g. "Nova"), shown on the child card and sidebar. */
+  /** Assigned MCP handle / agent label (e.g. "Codex"). */
   name?: string;
+  /** Concise generated or user-assigned thread title (e.g. "Repository overview research"). */
+  title?: string;
   /** Whether the child runs in a structured chat or a terminal pane. */
   view?: 'chat' | 'terminal';
   model?: string;
@@ -73,6 +75,8 @@ export interface StructuredSubagentSession {
   startedAt: number;
   completedAt?: number;
   childSessionId?: number;
+  /** Durable structured-session record id for the child, when backed by structured chat. */
+  childRecordId?: string;
   branch?: string;
   /** `native` when the provider owns the child, `spacron` when Spacron spawned it. */
   origin?: SubagentOrigin;

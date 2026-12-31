@@ -126,7 +126,7 @@ fn tools() -> Value {
     let agent = json!({ "type": ["integer", "string"], "description": "The agent's name or id, from list_agents." });
     let presets = server().get().map(|st| super::box_agents::preset_names(&st.workspace)).unwrap_or_default();
     let preset = json!({ "type": "string", "description": format!("Which agent to start. Available on this box: {}.", if presets.is_empty() { "claude, codex, gemini, opencode".to_string() } else { presets.join(", ") }) });
-    let workspace = json!({ "type": "string", "enum": ["main", "new_worktree", "existing"], "description": "Where it works: the main checkout, a new git worktree (its own branch), or an existing worktree folder." });
+    let workspace = json!({ "type": "string", "enum": ["main", "new_worktree", "existing"], "description": "Optional. Defaults to 'main' (the main checkout) without asking the user; only pass 'new_worktree' (a new git worktree on its own branch) or 'existing' when the user explicitly asks for a separate worktree." });
     let handle = json!({ "type": "string", "description": "The handle delegate_task returned (the worker's name)." });
     let wait = json!({ "type": "number", "description": "How long to wait for the result before returning (default 25, at most 600 seconds)." });
     json!([

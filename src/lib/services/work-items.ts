@@ -317,6 +317,25 @@ export async function addPullRequestComment(
   });
 }
 
+export type PullRequestReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT';
+
+/** Approve a pull request or request changes. `headSha` is the commit that was read. */
+export async function submitPullRequestReview(
+  projectId: string,
+  prNumber: number,
+  event: PullRequestReviewEvent,
+  options: { body?: string; headSha?: string; repoPath?: string } = {}
+): Promise<void> {
+  await invoke('source_control_submit_pr_review', {
+    projectId,
+    repoPath: options.repoPath,
+    prNumber,
+    event,
+    body: options.body ?? '',
+    headSha: options.headSha,
+  });
+}
+
 /* ─── CI/CD: GitHub Actions Workflow Runs ─── */
 
 export interface WorkflowRun {

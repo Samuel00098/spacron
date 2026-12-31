@@ -94,7 +94,7 @@ import {
 import { DictationIcon, DictationPreview, DictationWaveformBar, useComposerDictation } from '$lib/components/shared/DictationControls';
 import { chatVoiceModeRequest } from '$lib/stores/interactionMode';
 import VoiceInputIcon from '$lib/components/shared/VoiceInputIcon';
-import { copyTextToClipboard } from '$lib/utils/clipboard';
+import { copyTextToClipboard, rgbaToPngBytes } from '$lib/utils/clipboard';
 import { isTauriRuntime, dropPositionToCss } from '$lib/utils/tauri';
 import { isImagePath, getImageMimeType } from '$lib/stores/editor';
 import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/components/shared/ImageViewer';
@@ -111,6 +111,11 @@ import { groupChatToolActivity, toolGroupIsWorking } from '$lib/services/chat-to
 import { readAloudMessageId, readAloudSupported, readAloudSuppressed, stopReadAloud, toggleReadAloud } from '$lib/services/read-aloud';
 import { chatMessagesToBreakdownItems } from '$lib/services/context-breakdown';
 import { ContextBreakdownPanel } from '$lib/components/terminal/ContextBreakdownPopover';
+import {
+  ComposerContextMenu,
+  openComposerContextPoint,
+  type ComposerContextPoint,
+} from '$lib/components/terminal/TerminalChatContextMenu';
 import './ChatModePanel.css';
 import './ChatFileViewer.css';
 import { CHAT_MARKDOWN_URI_REGEXP, parseChatFileLink, resolveChatFilePath } from '$lib/services/chat-markdown-links';
@@ -700,6 +705,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   const [fileMatches, setFileMatches] = useState<string[]>([]);
   const [fileMatchIndex, setFileMatchIndex] = useState(0);
   const [isComposerDragOver, setIsComposerDragOver] = useState(false);
+  const [composerMenu, setComposerMenu] = useState<ComposerContextPoint | null>(null);
   const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
   const [newWorktreeMode, setNewWorktreeMode] = useState(false);
   const [newWorktreeBase, setNewWorktreeBase] = useState<string | null>(null);
@@ -2575,7 +2581,40 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
               onAnswer={(answer) => void answerPendingRequest(answer)}
             />
           )}
-          <form ref={composerRef} className={`chat-mode-composer${isComposerDragOver ? ' drag-over' : ''}`} onSubmit={(event) => { event.preventDefault(); void submit(); }} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={(event) => void handleComposerDrop(event)}>
+          <form
+            ref={composerRef}
+            className={`chat-mode-composer${isComposerDragOver ? ' drag-over' : ''}`}
+            onSubmit={(event) => { event.preventDefault(); void submit(); }}
+            onContextMenu={(event) => setComposerMenu(openComposerContextPoint(event, textareaRef.current))}
+            onDragOver={handleComposerDragOver}
+            onDragLeave={handleComposerDragLeave}
+            onDrop={(event) => void handleComposerDrop(event)}
+          >
+          <ComposerContextMenu
+            point={composerMenu}
+            textareaRef={textareaRef}
+            value={composerValue}
+            disabled={!project || Boolean(pendingRequest)}
+            onChange={(nextValue, nextCaret) => {
+              updateDraft(nextValue);
+              updateFileMention(nextValue, nextCaret);
+            }}
+            onPasteImage={async (image) => {
+              const png = await rgbaToPngBytes(image.bytes, image.width, image.height);
+              if (!png) return;
+              setAttachmentBusy(true);
+              try {
+                const file = new File([new Uint8Array(png)], `pasted-image-${Date.now()}.png`, { type: 'image/png' });
+                if (file.size <= MAX_ATTACHMENT_BYTES) {
+                  const att = await toChatAttachment(file);
+                  setAttachments((current) => [...current, att].slice(0, 5));
+                }
+              } finally {
+                setAttachmentBusy(false);
+              }
+            }}
+            onClose={() => setComposerMenu(null)}
+          />
           {attachments.length > 0 && (
             <div className="chat-mode-attachment-list" aria-label="Attached files">
               {attachments.map((attachment) => (

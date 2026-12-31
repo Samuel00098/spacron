@@ -76,6 +76,11 @@ export interface TerminalChatItem {
   images?: string[];
   /** Those images as files in the chat's visuals folder; set once all are saved. */
   savedImages?: string[];
+  /** Where Claude keeps the output of the command this call is running. */
+  liveTask?: { conversationId: string; taskId: string };
+  /** How long a finished command took, and what it exited with. */
+  durationMs?: number | null;
+  exitCode?: number | null;
   /** Raw input of tools the chat draws richly (edits, patches, to-dos, subagents). */
   toolData?: unknown;
   /** The Claude Code subagent this tool call started. */

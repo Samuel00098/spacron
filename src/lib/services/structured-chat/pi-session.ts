@@ -21,9 +21,11 @@ import type { ContextTokenStats } from '$lib/services/terminal-chat';
 import type { StructuredChatProvider } from './provider';
 import type { StructuredAccess, StructuredModel } from './codex-session';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore } from './state';
+import { createCommandTimer, spokenExitCode } from './command-result';
 import { createStartGate } from './start-gate';
 
 const piStartGate = createStartGate();
+const commandTimer = createCommandTimer();
 import { commandRows, setAgentCommands } from '$lib/services/agent-commands';
 
 type Json = Record<string, unknown>;
@@ -227,7 +229,8 @@ export function chatItemForPi(frame: Json, fallbackId?: string): import('$lib/se
   if (type === 'tool_end' || type === 'tool_result' || type === 'tool_execution_end') {
     const toolId = str(frame.toolCallId) ?? id;
     const toolOutput = textFrom(frame.result ?? frame.output ?? frame.text ?? frame.content);
-    return { id: toolId, kind: 'tool', text: '', toolName: str(frame.toolName) ?? str(frame.name) ?? 'tool', toolOutput, toolStatus: frame.isError === true ? 'error' : 'done' };
+    const exitCode = frame.isError === true ? spokenExitCode(toolOutput, /Command exited with code (\d+)\s*$/) : null;
+    return { id: toolId, kind: 'tool', text: '', toolName: str(frame.toolName) ?? str(frame.name) ?? 'tool', toolOutput, toolStatus: frame.isError === true ? 'error' : 'done', ...(exitCode ? { exitCode } : {}) };
   }
   if (type === 'thinking' || type === 'reasoning' || type === 'thinking_delta') {
     const text = textFrom(frame.text ?? frame.content ?? frame.delta ?? frame.output);
@@ -485,7 +488,16 @@ export const piProvider: StructuredChatProvider = {
         const item = chatItemForPi(frame, fallbackId);
         if (item) {
           if (streaming && (item.kind === 'assistant' || item.kind === 'reasoning')) stores.append(sessionId, item.id, item.kind, item.text);
-          else stores.upsert(sessionId, item);
+          else {
+            if (item.kind === 'tool' && item.toolName === 'bash') {
+              if (item.toolStatus === 'running') commandTimer.start(sessionId, item.id);
+              else {
+                const durationMs = commandTimer.finish(sessionId, item.id);
+                if (durationMs) item.durationMs = durationMs;
+              }
+            }
+            stores.upsert(sessionId, item);
+          }
         }
         if (type === 'message_end' && messageRole === 'assistant') {
           activeAssistantIds.delete(sessionId);
@@ -663,6 +675,7 @@ export const piProvider: StructuredChatProvider = {
       runtime.exited = true;
       failPending(runtime, 'Pi session closed');
     }
+    commandTimer.forget(sessionId);
     stores.delete(sessionId);
     await runtime?.session.close().catch(() => undefined);
   },

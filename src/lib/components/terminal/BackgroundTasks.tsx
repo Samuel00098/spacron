@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { backendInvoke } from '$lib/services/backend';
+import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredBackgroundTask } from '$lib/services/structured-chat/codex-session';
 
 // eslint-disable-next-line no-control-regex
@@ -7,7 +8,7 @@ const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const POLL_MS = 1000;
 
 /** Live output of one task: its output file when it has one, else what the agent streamed. */
-function TaskOutput({ task, streamed }: { task: StructuredBackgroundTask; streamed?: string | null }) {
+export function TaskOutput({ task, streamed }: { task: Pick<StructuredBackgroundTask, 'outputFile'>; streamed?: string | null }) {
   const [fileText, setFileText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const boxRef = useRef<HTMLPreElement>(null);
@@ -57,6 +58,32 @@ function TaskOutput({ task, streamed }: { task: StructuredBackgroundTask; stream
       {text || (error && !streamed ? `Waiting for output… (${error})` : 'Waiting for output…')}
     </pre>
   );
+}
+
+/** Output of a command that is still running, read only while this is on screen. */
+export function LiveCommandOutput({ liveTask, streamed }: { liveTask?: TerminalChatItem['liveTask']; streamed?: string | null }) {
+  const [outputFile, setOutputFile] = useState<string | undefined>();
+  const conversationId = liveTask?.conversationId;
+  const taskId = liveTask?.taskId;
+  useEffect(() => {
+    setOutputFile(undefined);
+    if (!conversationId || !taskId) return;
+    let timer: number | undefined;
+    let stopped = false;
+    const find = async (triesLeft: number) => {
+      const path = await backendInvoke<string | null>('claude_task_output_path', { conversationId, taskId }).catch(() => null);
+      if (stopped) return;
+      if (path) setOutputFile(path);
+      else if (triesLeft > 0) timer = window.setTimeout(() => void find(triesLeft - 1), POLL_MS);
+    };
+    void find(5);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [conversationId, taskId]);
+  if (!outputFile && !streamed) return <div className="tcr-muted">Running…</div>;
+  return <TaskOutput task={{ outputFile }} streamed={streamed} />;
 }
 
 /** Stays up after a reply ends for as long as the agent says something is still running. */

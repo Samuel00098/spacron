@@ -50,6 +50,7 @@ import {
   chatToolCallsVisibility,
   chatTurnDiffs,
   chatUsageAutoContinue,
+  chatUsageAutoSwitchAccount,
   CHAT_RETENTION_CHOICES,
   chatSnoozeTimes,
   formatAutoSettleDuration,
@@ -851,6 +852,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   const ciLines = useStore(chatCiLines);
   const linkPreviews = useStore(chatLinkPreviews);
   const usageContinue = useStore(chatUsageAutoContinue);
+  const usageSwitchAccount = useStore(chatUsageAutoSwitchAccount);
   const permissionMode = useStore(agentPermissionMode);
   const defaultAccess = useStore(chatDefaultAccessMode);
   const followUpSuggestions = useStore(chatFollowUpSuggestions);
@@ -1043,6 +1045,12 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
          
         >
           <Toggle label="Toggle continue after usage limits" checked={usageContinue} onChange={chatUsageAutoContinue.set} />
+        </Row>
+        <Row
+          title="Switch account when a usage limit is reached"
+          detail="Moves the chat to another saved account of the same agent and carries on."
+        >
+          <Toggle label="Toggle switching account at usage limits" checked={usageSwitchAccount} onChange={chatUsageAutoSwitchAccount.set} />
         </Row>
         <Row
           title="Queue follow-ups"

@@ -599,6 +599,58 @@ pub fn read_file(path: &str, roots: &[PathBuf]) -> Result<String, String> {
     std::fs::read_to_string(&p).map_err(|e| sanitize_io_error(e, path))
 }
 
+/// Folders Claude Code keeps task output in, one subfolder per project.
+fn claude_task_roots() -> Vec<PathBuf> {
+    let mut roots = vec![std::env::temp_dir().join("claude")];
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // Elsewhere the folder carries the user's id: `/tmp/claude-1000`.
+        if let Some(uid) = dirs::home_dir().and_then(|home| home.metadata().ok()).map(|m| m.uid()) {
+            roots.push(PathBuf::from(format!("/tmp/claude-{uid}")));
+        }
+    }
+    roots
+}
+
+fn find_claude_task_output(roots: &[PathBuf], conversation_id: &str, task_id: &str) -> Option<PathBuf> {
+    let safe = |id: &str| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !safe(conversation_id) || !safe(task_id) {
+        return None;
+    }
+    let tail = Path::new(conversation_id).join("tasks").join(format!("{task_id}.output"));
+    roots.iter()
+        .filter_map(|root| std::fs::read_dir(root).ok())
+        .flat_map(|entries| entries.flatten())
+        .map(|project| project.path().join(&tail))
+        .find(|file| file.is_file())
+}
+
+/// Where Claude Code is writing the output of a command it is running. Its
+/// messages name the task but not the file.
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn claude_task_output_path(conversation_id: String, task_id: String) -> Result<Option<String>, String> {
+    Ok(find_claude_task_output(&claude_task_roots(), &conversation_id, &task_id)
+        .map(|file| file.to_string_lossy().into_owned()))
+}
+
+#[cfg(test)]
+mod claude_task_output_tests {
+    use super::find_claude_task_output;
+
+    #[test]
+    fn finds_only_the_named_task_of_the_named_conversation() {
+        let root = tempfile::tempdir().unwrap();
+        let tasks = root.path().join("abc123").join("conv-1").join("tasks");
+        std::fs::create_dir_all(&tasks).unwrap();
+        std::fs::write(tasks.join("b1.output"), "line 1").unwrap();
+        let roots = [root.path().to_path_buf()];
+        assert_eq!(find_claude_task_output(&roots, "conv-1", "b1"), Some(tasks.join("b1.output")));
+        assert_eq!(find_claude_task_output(&roots, "conv-2", "b1"), None);
+        assert_eq!(find_claude_task_output(&roots, "../abc123/conv-1", "b1"), None);
+    }
+}
+
 /// The last `max_bytes` of a background task's output file. Agents write these
 /// outside every project root, so only `.output` files below `<TEMP>/claude`
 /// (Claude Code) and the other agents' own output files are readable here.
@@ -607,7 +659,7 @@ pub fn fs_tail_task_output(path: String, max_bytes: Option<u64>) -> Result<Strin
     use std::io::{Read, Seek, SeekFrom};
     let p = std::fs::canonicalize(require_path(&path)?).map_err(|e| sanitize_io_error(e, &path))?;
     let claude = p.extension().and_then(|e| e.to_str()) == Some("output")
-        && std::fs::canonicalize(std::env::temp_dir().join("claude")).is_ok_and(|base| p.starts_with(base));
+        && claude_task_roots().iter().any(|root| std::fs::canonicalize(root).is_ok_and(|base| p.starts_with(base)));
     if !claude && !super::agent_background::is_agent_task_output(&p) {
         return Err("Not a background task output file".to_string());
     }

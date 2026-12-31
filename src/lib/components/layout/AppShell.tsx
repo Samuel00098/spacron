@@ -12,6 +12,7 @@ import ProblemsPanel from '$lib/components/problems/ProblemsPanelLazy.tsx';
 import SearchPanel from '$lib/components/explorer/SearchPanel.tsx';
 import SourceControl from '$lib/components/explorer/SourceControl.tsx';
 import SnapshotsPanel from './SnapshotsPanel.tsx';
+import { SubagentSidebarSwitcher } from './SubagentSidebarSwitcher';
 import TerminalSnippetsPanel from '$lib/components/explorer/TerminalSnippetsPanel.tsx';
 import ProjectHUD from '$lib/components/workspace/ProjectHUD.tsx';
 import { CreateWorktreeDialog } from '$lib/components/workspace/CreateWorktreeModal';
@@ -39,7 +40,7 @@ import {
 import { useTitleBarSlots } from '$lib/components/layout/titleBarSlots';
 
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand.tsx';
-import AgentWorktreeBadge from '$lib/components/orchestrator/AgentWorktreeBadge.tsx';
+import { AgentRoomFooter, AgentRoomHeader } from '$lib/components/layout/AgentRoomChrome.tsx';
 import AgentPanelImages from '$lib/components/orchestrator/AgentPanelImages.tsx';
 import UsageCounter from '$lib/components/usage/UsageCounter.tsx';
 import UsagePanel from '$lib/components/usage/UsagePanel.tsx';
@@ -171,7 +172,9 @@ import type { RightDrawerTool } from '$lib/stores/layout';
 import SideChatPane from '$lib/components/terminal/SideChatPane';
 import { useProjectPanelState } from '$lib/react/useProjectPanelState';
 import { isVirtualStructuredPane, listStandaloneStructuredRecords, recordForPane, reopenLatestClosedChat, structuredSessions } from '$lib/services/structured-chat/session-store';
-import { removeSideChat, sideChatOwner, sideChats } from '$lib/services/structured-chat/side-chats';
+import { removeSideChat, sideChatOwner, sideChats, subagentSideChatBelongsTo } from '$lib/services/structured-chat/side-chats';
+import { findSubagentByChildSessionId } from '$lib/services/structured-chat/mcp-subagents';
+import { deriveSubagentTitle } from '$lib/services/structured-chat/subagent-title';
 import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { hoveredStageRoom, layoutControlCommand, publishLayoutSnapshot } from '$lib/stores/layoutControl';
 import {
@@ -185,6 +188,8 @@ import { deepSeekAgentName, deepSeekPanelRoot, deepSeekPlacements } from '$lib/s
 // toggleSketch removed
 import { startAgentUpdateChecks } from '$lib/stores/agentUpdates';
 import { startUsageContinue } from '$lib/services/structured-chat/usage-continue';
+import { startUsageAccountSwitch } from '$lib/services/structured-chat/usage-account-switch';
+import { startMessaging } from '$lib/services/messaging';
 import './AppShell.css';
 
 type AuxPanelId =
@@ -757,6 +762,8 @@ export default function AppShell() {
   }, [botsLayerOpen]);
   // Continue list and standalone chats when their usage limit resets, open or not.
   useEffect(() => startUsageContinue(), []);
+  useEffect(() => startUsageAccountSwitch(), []);
+  useEffect(() => startMessaging(), []);
 
   // Pre-warm the standalone chat agent shortly after shell mount so the first
   // prompt starts working immediately instead of waiting on CLI startup.
@@ -1075,7 +1082,13 @@ export default function AppShell() {
     const projectChanged = agentFocusProjectRef.current !== activeProjectIdValue;
     agentFocusProjectRef.current = activeProjectIdValue;
     if (projectChanged || projectSwitching) return;
-    const added = agentRoomIds.filter((id) => !prev.includes(id));
+    const added = agentRoomIds.filter((id) => {
+      if (prev.includes(id)) return false;
+      const num = Number(id.slice('agent:'.length));
+      // Subagents stay tucked inside their parent chat until clicked; never
+      // yank focus into a new full-screen chat when one is spawned.
+      return !Number.isFinite(num) || findSubagentByChildSessionId(num) === null;
+    });
     if (added.length === 0) return;
     const spawned = added[added.length - 1];
     focusRoom(spawned);
@@ -2520,13 +2533,33 @@ export default function AppShell() {
     }
   }, [crossProjectSessions, sideChatState.list]);
 
-  const sideTabsOnScreen = (): RightSidebarTabItem[] => sideChatState.list
-    .filter((chat) => {
-      if (chat.projectId != null && chat.projectId !== activeProjectIdValue) return false;
-      const owner = layoutChatId ? sideChatOwner(chat, sideChatState.list, recordForPane) : null;
-      return !owner || owner.id === layoutChatId;
-    })
-    .map((chat) => ({ id: sideTabId(chat.paneId), surface: 'sidechat', sidePaneId: chat.paneId, subagent: chat.subagent }));
+  const sideTabsOnScreen = (): RightSidebarTabItem[] => {
+    const seen = new Set<number>();
+    return sideChatState.list
+      .filter((chat) => {
+        if (seen.has(chat.paneId)) return false;
+        const owner = sideChatOwner(chat, sideChatState.list, recordForPane);
+        if (chat.subagent) {
+          const tracked = findSubagentByChildSessionId(chat.paneId);
+          const belongs = subagentSideChatBelongsTo({
+            chat,
+            hasTrackedSubagent: tracked !== null,
+            trackedParentRecordId: tracked?.subagent.parentRecordId ?? null,
+            ownerRecordId: owner?.id ?? null,
+            activeLayoutChatId: layoutChatId,
+            activeProjectId: activeProjectIdValue,
+          });
+          if (!belongs) return false;
+          seen.add(chat.paneId);
+          return true;
+        }
+        if (chat.projectId != null && chat.projectId !== activeProjectIdValue) return false;
+        if (layoutChatId && owner && owner.id !== layoutChatId) return false;
+        seen.add(chat.paneId);
+        return true;
+      })
+      .map((chat) => ({ id: sideTabId(chat.paneId), surface: 'sidechat', sidePaneId: chat.paneId, subagent: chat.subagent }));
+  };
 
   useLayoutEffect(() => {
     const mine = sideTabsOnScreen();
@@ -2544,7 +2577,10 @@ export default function AppShell() {
     const show = sideChatState.show;
     if (!show) return;
     const chat = sideChatState.list.find((entry) => entry.paneId === show.paneId);
-    const owner = chat ? sideChatOwner(chat, sideChatState.list, recordForPane) : null;
+    const owner = chat
+      ? sideChatOwner(chat, sideChatState.list, recordForPane)
+        ?? (chat.parentRecordId ? get(structuredSessions)[chat.parentRecordId] ?? null : null)
+      : null;
     if (owner && owner.id !== layoutChatId) {
       // It belongs to another chat: leave it showing there, not over this one.
       const id = sideTabId(show.paneId);
@@ -2975,7 +3011,7 @@ export default function AppShell() {
         />}
         {rightSidebarOpen && <header className={`drawer-header right-sidebar-header${rightTabs.length === 0 ? ' is-picker' : ''}`}>
           <div className="right-sidebar-tabs" role="tablist" aria-label="Open surfaces">
-            {rightTabs.filter((tab) => tab.surface !== 'preview' || !layoutState.previewVisible || layoutState.previewDocked).flatMap((tab) => {
+            {rightTabs.filter((tab) => !tab.subagent && (tab.surface !== 'preview' || !layoutState.previewVisible || layoutState.previewDocked)).flatMap((tab) => {
               if (tab.surface === 'terminal') {
                 // One tab per shell — Terminal 1, Terminal 2 — instead of a
                 // second tab strip inside the panel.
@@ -3063,6 +3099,39 @@ export default function AppShell() {
                 </div>
               );
             })}
+            {(() => {
+              const subTabs = rightTabs.filter((t) => t.subagent);
+              if (subTabs.length === 0) return null;
+              return (
+                <SubagentSidebarSwitcher
+                  items={subTabs.map((t) => {
+                    const session = crossProjectSessions.find((s) => s.id === t.sidePaneId);
+                    const sub = t.sidePaneId != null ? findSubagentByChildSessionId(t.sidePaneId)?.subagent : null;
+                    const agent = sub?.agent ?? session?.agentPreset ?? session?.agentName ?? null;
+                    const fallbackTitle = sub?.assignment ? deriveSubagentTitle(sub.assignment) : '';
+                    return {
+                      id: t.id,
+                      title: sub?.title?.trim() || session?.title || fallbackTitle || 'Subagent',
+                      agent,
+                      status: sub?.status,
+                      active: t.id === activeRightTabId,
+                      startedAt: sub?.startedAt,
+                      completedAt: sub?.completedAt,
+                    };
+                  })}
+                  onSelect={(id) => {
+                    const target = subTabs.find((t) => t.id === id);
+                    if (!target) return;
+                    hideStageToolsForRightSidebar();
+                    activateRightTab(target);
+                  }}
+                  onClose={(id) => {
+                    const target = subTabs.find((t) => t.id === id);
+                    if (target) closeRightTab(target);
+                  }}
+                />
+              );
+            })()}
           </div>
           {rightTabs.length > 0 && (
             <button
@@ -3657,7 +3726,7 @@ export default function AppShell() {
       ambientLayout !== 'gallery' ||
       stageExpandedRoom !== null ||
       splitRooms.length < 2 ||
-      (event.target as HTMLElement).closest('.room-actions') ||
+      (event.target as HTMLElement).closest('.room-actions, .standalone-structured-header-actions, .thread-place-btn') ||
       // React bubbles events from a portal through its React parent, so a press
       // in a menu portaled out of the header (the "+" agent menu) lands here
       // too. Capturing it would steal the pointerup and the item's click.
@@ -4406,16 +4475,17 @@ export default function AppShell() {
       }
       return (
         <div className="agent-terminal-room">
-          <AgentWorktreeBadge sessionId={sessionId} />
           <AgentPanelImages sessionId={sessionId} />
           <TerminalPane
             sessionId={sessionId}
             paneIndex={terminalPaneAssignments.indexOf(sessionId)}
             isActive={currentActiveSessionId === sessionId}
+            embedded
             onActivate={onActivateSession(sessionId)}
             onClose={onCloseSession(sessionId)}
             onMaximize={onFocusRoom(id)}
           />
+          <AgentRoomFooter sessionId={sessionId} />
         </div>
       );
     }
@@ -4523,7 +4593,7 @@ export default function AppShell() {
     return (
       <section
         key={id}
-        className={`room-panel bento-card${featured ? ' featured active-glow' : ''}${
+        className={`room-panel bento-card${agentSession ? ' agent-room-panel' : ''}${featured ? ' featured active-glow' : ''}${
           isWorking ? ' is-working' : ''
         }${draggingRoom === id ? ' room-dragging' : ''}`}
         data-room-id={id}
@@ -4537,6 +4607,30 @@ export default function AppShell() {
         onPointerEnter={() => hoveredStageRoom.set(id)}
         onPointerLeave={() => hoveredStageRoom.update((current) => current === id ? null : current)}
       >
+        {agentSession ? (
+          <AgentRoomHeader
+            session={agentSession}
+            fallbackTitle={title}
+            showBackToChat={activeChatPanel === id}
+            onBackToChat={() => setChatPanelRoom(null)}
+            onFocus={() => {
+              if (roomDragClickGuardRef.current) {
+                roomDragClickGuardRef.current = false;
+                return;
+              }
+              if (activeChatPanel !== id) focusRoom(id);
+            }}
+            launcherItems={launcherItems}
+            isExpanded={isThisExpanded}
+            isForcedFullscreen={isThisForcedFullscreen}
+            onToggleExpand={() => setStageExpansion(isThisExpanded ? null : id)}
+            onClose={() => closeRoom(id)}
+            onPointerDown={(event) => beginRoomDrag(id, event)}
+            onPointerMove={moveRoomDrag}
+            onPointerUp={endRoomDrag}
+            onPointerCancel={endRoomDrag}
+          />
+        ) : (
         <header
           className="room-header"
           onPointerDown={(event) => beginRoomDrag(id, event)}
@@ -4556,7 +4650,7 @@ export default function AppShell() {
             </button>
           )}
           <button
-            className={`room-title${agentSession || roomGlyph ? ' has-brand' : ''}`}
+            className={`room-title${roomGlyph ? ' has-brand' : ''}`}
             onClick={() => {
               if (roomDragClickGuardRef.current) {
                 roomDragClickGuardRef.current = false;
@@ -4570,13 +4664,6 @@ export default function AppShell() {
                 : `Make ${title} the primary pane`
             }
           >
-            {agentSession && (
-              <AgentBrandMark
-                command={agentSession.agentPreset ?? null}
-                name={title}
-                className="room-title-brand"
-              />
-            )}
             {roomGlyph && (
               <span className="room-title-brand room-title-glyph" aria-hidden="true">
                 {roomGlyph}
@@ -4588,14 +4675,11 @@ export default function AppShell() {
           <div className="room-actions">
             {/* DeepSeek Harness is an agent too, but its room is a web panel
                 with no agent session behind it. */}
-            {(agentSession || id === 'deepseek' || id === 'terminal' || id === 'dev-terminal') && (
+            {(id === 'deepseek' || id === 'terminal' || id === 'dev-terminal') && (
               <AgentQuickAdd
                 className="room-action"
                 title="New terminal agent"
                 items={launcherItems}
-                // An agent's "+" starts the new agent in that agent's worktree
-                // (master, or the worktree it works in).
-                launchFrom={agentSession ? agentSession.worktree?.path ?? agentSession.cwd ?? null : undefined}
               />
             )}
             {isThisForcedFullscreen ? null : isThisExpanded ? (
@@ -4632,6 +4716,7 @@ export default function AppShell() {
             </button>
           </div>
         </header>
+        )}
         <div className="room-content">{renderRoomContent(id)}</div>
         {onStage && !agentSession && id !== 'terminal' && id !== 'dev-terminal' && <PanelSnow />}
       </section>

@@ -21,6 +21,7 @@ import {
 } from '$lib/services/terminal-chat-rich';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { ChatToolCallsVisibility } from '$lib/stores/chatViewSettings';
+import { LiveCommandOutput } from './BackgroundTasks';
 import { MediaStack } from './ChatMedia';
 import { DiffCard, SubagentRow } from './TerminalChatRich';
 
@@ -59,6 +60,13 @@ function Chevron() {
 
 function firstLine(text: string): string {
   return text.split('\n').find((line) => line.trim())?.trim() ?? '';
+}
+
+/** "8s", "3m 5s", "1h 2m". */
+function commandTime(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  return s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 }
 
 export interface ToolRunContext {
@@ -217,7 +225,8 @@ export function ToolLineRow({ item, live, context, closed }: { item: TerminalCha
             {line.removed > 0 && <span className="del">−{line.removed}</span>}
           </span>
         )}
-        {line.failed && <span className="tcr-line-failed">Failed</span>}
+        {!line.running && item.durationMs != null && item.durationMs >= 1000 && <span className="tcr-line-time">{commandTime(item.durationMs)}</span>}
+        {line.failed && <span className="tcr-line-failed">{item.exitCode ? `Failed · exit ${item.exitCode}` : 'Failed'}</span>}
       </button>
       {open && (
         <div className="tcr-line-body">
@@ -245,7 +254,9 @@ export function ToolLineRow({ item, live, context, closed }: { item: TerminalCha
           ) : (
             <>
               {item.toolInput && <pre className="tcr-line-input">{item.toolInput}</pre>}
-              {item.toolOutput
+              {line.running && (item.liveTask || line.category === 'command')
+                ? <LiveCommandOutput liveTask={item.liveTask} streamed={item.toolOutput} />
+                : item.toolOutput
                 ? <pre className={`tcr-line-output${line.failed ? ' error' : ''}`}>{item.toolOutput}</pre>
                 : line.running ? <div className="tcr-muted">Running…</div> : null}
             </>

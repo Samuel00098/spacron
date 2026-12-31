@@ -7,6 +7,7 @@ import { useStore } from '$lib/react/useStore';
 import type { StructuredSubagentSession } from '$lib/services/structured-chat/provider';
 import { autoCloseCompletedSubagents } from '$lib/services/structured-chat/subagent-pane-policy';
 import { closeMcpSubagentPane, removeMcpSubagent } from '$lib/services/structured-chat/mcp-subagents';
+import { deriveSubagentTitle } from '$lib/services/structured-chat/subagent-title';
 import type { SubagentSpawnReceipt } from '$lib/services/structured-chat/session-store';
 import {
   answerStructuredSubagent,
@@ -18,7 +19,6 @@ import {
 } from '$lib/services/structured-chat/registry';
 import { showToast } from '$lib/stores/notification';
 import { getAgentDisplayName } from '$lib/stores/terminal';
-import { CommandOutput, CommandRow } from './TerminalChatRich';
 import SubagentDrilldown, { formatSubagentDuration } from './SubagentDrilldown';
 import './StructuredSubagentsPanel.css';
 
@@ -326,6 +326,47 @@ export default function StructuredSubagentsPanel({ agent, sessionId }: { agent: 
   );
 }
 
+function singleLineTask(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** A longer list shows its first few rows, plus any that still need watching. */
+const MAX_ROWS = 6;
+const COLLAPSED_ROWS = 5;
+
+/** A provider's replayed history has no real times, so an instant run has none to show. */
+function spawnDuration(child: StructuredSubagentSession, native?: boolean): string | null {
+  if (native && child.completedAt && child.completedAt - child.startedAt < 1000) return null;
+  return formatSubagentDuration(child.startedAt, child.completedAt);
+}
+
+/** Why a subagent ended without finishing, on one line; null when it did not, or nothing is known. */
+export function spawnFailureReason(child: Pick<StructuredSubagentSession, 'status' | 'exit' | 'output'>): string | null {
+  if (child.status !== 'failed' && child.status !== 'lost' && child.status !== 'exited') return null;
+  const said = child.exit?.detail?.trim() || (child.status === 'failed' ? child.output?.trim() : '');
+  const line = said?.split('\n').map((part) => part.trim()).find(Boolean)
+    ?? (child.exit?.code != null && child.exit.code !== 0 ? `Exit code ${child.exit.code}` : '');
+  if (!line) return null;
+  return line.length > 200 ? `${line.slice(0, 199).trimEnd()}…` : line;
+}
+
+/** One line for the whole group. The time is left out when the runs did not overlap. */
+function spawnSummary(total: number, children: StructuredSubagentSession[]): string {
+  const active = children.filter((child) => isActive(child.status)).length;
+  if (active > 0) return active === total ? `${total} subagents working` : `${active} of ${total} subagents working`;
+  if (children.some((child) => child.status !== 'completed')) return `${total} subagents ended`;
+  const finished = `${total} subagents finished`;
+  if (children.length !== total) return finished;
+  const runs = [...children].sort((a, b) => a.startedAt - b.startedAt);
+  let end = 0;
+  for (const [index, run] of runs.entries()) {
+    if (!run.startedAt || !run.completedAt || (index > 0 && run.startedAt > end)) return finished;
+    end = Math.max(end, run.completedAt);
+  }
+  const duration = end - runs[0].startedAt < 1000 ? null : formatSubagentDuration(runs[0].startedAt, end);
+  return duration ? `${finished} in ${duration}` : finished;
+}
+
 export function SubagentSpawnReceipts({
   receipts,
   agent,
@@ -338,6 +379,8 @@ export function SubagentSpawnReceipts({
   subagents?: readonly StructuredSubagentSession[];
 }) {
   const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [, setTick] = useState(0);
   const [liveChildren, setLiveChildren] = useState<StructuredSubagentSession[]>(() =>
     agent && sessionId != null ? getStructuredSubagents(agent, sessionId) : [],
   );
@@ -354,75 +397,95 @@ export function SubagentSpawnReceipts({
     };
   }, [agent, sessionId]);
 
-  if (!receipts?.length) return null;
   const byId = new Map<string, StructuredSubagentSession>();
   for (const child of subagents ?? []) byId.set(child.id, child);
   for (const child of liveChildren) byId.set(child.id, child);
 
+  const hasActive = Boolean(
+    receipts?.some((receipt) => {
+      const match = byId.get(receipt.id);
+      return match ? isActive(match.status) : false;
+    }),
+  );
+
+  useEffect(() => {
+    if (!hasActive) return;
+    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [hasActive]);
+
+  if (!receipts?.length) return null;
+
   const inspected = inspectedId ? byId.get(inspectedId) ?? null : null;
-  const first = receipts[0];
-  const agents = [...new Set(receipts.map((receipt) => receipt.agent))].slice(0, 3);
-  const multiple = receipts.length > 1;
+
+  const grouped = receipts.length > 1;
+  const matched = receipts.flatMap((receipt) => byId.get(receipt.id) ?? []);
+  const collapsible = receipts.length > MAX_ROWS;
+  const shown = !collapsible || showAll ? receipts : receipts.filter((receipt, index) => {
+    const status = byId.get(receipt.id)?.status;
+    return index < COLLAPSED_ROWS || status === 'needs-input' || status === 'failed';
+  });
+  const hiddenCount = receipts.length - shown.length;
+
   return (
-    <div className="sc-spawn-receipts" aria-label="Subagent spawn receipts">
-      {!multiple && first.command && (
-        <>
-          <CommandRow text={first.command.text} />
-          <CommandOutput text={first.command.output} />
-        </>
-      )}
-      <details className="sc-spawn-receipt">
-        <summary title={multiple ? undefined : new Date(first.startedAt).toLocaleString()}>
-          {agents.map((a) => (
-            <span className="sc-child-icon" key={a} aria-hidden="true">
-              <AgentBrandMark command={a} name={null} />
+    <div className="sc-spawn-receipts" role="group" aria-label="Subagents">
+      {grouped && <div className="sc-spawn-summary">{spawnSummary(receipts.length, matched)}</div>}
+      <div className="sc-spawn-lines" data-grouped={grouped}>
+      {shown.map((receipt) => {
+        const match = byId.get(receipt.id);
+        const status = match?.status ?? 'completed';
+        const duration = match ? spawnDuration(match, receipt.native) : null;
+        const rawAssignment = singleLineTask(receipt.assignment || match?.assignment || '');
+        const displayAgent = getAgentDisplayName(receipt.agent) || receipt.agent;
+        const threadTitle =
+          match?.title?.trim()
+          || receipt.title?.trim()
+          || deriveSubagentTitle(rawAssignment, displayAgent)
+          || displayAgent;
+        const working = status === 'starting' || status === 'running';
+        const statusNote = working || status === 'completed'
+          ? null
+          : status === 'needs-input' ? 'Needs your input' : STATUS[status];
+        const reason = match ? spawnFailureReason(match) : null;
+        return (
+          <button
+            key={receipt.id}
+            type="button"
+            className={`sc-spawn-line status-${status}`}
+            title={[rawAssignment ? `${threadTitle} (${displayAgent}) — ${rawAssignment}` : `${threadTitle} (${displayAgent})`, reason].filter(Boolean).join('\n')}
+            onClick={(event) => {
+              if (match && match.childSessionId == null) {
+                setInspectedId((cur) => (cur === match.id ? null : match.id));
+                return;
+              }
+              if (!match && receipt.native) {
+                showToast('The details of this subagent are no longer available.', 'info');
+                return;
+              }
+              openStructuredSubagent(match?.id ?? receipt.id, event);
+            }}
+            onAuxClick={(event) => {
+              if (event.button === 1) openStructuredSubagent(match?.id ?? receipt.id, event);
+            }}
+          >
+            <span className="sc-spawn-line-icon" aria-hidden="true">
+              <AgentBrandMark command={receipt.agent} name={null} />
             </span>
-          ))}
-          <span>{multiple ? `Spawned ${receipts.length} subagents` : 'Spawned subagent'}</span>
-          <svg className="sc-spawn-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </summary>
-        {receipts.map((receipt) => {
-          const match = byId.get(receipt.id);
-          const duration = match ? formatSubagentDuration(match.startedAt, match.completedAt) : null;
-          return (
-            <div key={receipt.id} className="sc-spawn-receipt-item">
-              {multiple && receipt.command && (
-                <>
-                  <CommandRow text={receipt.command.text} />
-                  <CommandOutput text={receipt.command.output} />
-                </>
-              )}
-              <div className="sc-spawn-receipt-row">
-                <p className={multiple ? 'sc-spawn-assignment' : undefined}>
-                  {multiple && (
-                    <span className="sc-count-icon" aria-hidden="true">
-                      <AgentBrandMark command={receipt.agent} name={null} />
-                    </span>
-                  )}
-                  <span>{receipt.assignment}</span>
-                </p>
-                {match && (
-                  <div className="sc-spawn-receipt-actions">
-                    <span className={`sc-child-status status-${match.status}`}>
-                      {STATUS[match.status]}
-                      {duration ? ` · ${duration}` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      className="sc-spawn-inspect-btn"
-                      onClick={() => setInspectedId((cur) => (cur === match.id ? null : match.id))}
-                    >
-                      {inspectedId === match.id ? 'Hide' : 'Inspect'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </details>
+            <span className="sc-spawn-line-title">{threadTitle}</span>
+            <span className="sc-spawn-line-label">{` ${displayAgent}, ${STATUS[status]} `}</span>
+            {statusNote && <span className="sc-spawn-line-note" aria-hidden="true">{statusNote}</span>}
+            {reason && <span className="sc-spawn-line-reason">{reason}</span>}
+            {duration && status !== 'needs-input' && <span className="sc-spawn-line-time">{duration}</span>}
+            <span className="sc-spawn-line-arrow" aria-hidden="true">↗</span>
+          </button>
+        );
+      })}
+      {collapsible && (hiddenCount > 0 || showAll) && (
+        <button type="button" className="sc-spawn-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+          {showAll ? 'Show less' : `Show ${hiddenCount} more`}
+        </button>
+      )}
+      </div>
       {inspected && (
         <SubagentDrilldown
           child={inspected}

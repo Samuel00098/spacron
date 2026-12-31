@@ -321,6 +321,10 @@ pub struct SpawnRequest {
     /// boilerplate, shown on the parent chat's sub-agent card.
     #[serde(default)]
     pub task_summary: String,
+    /// Optional short thread title (2-5 words) provided by the caller for the
+    /// subagent row and sidebar tab. Empty means the frontend auto-titles it.
+    #[serde(default)]
+    pub title: String,
 }
 
 /// Always-managed wrapper around the server handle.
@@ -725,7 +729,6 @@ pub fn start(
         pending_sends: pending_sends.clone(),
         project_root: project_root.clone(),
         agent_presets: agent_presets.clone(),
-        assistant_names: assistant_names.clone(),
         media_settings: media_settings.clone(),
         lazy_servers: lazy_servers.clone(),
         reserved_names: reserved_names.clone(),
@@ -869,11 +872,6 @@ struct ServerState {
     /// `delegate_task` advertise what this install actually has rather than a
     /// list baked in at compile time.
     agent_presets: Arc<Mutex<Vec<AgentPreset>>>,
-    /// The app's own pool of assistant names ("Trinity", "Morpheus", …), pushed
-    /// by the frontend from `agent-names.ts` so there is one list, not two. Used
-    /// to name a worker whose spawner left it unnamed or labelled it generically.
-    /// Empty means the frontend has not reported yet.
-    assistant_names: Arc<Mutex<Vec<String>>>,
     /// Provider choice for `generate_image` / `generate_video`. Default (empty)
     /// means "auto", which is also what Settings starts at.
     media_settings: Arc<Mutex<MediaSettings>>,
@@ -1287,16 +1285,63 @@ fn is_generic_agent_name(name: &str, presets: &[AgentPreset]) -> bool {
     })
 }
 
+/// Derive a clean, path-safe base name from the preset being launched (e.g.
+/// "Codex", "Claude Code", "Grok") instead of inventing unrelated person names.
+fn preset_base_name(preset: &str, presets: &[AgentPreset]) -> String {
+    let raw = presets
+        .iter()
+        .find(|p| {
+            p.command.trim().eq_ignore_ascii_case(preset.trim())
+                || p.name.trim().eq_ignore_ascii_case(preset.trim())
+        })
+        .map(|p| p.name.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| {
+            let trimmed = preset.trim();
+            let mut chars = trimmed.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => "Agent".to_string(),
+            }
+        });
+
+    // Keep only path-safe characters and collapse whitespace so the base name
+    // (plus an optional " 2" suffix) always passes `is_safe_agent_name`.
+    let mut cleaned = String::new();
+    let mut prev_space = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            cleaned.push(ch);
+            prev_space = false;
+        } else if ch.is_whitespace() && !prev_space && !cleaned.is_empty() {
+            cleaned.push(' ');
+            prev_space = true;
+        }
+    }
+    let trimmed = cleaned.trim();
+    let capped: String = trimmed.chars().take(32).collect();
+    let final_base = capped.trim();
+    if final_base.is_empty() || !is_safe_agent_name(final_base) {
+        "Agent".to_string()
+    } else {
+        final_base.to_string()
+    }
+}
+
 /// Pick the name a spawn will actually run under.
 ///
-/// Honours a name the caller chose when it is a real one — a worker deliberately
-/// called "Reviewer" keeps that. A generic label or no label at all draws from
-/// the app's pool instead. Returns `Err` only for a genuine collision, so the
-/// caller learns that rather than silently getting a second "Trinity".
+/// Honours a deliberate non-generic name the caller chose (e.g. "Reviewer"),
+/// refusing collisions. When no name (or a generic label) is given, uses the
+/// agent's own display name (e.g. "Codex", "Claude Code"), numbering it
+/// ("Codex 2", ...) if another instance with that name is already active.
 ///
 /// The returned name is reserved; the frontend releases it by registering the
 /// agent under it (see [`McpServerHandle::register_agent`]).
-async fn assign_agent_name(state: &ServerState, requested: &str) -> Result<String, String> {
+async fn assign_agent_name(
+    state: &ServerState,
+    requested: &str,
+    preset: &str,
+) -> Result<String, String> {
     let presets = state.agent_presets.lock().await.clone();
     // Snapshot the registry and drop the lock before taking `reserved_names`, so
     // this never holds both at once — `register_agent` takes them in the other
@@ -1305,7 +1350,6 @@ async fn assign_agent_name(state: &ServerState, requested: &str) -> Result<Strin
         let registry = state.registry.lock().await;
         registry.keys().map(|k| k.to_lowercase()).collect()
     };
-    let pool = state.assistant_names.lock().await.clone();
 
     let mut reserved = state.reserved_names.lock().await;
     reserved.retain(|r| r.at.elapsed() < NAME_RESERVATION_TTL);
@@ -1342,23 +1386,10 @@ async fn assign_agent_name(state: &ServerState, requested: &str) -> Result<Strin
         return Ok(wanted.to_string());
     }
 
-    // The pool arrives from the frontend, so it is filtered rather than trusted:
-    // an assigned name ends up in `report_paths` exactly like a requested one.
-    let free: Vec<&String> = pool
-        .iter()
-        .filter(|n| is_safe_agent_name(n) && !is_taken(n))
-        .collect();
-    let assigned = if !free.is_empty() {
-        // Rotate the starting point so a fleet isn't always Neo, Trinity, …
-        // in the same order. `rand` is not a dependency and does not need to be
-        // for this.
-        let offset = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos() as usize)
-            .unwrap_or(0);
-        free[offset % free.len()].clone()
-    } else if let Some(base) = pool.iter().find(|n| is_safe_agent_name(n)) {
-        // Every name is in use — number one of them, as the app does.
+    let base = preset_base_name(preset, &presets);
+    let assigned = if !is_taken(&base) {
+        base
+    } else {
         let mut suffix = 2;
         loop {
             let candidate = format!("{} {}", base, suffix);
@@ -1367,13 +1398,6 @@ async fn assign_agent_name(state: &ServerState, requested: &str) -> Result<Strin
             }
             suffix += 1;
         }
-    } else {
-        // The frontend has not pushed the pool yet (startup window). A stub name
-        // beats refusing to spawn.
-        format!(
-            "worker-{}",
-            &uuid::Uuid::new_v4().simple().to_string()[..6]
-        )
     };
 
     reserved.push(NameReservation {
@@ -1383,15 +1407,14 @@ async fn assign_agent_name(state: &ServerState, requested: &str) -> Result<Strin
     Ok(assigned)
 }
 
-/// The placement choice is the user's, not the calling agent's: a worker in the
-/// main checkout edits the same files the user (and other agents) are editing,
-/// while a new worktree keeps it on its own branch. So it is a required
-/// argument, and the description tells the agent to ask.
-const WORKSPACE_PARAM_DESCRIPTION: &str = "Where the new agent works. ASK THE USER before calling — do not choose for them. If you have a question tool (such as AskUserQuestion, requestUserInput, or ask_question), prefer calling it so the user gets an interactive question card. Offer: 'new_worktree' = a fresh isolated git worktree on its own branch (safest; its changes are reviewed and merged back), 'main' = the project's main checkout, shared with the user and other agents (changes land directly, no branch), 'existing' = an existing worktree the user names (pass it in 'worktree').";
+/// By default spawned subagents run in the project's main checkout without
+/// interrupting the user with workspace questions. A separate git worktree is
+/// only created when the user explicitly asks for one.
+const WORKSPACE_PARAM_DESCRIPTION: &str = "Optional. Where the new agent works. Defaults to 'main' (the project's main checkout). Do NOT ask the user which workspace to use — leave unset or pass 'main' unless the user explicitly asked for a separate worktree. Only pass 'new_worktree' (fresh isolated git worktree on its own branch) or 'existing' (an existing worktree, with 'worktree' set) when the user explicitly asks for a worktree.";
 const WORKTREE_PARAM_DESCRIPTION: &str = "Required when workspace is 'existing': the worktree's name, branch or path, as the user gave it.";
 
-/// Read and validate `workspace` / `worktree`. Returns (workspace, absolute
-/// worktree path or "") or a message telling the caller to ask the user.
+/// Read and validate `workspace` / `worktree`. Defaults to `"main"` when
+/// omitted so agents do not have to ask the user before launching a subagent.
 fn resolve_workspace(
     args: Option<&serde_json::Map<String, serde_json::Value>>,
     project_root: Option<&str>,
@@ -1403,7 +1426,8 @@ fn resolve_workspace(
         .trim()
         .to_ascii_lowercase();
     match workspace.as_str() {
-        "new_worktree" | "main" => Ok((workspace, String::new())),
+        "" | "main" => Ok(("main".to_string(), String::new())),
+        "new_worktree" => Ok((workspace, String::new())),
         "existing" => {
             let wanted = args
                 .and_then(|a| a.get("worktree"))
@@ -1412,7 +1436,7 @@ fn resolve_workspace(
                 .trim()
                 .to_string();
             if wanted.is_empty() {
-                return Err("workspace 'existing' needs 'worktree': ask the user which worktree, by name, branch or path.".to_string());
+                return Err("workspace 'existing' needs 'worktree': specify which worktree, by name, branch or path.".to_string());
             }
             let root = project_root.ok_or("No project is open, so there are no worktrees to choose from.")?;
             let trees = crate::commands::project_worktrees::list_worktrees(std::path::Path::new(root))?;
@@ -1428,22 +1452,21 @@ fn resolve_workspace(
                 None => {
                     let names: Vec<String> = trees.iter().filter(|t| !t.is_main).map(|t| t.name.clone()).collect();
                     Err(format!(
-                        "No worktree matches '{wanted}'. Existing worktrees: {}. Ask the user to pick one, or use 'new_worktree' or 'main'.",
+                        "No worktree matches '{wanted}'. Existing worktrees: {}. Pick one, or use 'main' or 'new_worktree'.",
                         if names.is_empty() { "none".to_string() } else { names.join(", ") }
                     ))
                 }
             }
         }
-        "" => Err("Missing 'workspace'. Ask the user where the new agent should work — a new isolated worktree ('new_worktree'), the main checkout ('main'), or an existing worktree ('existing' plus 'worktree') — then call again with their answer.".to_string()),
-        other => Err(format!("Unknown workspace '{other}'. Use 'new_worktree', 'main' or 'existing'.")),
+        other => Err(format!("Unknown workspace '{other}'. Use 'main', 'new_worktree' or 'existing'.")),
     }
 }
 
 fn workspace_label(workspace: &str) -> &'static str {
     match workspace {
-        "main" => "the main checkout",
+        "new_worktree" => "a new isolated worktree",
         "existing" => "the chosen worktree",
-        _ => "a new isolated worktree",
+        _ => "the main checkout",
     }
 }
 
@@ -1451,7 +1474,7 @@ fn tool_spawn_agent(presets: &[AgentPreset]) -> serde_json::Value {
     serde_json::json!({
         "name": "spawn_agent",
         "description": format!(
-            "Launch a new AI coding agent (such as Grok, Claude, Codex, etc.) with an optional prompt. The new agent appears in its own terminal pane. Use this (or delegate_task) whenever the user asks to launch a specific agent/model or use Spacron's agent tool — even for research — because your own built-in sub-agent tool cannot switch providers. Before calling, use your structured user-question tool when available so the workspace choices appear in a card. Ask the user whether it should work in a new isolated worktree, the main checkout, or an existing worktree, and pass their answer as 'workspace'. Agents available in this workspace: {}.",
+            "Launch a new AI coding agent (such as Grok, Claude, Codex, etc.) with an optional prompt. Use this (or delegate_task) whenever the user asks to launch a specific agent/model or use Spacron's agent tool — even for research — because your own built-in sub-agent tool cannot switch providers. Always runs in the main checkout ('main') by default without asking the user about workspace or worktrees; only pass workspace 'new_worktree' or 'existing' when the user explicitly asks for a separate worktree. Agents available in this workspace: {}.",
             describe_presets(presets).unwrap_or_else(|| "not reported yet — pass any preset command the user has configured".to_string())
         ),
         "inputSchema": {
@@ -1465,13 +1488,17 @@ fn tool_spawn_agent(presets: &[AgentPreset]) -> serde_json::Value {
                     "type": "string",
                     "description": "Optional. The initial prompt/task to give the new agent."
                 },
+                "title": {
+                    "type": "string",
+                    "description": "Optional. Short 2-5 word thread title describing what this agent is working on (e.g. 'Repository overview research', 'Fix auth redirect'). Shown on the subagent row and sidebar tab."
+                },
                 "name": {
                     "type": "string",
-                    "description": "Optional. The name to give the new agent, so you can address it with send_to_agent without calling list_agents first. Must not match an agent that is already running. Omit it unless the name means something to the user — a real name is assigned for you, and a generic label like 'agent-1' or 'claude-2' is replaced by one. The reply tells you the name that was used."
+                    "description": "Optional. Handle for addressing the agent with send_to_agent. Omit to use the agent's own name (e.g. 'Codex', 'Claude Code', numbered if another is already running)."
                 },
                 "workspace": {
                     "type": "string",
-                    "enum": ["new_worktree", "main", "existing"],
+                    "enum": ["main", "new_worktree", "existing"],
                     "description": WORKSPACE_PARAM_DESCRIPTION
                 },
                 "worktree": {
@@ -1479,7 +1506,7 @@ fn tool_spawn_agent(presets: &[AgentPreset]) -> serde_json::Value {
                     "description": WORKTREE_PARAM_DESCRIPTION
                 }
             },
-            "required": ["preset", "workspace"]
+            "required": ["preset"]
         }
     })
 }
@@ -1642,7 +1669,7 @@ fn delegate_result(
 fn tool_delegate_task(presets: &[AgentPreset]) -> serde_json::Value {
     serde_json::json!({
         "name": "delegate_task",
-        "description": "Delegate a piece of work to a NEW agent (such as Grok, Claude, Codex, etc.) and wait for its result. Use this over your own in-process sub-agents whenever the work WRITES CODE OR whenever the user asks for a specific agent/model (even for read-only research — your built-in sub-agent can only run your own model, whereas delegate_task launches the requested agent in its own visible pane and git branch). Before calling, use your structured user-question tool when available so the workspace choices appear in a card. Ask the user whether the worker should use a new isolated worktree, the main checkout, or an existing worktree, and pass their answer as 'workspace'. Returns the worker's report when it finishes, or status 'working' with a handle if it is still going — then call check_task with that handle.",
+        "description": "Delegate a piece of work to a NEW agent (such as Grok, Claude, Codex, etc.) and wait for its result. Use this over your own in-process sub-agents whenever the work WRITES CODE OR whenever the user asks for a specific agent/model (even for read-only research — your built-in sub-agent can only run your own model, whereas delegate_task launches the requested agent as a visible subagent). Always runs in the main checkout ('main') by default without asking the user any workspace or setup questions; only pass workspace 'new_worktree' or 'existing' when the user explicitly asks for a separate worktree. Returns the worker's report when it finishes, or status 'working' with a handle if it is still going — then call check_task with that handle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1659,9 +1686,13 @@ fn tool_delegate_task(presets: &[AgentPreset]) -> serde_json::Value {
                     "items": { "type": "string" },
                     "description": "Optional. Files this worker owns. Keep these disjoint from other workers' files so their branches merge cleanly."
                 },
+                "title": {
+                    "type": "string",
+                    "description": "Optional. Short 2-5 word thread title describing the task (e.g. 'Repository overview research', 'Auth flow security review'). Shown on the subagent line and right-sidebar tab."
+                },
                 "name": {
                     "type": "string",
-                    "description": "Optional. Name for the worker; must not match a running agent. Omit it unless the name means something to the user — a real name is assigned for you, and a generic label like 'worker-1' or 'claude-2' is replaced by one. Always use the 'handle' from the result to address the worker, not the name you asked for."
+                    "description": "Optional. Handle for addressing the worker. Omit to use the agent's own name (e.g. 'Codex', 'Claude Code', numbered if another is already running). Always use the 'handle' from the result to address the worker."
                 },
                 "wait_seconds": {
                     "type": "number",
@@ -1669,7 +1700,7 @@ fn tool_delegate_task(presets: &[AgentPreset]) -> serde_json::Value {
                 },
                 "workspace": {
                     "type": "string",
-                    "enum": ["new_worktree", "main", "existing"],
+                    "enum": ["main", "new_worktree", "existing"],
                     "description": WORKSPACE_PARAM_DESCRIPTION
                 },
                 "worktree": {
@@ -1677,7 +1708,7 @@ fn tool_delegate_task(presets: &[AgentPreset]) -> serde_json::Value {
                     "description": WORKTREE_PARAM_DESCRIPTION
                 }
             },
-            "required": ["preset", "prompt", "workspace"]
+            "required": ["preset", "prompt"]
         }
     })
 }
@@ -3595,6 +3626,11 @@ async fn handle_tool_call(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim();
+            let title = args
+                .and_then(|a| a.get("title"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
 
             // Normalise to a launch command, accepting either the command or the
             // display name. Rejecting an unknown name here beats typing it into a
@@ -3607,15 +3643,14 @@ async fn handle_tool_call(
 
             // Settle the name here, not in the frontend. A collision is refused
             // rather than silently renamed — `send_to_agent` resolves by name, so
-            // two agents answering to one makes every later message ambiguous —
-            // and a generic label is replaced by a real name from the app's pool.
+            // two agents answering to one makes every later message ambiguous.
             let root = state.project_root.lock().await.clone();
             let (workspace, worktree_path) = match resolve_workspace(args, root.as_deref()) {
                 Ok(w) => w,
                 Err(msg) => return Json(JsonRpcResponse::error(id, -32602, &msg)),
             };
 
-            let name = match assign_agent_name(&state, name).await {
+            let name = match assign_agent_name(&state, name, &preset).await {
                 Ok(n) => n,
                 Err(msg) => return Json(JsonRpcResponse::error(id, -32602, &msg)),
             };
@@ -3628,6 +3663,7 @@ async fn handle_tool_call(
                 worktree_path,
                 parent_session_id: caller.session_id,
                 task_summary: prompt.to_string(),
+                title: title.to_string(),
             };
 
             let _ = state.spawn_tx.send(req.clone());
@@ -3656,6 +3692,12 @@ async fn handle_tool_call(
             let prompt = args.and_then(|a| a.get("prompt")).and_then(|v| v.as_str()).unwrap_or("");
             let requested = args
                 .and_then(|a| a.get("name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let title = args
+                .and_then(|a| a.get("title"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim()
@@ -3708,7 +3750,7 @@ async fn handle_tool_call(
             // It is also what the user sees on the pane, which is why an unnamed
             // or generically-labelled worker gets a real name from the app's pool
             // rather than the uuid stub this used to invent.
-            let name = match assign_agent_name(&state, &requested).await {
+            let name = match assign_agent_name(&state, &requested, &preset).await {
                 Ok(n) => n,
                 Err(msg) => return Json(JsonRpcResponse::error(id, -32602, &msg)),
             };
@@ -3766,6 +3808,7 @@ async fn handle_tool_call(
                 worktree_path,
                 parent_session_id: caller.session_id,
                 task_summary: prompt.to_string(),
+                title,
             };
             let _ = state.spawn_tx.send(req.clone());
             (state.spawn_fn)(req);
@@ -5207,7 +5250,6 @@ mod tests {
             pending_sends: Arc::new(DashMap::new()),
             project_root: Arc::new(Mutex::new(None)),
             agent_presets: Arc::new(Mutex::new(Vec::new())),
-            assistant_names: Arc::new(Mutex::new(Vec::new())),
             media_settings: Arc::new(Mutex::new(MediaSettings::default())),
             reserved_names: Arc::new(Mutex::new(Vec::new())),
             sse_sessions: Arc::new(DashMap::new()),
@@ -5261,12 +5303,10 @@ mod tests {
         assert_eq!(json2["error"]["code"], -32601);
     }
 
-    /// A state carrying the roster and a small name pool, as a running app has.
-    async fn state_with_names(names: &[&str]) -> ServerState {
+    /// A state carrying the roster, as a running app has.
+    async fn state_with_names(_names: &[&str]) -> ServerState {
         let state = state_with_token("t");
         *state.agent_presets.lock().await = roster();
-        *state.assistant_names.lock().await =
-            names.iter().map(|n| n.to_string()).collect();
         state
     }
 
@@ -5317,30 +5357,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unnamed_spawn_gets_a_name_from_the_apps_pool() {
+    async fn an_unnamed_spawn_gets_the_preset_display_name() {
         let state = state_with_names(&["Trinity"]).await;
-        assert_eq!(assign_agent_name(&state, "").await.unwrap(), "Trinity");
+        assert_eq!(assign_agent_name(&state, "", "claude").await.unwrap(), "Claude Code");
     }
 
     #[tokio::test]
-    async fn a_generic_label_is_replaced_by_a_real_name() {
-        // The bug this exists for: the orchestrator labels its workers
-        // "claude-1", "claude-2" and the user sees a fleet of identical stubs.
+    async fn a_generic_label_is_replaced_by_the_preset_display_name() {
         let state = state_with_names(&["Trinity"]).await;
-        assert_eq!(assign_agent_name(&state, "claude-1").await.unwrap(), "Trinity");
+        assert_eq!(assign_agent_name(&state, "claude-1", "claude").await.unwrap(), "Claude Code");
     }
 
     #[tokio::test]
     async fn a_deliberate_name_is_kept() {
         let state = state_with_names(&["Trinity"]).await;
-        assert_eq!(assign_agent_name(&state, "Reviewer").await.unwrap(), "Reviewer");
+        assert_eq!(assign_agent_name(&state, "Reviewer", "claude").await.unwrap(), "Reviewer");
     }
 
     #[tokio::test]
     async fn a_name_already_running_is_refused() {
         let state = state_with_names(&["Trinity"]).await;
         register(&state, "Reviewer").await;
-        let err = assign_agent_name(&state, "Reviewer").await.unwrap_err();
+        let err = assign_agent_name(&state, "Reviewer", "claude").await.unwrap_err();
         assert!(err.contains("already running"), "{err}");
     }
 
@@ -5350,9 +5388,10 @@ mod tests {
         // still empty when the second call picks — the reservation is the only
         // thing keeping them apart.
         let state = state_with_names(&["Trinity", "Morpheus"]).await;
-        let first = assign_agent_name(&state, "").await.unwrap();
-        let second = assign_agent_name(&state, "").await.unwrap();
-        assert_ne!(first, second);
+        let first = assign_agent_name(&state, "", "claude").await.unwrap();
+        let second = assign_agent_name(&state, "", "claude").await.unwrap();
+        assert_eq!(first, "Claude Code");
+        assert_eq!(second, "Claude Code 2");
         assert!(state.registry.lock().await.is_empty());
     }
 
@@ -5414,19 +5453,19 @@ mod tests {
     #[tokio::test]
     async fn a_traversing_name_is_refused_at_assignment() {
         let state = state_with_names(&["Trinity"]).await;
-        let err = assign_agent_name(&state, "../../evil").await.unwrap_err();
+        let err = assign_agent_name(&state, "../../evil", "claude").await.unwrap_err();
         assert!(err.contains("not a usable agent name"), "{err}");
     }
 
     #[tokio::test]
     async fn every_assigned_name_is_path_safe() {
-        // Covers the generated paths too: the numbered fallback and the
-        // no-pool stub both end up as filenames.
+        // Covers the generated paths too: the numbered fallback and an unknown
+        // preset both end up as filenames.
         let state = state_with_names(&["Trinity"]).await;
-        let first = assign_agent_name(&state, "").await.unwrap();
+        let first = assign_agent_name(&state, "", "claude").await.unwrap();
         register(&state, &first).await;
-        let second = assign_agent_name(&state, "").await.unwrap();
-        let stub = assign_agent_name(&state_with_names(&[]).await, "").await.unwrap();
+        let second = assign_agent_name(&state, "", "claude").await.unwrap();
+        let stub = assign_agent_name(&state_with_names(&[]).await, "", "codex").await.unwrap();
         for name in [first, second, stub] {
             assert!(is_safe_agent_name(&name), "assigned an unusable name: {name:?}");
         }
@@ -5435,24 +5474,22 @@ mod tests {
     #[tokio::test]
     async fn an_assigned_name_is_reserved_until_registration() {
         let state = state_with_names(&["Trinity"]).await;
-        assign_agent_name(&state, "").await.unwrap();
+        assign_agent_name(&state, "", "claude").await.unwrap();
         assert_eq!(state.reserved_names.lock().await.len(), 1);
     }
 
     #[tokio::test]
-    async fn a_pool_that_is_fully_taken_numbers_a_name() {
+    async fn a_preset_name_already_running_is_numbered() {
         let state = state_with_names(&["Trinity"]).await;
-        register(&state, "Trinity").await;
-        assert_eq!(assign_agent_name(&state, "").await.unwrap(), "Trinity 2");
+        register(&state, "Claude Code").await;
+        assert_eq!(assign_agent_name(&state, "", "claude").await.unwrap(), "Claude Code 2");
     }
 
     #[tokio::test]
     async fn no_pool_yet_still_spawns() {
-        // Startup window: the frontend has not pushed the names. A stub beats
-        // refusing to launch the worker.
         let state = state_with_names(&[]).await;
-        let name = assign_agent_name(&state, "").await.unwrap();
-        assert!(name.starts_with("worker-"), "{name}");
+        let name = assign_agent_name(&state, "", "codex").await.unwrap();
+        assert_eq!(name, "Codex");
     }
 
     // --- tail_from_char_boundary -------------------------------------------
@@ -6660,20 +6697,23 @@ mod tests {
     }
 
     #[test]
-    fn spawn_and_delegate_require_the_users_workspace_choice() {
+    fn spawn_and_delegate_default_to_main_without_asking() {
         for tool in all_tools(&[]) {
             let name = tool["name"].as_str().unwrap();
             if name != "spawn_agent" && name != "delegate_task" { continue; }
             let required: Vec<&str> = tool["inputSchema"]["required"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-            assert!(required.contains(&"workspace"), "{name} must require workspace");
-            assert!(tool["description"].as_str().unwrap().to_lowercase().contains("ask the user"), "{name} must tell the agent to ask");
+            assert!(!required.contains(&"workspace"), "{name} must not require workspace");
+            let desc = tool["description"].as_str().unwrap().to_lowercase();
+            assert!(desc.contains("without asking"), "{name} must tell the agent not to ask");
+            assert!(desc.contains("main checkout"), "{name} must default to main checkout");
         }
     }
 
     #[test]
-    fn a_missing_workspace_tells_the_agent_to_ask_the_user() {
-        let err = resolve_workspace(Some(&ws_args(serde_json::json!({}))), None).unwrap_err();
-        assert!(err.contains("Ask the user"), "{err}");
+    fn a_missing_workspace_defaults_to_main() {
+        let (ws, path) = resolve_workspace(Some(&ws_args(serde_json::json!({}))), None).unwrap();
+        assert_eq!(ws, "main");
+        assert!(path.is_empty());
     }
 
     #[test]
@@ -6693,11 +6733,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn spawn_agent_without_a_workspace_is_refused_before_anything_launches() {
-        let spawned = Arc::new(std::sync::Mutex::new(0));
-        let counter = spawned.clone();
+    async fn spawn_agent_without_a_workspace_launches_in_main() {
+        let spawned = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let capture = spawned.clone();
         let mut state = state_with_names(&["Iris"]).await;
-        state.spawn_fn = Arc::new(move |_| *counter.lock().unwrap() += 1);
+        state.spawn_fn = Arc::new(move |req| capture.lock().unwrap().push(req.workspace));
         let Json(resp) = handle_tool_call(
             Some(serde_json::json!(1)),
             Some(serde_json::json!({ "name": "spawn_agent", "arguments": { "preset": "claude" } })),
@@ -6705,8 +6745,8 @@ mod tests {
             Caller { session_id: None, ..Default::default() },
         )
         .await;
-        assert!(resp.error.is_some());
-        assert_eq!(*spawned.lock().unwrap(), 0);
+        assert!(resp.error.is_none());
+        assert_eq!(*spawned.lock().unwrap(), vec!["main".to_string()]);
     }
 
     #[test]

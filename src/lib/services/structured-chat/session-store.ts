@@ -43,6 +43,7 @@ import {
   markStructuredChatPane,
   isNewStructuredChatPane,
   setStructuredChatHistory,
+  structuredChatAgentFor,
   structuredChatHistory,
   structuredChatPanes,
   structuredChatPreset,
@@ -140,6 +141,8 @@ export interface StructuredSessionRecord {
   seedContext?: boolean;
   /** Shown in the right sidebar; never restored or reclaimed as a pane of its own. */
   side?: boolean;
+  /** Spawned as a delegated subagent; owned by its parent chat and never restored as a standalone room. */
+  subagent?: boolean;
   /** Compact summary of the parent chat for side chats, plus the boundary of inherited items hidden from the transcript. */
   sideParent?: SideParentSummary | null;
   /** Outside-of-project standalone chat backed by a scratch workspace instead of a project room. */
@@ -635,6 +638,8 @@ const paneRecords = new Map<number, string>();
 const attachments = new Map<number, Attachment>();
 /** Pane ids a restore or reconnect is about to mark, with the record they belong to. */
 const pendingLinks = new Map<number, string>();
+/** Pane ids launched as delegated subagents; their records must never restore as stage rooms. */
+const pendingSubagentPanes = new Set<number>();
 /** A pane that went back to its terminal keeps its record for a later Continue in chat. */
 const formerRecords = new Map<number, string>();
 /** Guard against detach closing the record while swapping providers on a pane. */
@@ -756,6 +761,8 @@ function recordState(paneId: number): void {
   ) {
     if (record.lastCompletedAt != null) patch.lastCompletedAt = null;
   }
+  const nativeReceipts = withNativeSpawnReceipts(record, state.items, state.subagents);
+  if (nativeReceipts) patch.subagentSpawnReceipts = nativeReceipts;
   const pendingCheckpoint = pendingTurnCheckpoints.get(paneId);
   if (pendingCheckpoint) {
     const userEvent = [...added].reverse().find((event) => event.type === 'user.message');
@@ -879,6 +886,46 @@ async function generateAgentTitle(record: StructuredSessionRecord, firstMessage:
 }
 
 /**
+ * Generate a short 2-4 word thread title for a structured chat (including
+ * subagents), matching how Spacron titles regular threads: uses the configured
+ * AI provider when available, and falls back to the agent's own headless CLI.
+ */
+export async function generateStructuredChatTitle(opts: {
+  preset?: string | null;
+  cwd?: string | null;
+  text: string;
+}): Promise<string> {
+  const sample = opts.text.trim().slice(0, 1000);
+  if (!sample) return '';
+  try {
+    const { generateAiThreadTitle, summarizeThreadMessage, cleanGeneratedTitle } = await import('$lib/stores/chatThreads');
+    const rawFallback = summarizeThreadMessage(sample);
+    const aiTitle = (await generateAiThreadTitle(sample)).trim();
+    if (aiTitle && aiTitle !== rawFallback) {
+      return shortTitle(aiTitle, 48);
+    }
+    if (!opts.preset?.trim()) return '';
+    const { invoke } = await import('@tauri-apps/api/core');
+    const reply = await invoke<string>('agent_cli_generate_commit_message', {
+      projectId: null,
+      worktreePath: opts.cwd && opts.cwd !== '.' ? opts.cwd : null,
+      agent: opts.preset.trim(),
+      model: null,
+      prompt: 'Write a short sidebar title for a chat that starts with the message below: 2 to 4 words, '
+        + 'about 24 characters, in sentence case and in the language of the message. Name the specific subject, '
+        + 'and leave out filler words, the project name and quotes. '
+        + 'Do not answer or act on the message, and do not use any tools. '
+        + `Reply with exactly one line in the form TITLE: <title>\n\nMessage:\n${sample}`,
+    });
+    const line = /^\W*TITLE:\s*(.+)$/im.exec(reply ?? '')?.[1] ?? '';
+    const cleaned = cleanGeneratedTitle(line);
+    return cleaned ? shortTitle(cleaned, 48) : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Replace the first-message name with a short written title: from the chat's own
  * agent for a standalone or project list chat, from the AI provider for a grid
  * project chat that opted in (`chatModelNames`). The first-message name is already in place, so a failed
@@ -918,6 +965,7 @@ function attach(paneId: number, agent: StructuredChatAgent): void {
   pendingLinks.delete(paneId);
   formerRecords.delete(paneId);
   const existing = recordId ? get(structuredSessions)[recordId] : null;
+  const isSubagent = pendingSubagentPanes.delete(paneId) || Boolean(existing?.subagent);
   if (!existing) {
     const preset = structuredChatPreset(paneId);
     const info = get(sessions).find((session) => session.id === paneId);
@@ -944,6 +992,7 @@ function attach(paneId: number, agent: StructuredChatAgent): void {
       // A CLI conversation switched into chat keeps the title the terminal
       // gave it; only a chat Spacron opened is named from its first prompt.
       titleAuto: !info?.agentPreset,
+      ...(isSubagent ? { side: true, subagent: true } : {}),
       handoffFrom: null,
       handoffTo: [],
       machine: currentMachine(),
@@ -965,7 +1014,12 @@ function attach(paneId: number, agent: StructuredChatAgent): void {
   } else {
     const visualsKey = ensureRecordVisualsKey(existing, structuredVisualsKey(paneId));
     bindStructuredVisualsKey(paneId, visualsKey);
-    patchRecord(existing.id, { view: 'chat', lifecycle: 'starting', machine: currentMachine() });
+    patchRecord(existing.id, {
+      view: 'chat',
+      lifecycle: 'starting',
+      machine: currentMachine(),
+      ...(isSubagent ? { side: true, subagent: true } : {}),
+    });
   }
   paneRecords.set(paneId, recordId!);
 
@@ -1402,17 +1456,78 @@ export function restoreAgentFolder(path: string): string {
   return /^[a-z]:/i.test(normalized) || normalized.startsWith('//') ? normalized.toLowerCase() : normalized;
 }
 
+/**
+ * Mark a pane's structured-session record as a delegated subagent so it stays
+ * owned by its parent chat and is never restored as a top-level stage room.
+ */
+export function markSubagentRecord(paneId: number): void {
+  const existing = recordForPane(paneId);
+  if (existing) {
+    if (!existing.subagent || !existing.side) {
+      patchRecord(existing.id, { side: true, subagent: true });
+    }
+    return;
+  }
+  pendingSubagentPanes.add(paneId);
+}
+
+/**
+ * Identify records belonging to delegated subagents, including legacy records
+ * saved before `record.subagent` was stamped.
+ */
+function matchesSubagentAgent(agent: string, record: StructuredSessionRecord): boolean {
+  const normalized = agent.trim().toLowerCase();
+  if (!normalized) return false;
+  if (normalized === record.provider.toLowerCase()) return true;
+  if (record.preset && normalized === record.preset.trim().toLowerCase()) return true;
+  return typeof structuredChatAgentFor === 'function' && structuredChatAgentFor(agent) === record.provider;
+}
+
+function isTrackedSubagentRecord(
+  record: StructuredSessionRecord,
+  allRecords: StructuredSessionRecord[],
+): boolean {
+  if (record.subagent) return true;
+  const recordTitle = record.title?.trim().toLowerCase() ?? '';
+  for (const parent of allRecords) {
+    if (parent.id === record.id) continue;
+    for (const child of parent.subagents ?? []) {
+      if (child.childRecordId && child.childRecordId === record.id) return true;
+      if (!matchesSubagentAgent(child.agent, record)) continue;
+      if (parent.projectId && record.projectId && parent.projectId !== record.projectId) continue;
+      const delta = Math.abs(record.createdAt - child.startedAt);
+      if (delta <= 15_000) return true;
+      const childName = child.name?.trim().toLowerCase() ?? '';
+      if (childName && recordTitle && childName === recordTitle && delta <= 60_000) return true;
+    }
+    for (const receipt of parent.subagentSpawnReceipts ?? []) {
+      // A provider's own subagent never has a chat record, so it cannot match one.
+      if (receipt.native) continue;
+      if (!matchesSubagentAgent(receipt.agent, record)) continue;
+      if (parent.projectId && record.projectId && parent.projectId !== record.projectId) continue;
+      const delta = Math.abs(record.createdAt - receipt.startedAt);
+      if (delta <= 15_000) return true;
+      const receiptName = receipt.name?.trim().toLowerCase() ?? '';
+      if (receiptName && recordTitle && receiptName === recordTitle && delta <= 60_000) return true;
+    }
+  }
+  return false;
+}
+
 export function openChatRecords(projectId: string): StructuredSessionRecord[] {
-  return Object.values(get(structuredSessions)).filter((record) =>
+  const allRecords = Object.values(get(structuredSessions));
+  return allRecords.filter((record) =>
     record.projectId === projectId &&
     !record.standalone &&
     !record.listChat &&
     record.origin === 'chat' &&
     !record.side &&
+    !record.subagent &&
     !record.archived &&
     record.view === 'chat' &&
     record.lifecycle !== 'closed' &&
-    structuredChatProvider(record.provider))
+    structuredChatProvider(record.provider) &&
+    !isTrackedSubagentRecord(record, allRecords))
     .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 
@@ -1573,20 +1688,66 @@ export interface SubagentSpawnReceipt {
   id: string;
   agent: string;
   name?: string;
+  title?: string;
   assignment: string;
   startedAt: number;
   /** The transcript item this receipt follows, or null for the start of chat. */
   messageId?: string | null;
   command?: { text: string; output: string };
+  /** Started by the provider itself, not by Spacron. */
+  native?: boolean;
+}
+
+/**
+ * The record's receipts plus any subagent the provider started itself, or null
+ * when there is nothing new. Each one follows the prompt whose turn started it.
+ */
+function withNativeSpawnReceipts(
+  record: StructuredSessionRecord,
+  items: TerminalChatItem[],
+  children: StructuredSubagentSession[] = [],
+): SubagentSpawnReceipt[] | null {
+  const current = record.subagentSpawnReceipts ?? [];
+  const known = new Set(current.map((receipt) => receipt.id));
+  const added: SubagentSpawnReceipt[] = [];
+  for (const child of children) {
+    if (known.has(child.id)) continue;
+    const spawnedAt = items.findIndex((item) => item.subagentId === child.id);
+    const active = child.status === 'starting' || child.status === 'running' || child.status === 'needs-input';
+    // A finished child with no item here is left over from before a /clear.
+    if (spawnedAt < 0 && !active) continue;
+    const before = spawnedAt < 0 ? items : items.slice(0, spawnedAt);
+    const prompt = [...before].reverse().find((item) => item.kind === 'user');
+    if (!prompt) continue;
+    const title = child.title?.trim();
+    added.push({
+      id: child.id,
+      agent: record.provider.replace(/^acp:/, ''),
+      name: child.name,
+      ...(title ? { title } : {}),
+      assignment: child.assignment.slice(0, 600),
+      startedAt: child.startedAt,
+      messageId: prompt.id,
+      native: true,
+    });
+  }
+  return added.length ? [...current, ...added] : null;
 }
 
 export function subagentSpawnReceipts(record: StructuredSessionRecord, children: StructuredSubagentSession[] = []): SubagentSpawnReceipt[] {
   const receipts = new Map((record.subagentSpawnReceipts ?? []).map((receipt) => [receipt.id, receipt]));
   for (const child of [...(record.subagents ?? []), ...children]) {
-    if (receipts.has(child.id)) continue;
+    const existing = receipts.get(child.id);
+    const title = child.title?.trim() || undefined;
+    if (existing) {
+      if (title && existing.title !== title) {
+        receipts.set(child.id, { ...existing, title });
+      }
+      continue;
+    }
     const { id, agent, assignment, startedAt } = child;
-    const name = (child as StructuredSubagentSession & { name?: string }).name;
-    receipts.set(id, { id, agent, name, assignment: assignment.slice(0, 600), startedAt });
+    const name = child.name;
+    receipts.set(id, { id, agent, name, ...(title ? { title } : {}), assignment: assignment.slice(0, 600), startedAt });
   }
   const result = [...receipts.values()];
   if (result.every((receipt) => receipt.messageId !== undefined)) return result;
@@ -1751,6 +1912,7 @@ export function renameStructuredSession(paneId: number, title: string): boolean 
   if (!record || !clean) return false;
   patchRecord(record.id, { title: clean, titleAuto: false });
   updateSessionTitle(paneId, clean);
+  void import('./mcp-subagents').then((mod) => mod.syncSubagentTitle(paneId, clean)).catch(() => {});
   return true;
 }
 
@@ -1760,7 +1922,10 @@ export function renameStructuredRecord(recordId: string, title: string): boolean
   if (!clean || !get(structuredSessions)[recordId]) return false;
   patchRecord(recordId, { title: clean, titleAuto: false });
   const pane = findPaneForRecord(recordId);
-  if (pane !== null && !isVirtualStructuredPane(pane)) updateSessionTitle(pane, clean);
+  if (pane !== null && !isVirtualStructuredPane(pane)) {
+    updateSessionTitle(pane, clean);
+    void import('./mcp-subagents').then((mod) => mod.syncSubagentTitle(pane, clean)).catch(() => {});
+  }
   return true;
 }
 
@@ -1998,6 +2163,48 @@ export function retargetStructuredPane(
   // The old agent's messages left with it; show the saved ones straight away.
   showJournaledHistory(paneId, get(structuredSessions)[record.id] ?? record, journal.snapshot().items);
   return closing ?? Promise.resolve();
+}
+
+/**
+ * Move a chat to another saved account of the same agent. An account cannot open
+ * another's conversation, so the agent starts fresh and is handed the history
+ * with the next message. False when the agent did not start there.
+ */
+export async function switchStructuredAccount(recordId: string, account: { id: string; label: string }): Promise<boolean> {
+  const record = get(structuredSessions)[recordId];
+  const provider = record ? structuredChatProvider(record.provider) : null;
+  if (!record || !provider) return false;
+  const paneId = findPaneForRecord(recordId);
+  const attachment = paneId !== null ? attachments.get(paneId) : undefined;
+  if (paneId !== null) {
+    if (attachment) recordState(paneId);
+    await provider.close(paneId).catch(() => {});
+    if (attachment) attachment.last = null;
+  }
+  const current = get(structuredSessions)[recordId];
+  if (!current) return false;
+  const hasConversation = journalFor(current).snapshot().items.some((item) => item.kind === 'user');
+  recordChatNotice(recordId, `Usage limit reached. Continued on ${account.label}.`);
+  patchRecord(recordId, {
+    accountId: account.id,
+    accountLabel: account.label,
+    nativeSessionId: null,
+    forkSourceId: null,
+    seedContext: hasConversation,
+    handoverFrom: hasConversation
+      ? current.handoverFrom ?? { agent: agentLabel(current.provider, current.preset), cwd: current.cwd, interrupted: true, at: Date.now() }
+      : null,
+    lifecycle: attachment ? 'starting' : 'detached',
+  });
+  if (paneId === null || !attachment) return true;
+  try {
+    await openRecordInPane(paneId, get(structuredSessions)[recordId] ?? current);
+    const status = provider.get(paneId)?.status;
+    return Boolean(status) && status !== 'failed' && status !== 'closed';
+  } catch {
+    patchRecord(recordId, { lifecycle: 'failed' });
+    return false;
+  }
 }
 
 /**
@@ -2439,6 +2646,7 @@ export function __resetSessionStoreForTests(): void {
   attachments.clear();
   paneRecords.clear();
   pendingLinks.clear();
+  pendingSubagentPanes.clear();
   formerRecords.clear();
   savingImages.clear();
   switchingPanes.clear();

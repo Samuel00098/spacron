@@ -1440,15 +1440,22 @@ html:root.has-bg-media .app-shell .rooms-content-horizontal > .rooms-table {
 
 /* Pointer events, not HTML5 draggable, keep this working in the Tauri window.
    Action buttons remain their own hit targets and are excluded in AppShell. */
-.app-shell .ambient-gallery .stage-layers:not(.stage-expanded) .room-header {
+.app-shell .ambient-gallery .stage-layers:not(.stage-expanded) .room-header,
+.app-shell .ambient-gallery .stage-layers:not(.stage-expanded) .agent-room-header {
   cursor: grab;
   touch-action: none;
   user-select: none;
 }
 
 .app-shell .ambient-gallery .stage-layers:not(.stage-expanded) .room-header:active,
-.app-shell .room-panel.room-dragging .room-header {
+.app-shell .room-panel.room-dragging .room-header,
+.app-shell .ambient-gallery .stage-layers:not(.stage-expanded) .agent-room-header:active,
+.app-shell .room-panel.room-dragging .agent-room-header {
   cursor: grabbing;
+}
+
+.app-shell .room-panel.agent-room-panel > .agent-room-header {
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 65%, transparent);
 }
 
 

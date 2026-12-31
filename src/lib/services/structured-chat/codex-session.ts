@@ -242,6 +242,8 @@ export function chatItemFor(item: Json): TerminalChatItem | null {
         toolName: 'shell',
         toolInput: str(item.command) ?? '',
         toolOutput: str(item.aggregatedOutput),
+        ...(exit != null ? { exitCode: exit } : {}),
+        ...(typeof item.durationMs === 'number' ? { durationMs: item.durationMs } : {}),
         toolStatus: status === 'inProgress' ? 'running' : status === 'failed' || status === 'declined' || (exit != null && exit !== 0) ? 'error' : 'done',
       };
     }

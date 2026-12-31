@@ -1,11 +1,33 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SlashCommand } from '$lib/services/terminal-chat-rich';
 import type { ChatExportFormat } from '$lib/services/chat-export';
+import { allowAsText, findPastedKeys, securePastedKeys, type KeyHost } from '$lib/services/pasted-keys';
+import { showToast } from '$lib/stores/notification';
+import { copyTextToClipboard, readImageFromClipboard, readTextFromClipboard } from '$lib/utils/clipboard';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 
 export type ChatMenuAgent = { command: string; name: string };
 export type ChatMenuPoint = { x: number; y: number };
+export type ComposerContextPoint = ChatMenuPoint & {
+  selectionStart: number;
+  selectionEnd: number;
+};
+
+export function openComposerContextPoint(
+  event: React.MouseEvent,
+  textarea: HTMLTextAreaElement | null,
+): ComposerContextPoint {
+  event.preventDefault();
+  event.stopPropagation();
+  const length = textarea?.value.length ?? 0;
+  return {
+    x: event.clientX,
+    y: event.clientY,
+    selectionStart: textarea?.selectionStart ?? length,
+    selectionEnd: textarea?.selectionEnd ?? length,
+  };
+}
 
 type Props = {
   point: ChatMenuPoint | null;
@@ -19,6 +41,11 @@ type Props = {
   onCommand: (command: SlashCommand) => void;
   onHandOff?: () => void;
   onCopyText?: () => void;
+  /** Set when the menu was opened on a file. */
+  onCopyFile?: () => void;
+  /** Linked Discord, Slack and Telegram channels the text can be sent to. */
+  sendTargets?: { id: string; label: string }[];
+  onSendTo?: (id: string) => void;
   onCopyContext: () => void;
   onExport?: (format: ChatExportFormat) => void;
 };
@@ -36,6 +63,9 @@ export default function TerminalChatContextMenu({
   onFind,
   onCommand,
   onCopyText,
+  onCopyFile,
+  sendTargets = [],
+  onSendTo,
   onCopyContext,
   onExport,
 }: Props) {
@@ -48,7 +78,20 @@ export default function TerminalChatContextMenu({
           {copyTextLabel}
         </MenuButton>
       )}
+      {onCopyFile && (
+        <MenuButton icon="copy" title="Paste it into a folder or another app" onClick={onCopyFile}>Copy file</MenuButton>
+      )}
       <MenuButton icon="copy" onClick={onCopyContext}>Copy Context</MenuButton>
+      {canCopyText && onSendTo && sendTargets.length > 0 && (
+        <>
+          <div className="terminal-chat-context-menu-separator" />
+          <div className="terminal-chat-context-menu-list">
+            {sendTargets.map((target) => (
+              <MenuButton key={target.id} icon="handoff" onClick={() => onSendTo(target.id)}>Send to {target.label}</MenuButton>
+            ))}
+          </div>
+        </>
+      )}
       {onExport && (
         <>
           <div className="terminal-chat-context-menu-separator" />
@@ -67,6 +110,7 @@ function TerminalActionsMenu({ point, label, onClose, children }: {
   children: React.ReactNode;
 }) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [coords, setCoords] = useState<{ left: number; top: number } | null>(null);
 
   useEffect(() => {
     if (!point) return undefined;
@@ -86,9 +130,26 @@ function TerminalActionsMenu({ point, label, onClose, children }: {
     };
   }, [point, onClose]);
 
+  useLayoutEffect(() => {
+    if (!point || !menuRef.current) {
+      setCoords(null);
+      return;
+    }
+    const rect = menuRef.current.getBoundingClientRect();
+    const width = rect.width || 244;
+    const height = rect.height || 200;
+    const left = point.x + width > window.innerWidth - 8
+      ? Math.max(8, window.innerWidth - width - 8)
+      : Math.max(8, point.x);
+    const top = point.y + height > window.innerHeight - 8
+      ? Math.max(8, point.y - height)
+      : Math.max(8, point.y);
+    setCoords({ left, top });
+  }, [point]);
+
   if (!point || typeof document === 'undefined') return null;
-  const left = Math.max(8, Math.min(point.x, window.innerWidth - 252));
-  const top = Math.max(8, Math.min(point.y, window.innerHeight - 430));
+  const left = coords?.left ?? Math.max(8, Math.min(point.x, window.innerWidth - 252));
+  const top = coords?.top ?? Math.max(8, Math.min(point.y, window.innerHeight - 200));
 
   return createPortal(
     <div
@@ -102,6 +163,150 @@ function TerminalActionsMenu({ point, label, onClose, children }: {
       {children}
     </div>,
     document.body,
+  );
+}
+
+export function ComposerContextMenu({
+  point,
+  textareaRef,
+  value,
+  disabled = false,
+  keyHost,
+  keyReadable = true,
+  onChange,
+  onPasteImage,
+  onClose,
+}: {
+  point: ComposerContextPoint | null;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  value: string;
+  disabled?: boolean;
+  keyHost?: KeyHost;
+  keyReadable?: boolean;
+  onChange: (next: string, caret: number) => void;
+  onPasteImage?: (image: { bytes: Uint8Array; width: number; height: number }) => Promise<void> | void;
+  onClose: () => void;
+}) {
+  const from = point ? Math.min(point.selectionStart, point.selectionEnd) : 0;
+  const to = point ? Math.max(point.selectionStart, point.selectionEnd) : 0;
+  const hasSelection = to > from;
+  const selectedText = hasSelection ? value.slice(from, to) : '';
+
+  const focusRange = (start: number, end: number) => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.focus();
+    requestAnimationFrame(() => {
+      try {
+        el.setSelectionRange(start, end);
+      } catch {
+        /* ignore if unmounted or disabled */
+      }
+    });
+  };
+
+  async function handlePaste() {
+    onClose();
+    if (disabled) return;
+    let text = '';
+    try {
+      text = await readTextFromClipboard();
+    } catch {
+      text = '';
+    }
+    if (text) {
+      let inserted = text;
+      const keys = findPastedKeys(text);
+      if (keys.length) {
+        if (!keyReadable) {
+          allowAsText(keys.map((key) => key.value));
+          showToast('That looks like an API key, and it is now in your message as plain text.', 'warning', 9000, false, undefined, {
+            hint: 'Not everyone in this chat can open private files, so the key could not be kept out of it.',
+          });
+        } else {
+          try {
+            inserted = await securePastedKeys(text, keys, keyHost);
+          } catch (error) {
+            allowAsText(keys.map((key) => key.value));
+            showToast('The API key could not be kept private, so it was not pasted.', 'error', 9000, false, undefined, {
+              hint: 'Paste it again to add it as plain text.',
+              details: String(error),
+            });
+            return;
+          }
+        }
+      }
+      const current = textareaRef.current?.value ?? value;
+      const safeFrom = Math.min(from, current.length);
+      const safeTo = Math.min(to, current.length);
+      const next = current.slice(0, safeFrom) + inserted + current.slice(safeTo);
+      const nextCaret = safeFrom + inserted.length;
+      onChange(next, nextCaret);
+      focusRange(nextCaret, nextCaret);
+      return;
+    }
+    if (onPasteImage) {
+      const image = await readImageFromClipboard();
+      if (image) {
+        await onPasteImage(image);
+        textareaRef.current?.focus();
+        return;
+      }
+    }
+    showToast('Clipboard is empty', 'info', 2000);
+    textareaRef.current?.focus();
+  }
+
+  async function handleCut() {
+    onClose();
+    if (disabled || !hasSelection) return;
+    try {
+      await copyTextToClipboard(selectedText);
+    } catch {
+      showToast('Could not copy text', 'error', 3000);
+      return;
+    }
+    const current = textareaRef.current?.value ?? value;
+    const safeFrom = Math.min(from, current.length);
+    const safeTo = Math.min(to, current.length);
+    const next = current.slice(0, safeFrom) + current.slice(safeTo);
+    onChange(next, safeFrom);
+    focusRange(safeFrom, safeFrom);
+  }
+
+  async function handleCopy() {
+    onClose();
+    if (!hasSelection) return;
+    try {
+      await copyTextToClipboard(selectedText);
+    } catch {
+      showToast('Could not copy text', 'error', 3000);
+    }
+    focusRange(from, to);
+  }
+
+  function handleSelectAll() {
+    onClose();
+    const length = textareaRef.current?.value.length ?? value.length;
+    focusRange(0, length);
+  }
+
+  return (
+    <TerminalActionsMenu point={point} label="Composer actions" onClose={onClose}>
+      <MenuButton icon="paste" shortcut={formatShortcutLabel('Ctrl+V')} disabled={disabled} onClick={() => void handlePaste()}>
+        Paste
+      </MenuButton>
+      <MenuButton icon="cut" shortcut={formatShortcutLabel('Ctrl+X')} disabled={disabled || !hasSelection} onClick={() => void handleCut()}>
+        Cut
+      </MenuButton>
+      <MenuButton icon="copy" shortcut={formatShortcutLabel('Ctrl+C')} disabled={!hasSelection} onClick={() => void handleCopy()}>
+        Copy
+      </MenuButton>
+      <div className="terminal-chat-context-menu-separator" />
+      <MenuButton icon="selectAll" shortcut={formatShortcutLabel('Ctrl+A')} disabled={!value.length} onClick={handleSelectAll}>
+        Select all
+      </MenuButton>
+    </TerminalActionsMenu>
   );
 }
 
@@ -160,6 +365,8 @@ export function TerminalSelectionMenu({ point, targets, onClose, onCopy, onSend 
   );
 }
 
+type MenuIconName = 'search' | 'play' | 'handoff' | 'copy' | 'paste' | 'cut' | 'selectAll' | 'command' | 'agent' | 'export';
+
 function MenuButton({
   icon,
   shortcut,
@@ -169,7 +376,7 @@ function MenuButton({
   onClick,
   children,
 }: {
-  icon: 'search' | 'play' | 'handoff' | 'copy' | 'command' | 'agent' | 'export';
+  icon: MenuIconName;
   shortcut?: string;
   arrow?: boolean;
   disabled?: boolean;
@@ -184,6 +391,7 @@ function MenuButton({
       className="terminal-chat-context-menu-item"
       disabled={disabled}
       title={title}
+      onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
     >
       <MenuIcon name={icon} />
@@ -194,12 +402,15 @@ function MenuButton({
   );
 }
 
-function MenuIcon({ name }: { name: 'search' | 'play' | 'handoff' | 'copy' | 'command' | 'agent' | 'export' }) {
-  const paths: Record<typeof name, React.ReactNode> = {
+function MenuIcon({ name }: { name: MenuIconName }) {
+  const paths: Record<MenuIconName, React.ReactNode> = {
     search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></>,
     play: <path d="M7 4.8v14.4L19 12 7 4.8Z" fill="currentColor" stroke="none" />,
     handoff: <><rect x="3.5" y="4.5" width="17" height="12" rx="2" /><path d="M8 20h8M12 16.5V20M8 9h8M8 12.5h5" /></>,
     copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>,
+    paste: <><rect x="8" y="3" width="8" height="4" rx="1" /><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" /></>,
+    cut: <><circle cx="6.5" cy="17.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /><path d="M8.4 15.6 18 6M15.6 15.6 6 6" /></>,
+    selectAll: <><rect x="4" y="4" width="16" height="16" rx="2" strokeDasharray="3 2.5" /><path d="M8.5 9.5h7M8.5 14.5h7" /></>,
     command: <><path d="M8 4a3 3 0 1 0 0 6h8a3 3 0 1 0-3-3v10a3 3 0 1 0 3-3H8a3 3 0 1 0 3 3V7a3 3 0 1 0-3 3" /></>,
     export: <path d="M12 3v12M7.5 10.5 12 15l4.5-4.5M4 17v3h16v-3" />,
     agent: <><circle cx="12" cy="8" r="3.2" /><path d="M5 20c.8-3.5 3.1-5.2 7-5.2s6.2 1.7 7 5.2" /></>,

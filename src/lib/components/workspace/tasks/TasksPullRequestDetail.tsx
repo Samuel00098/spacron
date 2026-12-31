@@ -5,6 +5,7 @@ import {
   getPullRequestChecks,
   mergePullRequest,
   addPullRequestComment,
+  submitPullRequestReview,
   type WorkItemPR,
   type WorkItemComment,
   type WorkItemFile,
@@ -79,6 +80,7 @@ export default function TasksPullRequestDetail({
   // Comment state
   const [replyText, setReplyText] = useState('');
   const [submittingReply, setSubmittingReply] = useState(false);
+  const [reviewing, setReviewing] = useState<'APPROVE' | 'REQUEST_CHANGES' | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -155,6 +157,24 @@ export default function TasksPullRequestDetail({
       showToast('Failed to post comment', 'error');
     } finally {
       setSubmittingReply(false);
+    }
+  };
+
+  const handleReview = async (event: 'APPROVE' | 'REQUEST_CHANGES') => {
+    if (!pr || reviewing || submittingReply) return;
+    setReviewing(event);
+    try {
+      await submitPullRequestReview(projectId, pr.number, event, {
+        body: replyText,
+        headSha: pr.headSha || undefined,
+        repoPath,
+      });
+      setReplyText('');
+      showToast(event === 'APPROVE' ? `Approved #${pr.number}` : `Requested changes on #${pr.number}`, 'success');
+    } catch (err) {
+      showToast(typeof err === 'string' ? err : 'Failed to send the review', 'error', 7000);
+    } finally {
+      setReviewing(null);
     }
   };
 
@@ -422,11 +442,32 @@ export default function TasksPullRequestDetail({
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
               />
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
+                {pr.state === 'open' && (
+                  <>
+                    <button
+                      type="button"
+                      className="tasks-action-btn"
+                      disabled={!replyText.trim() || submittingReply || reviewing !== null}
+                      title={replyText.trim() ? undefined : 'Write what needs to change first'}
+                      onClick={() => void handleReview('REQUEST_CHANGES')}
+                    >
+                      {reviewing === 'REQUEST_CHANGES' ? 'Sending...' : 'Request changes'}
+                    </button>
+                    <button
+                      type="button"
+                      className="tasks-action-btn"
+                      disabled={submittingReply || reviewing !== null}
+                      onClick={() => void handleReview('APPROVE')}
+                    >
+                      {reviewing === 'APPROVE' ? 'Approving...' : 'Approve'}
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className="tasks-action-btn primary"
-                  disabled={!replyText.trim() || submittingReply}
+                  disabled={!replyText.trim() || submittingReply || reviewing !== null}
                   onClick={handleAddComment}
                 >
                   {submittingReply ? 'Posting...' : 'Comment'}

@@ -915,6 +915,13 @@
   color: var(--error, #f85149);
   background: color-mix(in srgb, var(--error, #f85149) 14%, transparent);
 }
+.tcr-line-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.tcr-line-time + .tcr-line-failed { margin-left: 0; }
 .tcr-line.failed .tcr-glyph { color: var(--error, #f85149); }
 .tcr-line .tcr-counts { margin-left: 2px; }
 

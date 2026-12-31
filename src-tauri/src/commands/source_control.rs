@@ -1595,6 +1595,97 @@ pub async fn source_control_add_pr_comment(
     source_control_add_issue_comment(project_id, repo_path, pr_number, body, state).await
 }
 
+/// The review payload GitHub takes, or why it cannot be sent.
+fn review_payload(event: &str, body: &str, head_sha: Option<&str>) -> Result<serde_json::Value, String> {
+    if !matches!(event, "APPROVE" | "REQUEST_CHANGES" | "COMMENT") {
+        return Err("Choose Approve, Request changes or Comment.".to_string());
+    }
+    let body = body.trim();
+    if body.is_empty() && event != "APPROVE" {
+        return Err("Write what needs to change first.".to_string());
+    }
+    let mut payload = serde_json::json!({ "event": event });
+    if !body.is_empty() {
+        payload["body"] = serde_json::json!(body);
+    }
+    // Ties the review to the commit the user read, not to one pushed since.
+    if let Some(sha) = head_sha.map(str::trim).filter(|sha| !sha.is_empty()) {
+        payload["commit_id"] = serde_json::json!(sha);
+    }
+    Ok(payload)
+}
+
+/// Approve a Pull Request, or request changes on it.
+#[spacron_rpc_macro::spacron_command]
+pub async fn source_control_submit_pr_review(
+    project_id: String,
+    repo_path: Option<String>,
+    pr_number: u64,
+    event: String,
+    body: String,
+    head_sha: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let payload = review_payload(&event, &body, head_sha.as_deref())?;
+    check_git_available()?;
+    let repo = resolve_repo(&project_id, repo_path.as_deref(), &state)?;
+    let remote_url = run_git(&repo, &["remote", "get-url", "origin"])
+        .map_err(|_| "Project has no origin remote configured.".to_string())?;
+    let (provider, owner, repo_name) = parse_remote_url(&remote_url).ok_or_else(|| {
+        "Origin remote is not a recognized GitHub repository.".to_string()
+    })?;
+    let token = resolve_token(&provider).ok_or_else(|| {
+        "No authentication token found. Sign in via Settings or GitHub CLI.".to_string()
+    })?;
+
+    let response = http_client()
+        .post(format!("{GITHUB_API}/repos/{owner}/{repo_name}/pulls/{pr_number}/reviews"))
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .bearer_auth(&token)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to send the review: {}", e.without_url()))?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let reply = response.json::<serde_json::Value>().await.unwrap_or(serde_json::Value::Null);
+    Err(review_error(status.as_u16(), &reply))
+}
+
+fn review_error(status: u16, reply: &serde_json::Value) -> String {
+    let text = reply.to_string().to_lowercase();
+    if status == 422 && text.contains("your own pull request") {
+        return "GitHub does not let you approve or request changes on your own pull request.".to_string();
+    }
+    if status == 401 || status == 403 {
+        return "Your GitHub sign-in cannot review pull requests in this repository.".to_string();
+    }
+    let detail = reply["errors"][0].as_str().or_else(|| reply["message"].as_str()).unwrap_or("GitHub refused the review.");
+    format!("Review failed ({status}): {detail}")
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::{review_error, review_payload};
+
+    #[test]
+    fn a_review_needs_a_known_event_and_a_reason() {
+        assert!(review_payload("DISMISS", "x", None).is_err());
+        assert!(review_payload("REQUEST_CHANGES", "  ", None).is_err());
+        let approve = review_payload("APPROVE", "", Some("abc")).unwrap();
+        assert_eq!(approve, serde_json::json!({ "event": "APPROVE", "commit_id": "abc" }));
+    }
+
+    #[test]
+    fn own_pull_request_is_explained() {
+        let reply = serde_json::json!({ "message": "Unprocessable Entity", "errors": ["Can not approve your own pull request"] });
+        assert!(review_error(422, &reply).contains("your own pull request"));
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRun {

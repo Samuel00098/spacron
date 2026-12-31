@@ -100,7 +100,7 @@ export function DiffCard({ change, onOpen, defaultOpen = true, bare = false }: {
   const label = change.kind === 'write' ? 'Created' : change.kind === 'delete' ? 'Deleted' : 'Edited';
   return (
     <div className={`tcr-diff${open ? ' open' : ''}${bare ? ' bare' : ''}`}>
-      {!bare && <div className="tcr-diff-head">
+      {!bare && <div className="tcr-diff-head" data-file-path={change.kind === 'delete' ? undefined : change.path}>
         <button type="button" className="tcr-diff-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           <svg className="tcr-chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5l-3 3" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
           <span className="tcr-diff-kind">{label}</span>
@@ -219,7 +219,7 @@ export function TurnChanges({ files, unclear = [], truncated = false, past = fal
     const expanded = expandedFiles.has(file.path);
     const patches = expanded ? changesFor(file.path).filter((change) => change.lines.length > 0) : [];
     return (
-      <div key={file.path} className={`tcr-turn-file-item${expanded ? ' open' : ''}`}>
+      <div key={file.path} className={`tcr-turn-file-item${expanded ? ' open' : ''}`} data-file-path={file.deleted || file.count ? undefined : file.path}>
         <button type="button" className="tcr-turn-file-row" title={`${file.path}${file.created ? ' (new)' : file.deleted ? ' (deleted)' : ''}${file.byCommand ? ', changed by a terminal command' : ''}`} aria-expanded={expanded} onClick={() => toggleFile(file.path)}>
           <FileKindIcon path={file.path} folder={Boolean(file.count)} />
           <span className={`tcr-turn-file-name${file.deleted ? ' gone' : ''}`}>{baseName(file.path)}</span>

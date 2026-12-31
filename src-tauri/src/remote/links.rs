@@ -631,7 +631,7 @@ fn act(state: &ServerState, link: &Link, method: &str, params: &Value) -> Result
                 "preset": preset,
                 "prompt": prompt,
                 "name": name,
-                "workspace": params["workspace"].as_str().unwrap_or("new_worktree"),
+                "workspace": params["workspace"].as_str().unwrap_or("main"),
                 "worktree": params["worktree"],
             }))?;
             guests().insert(rec.name.to_ascii_lowercase());

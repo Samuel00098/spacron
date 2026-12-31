@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { structuredChatUnread, useStructuredChatPane, useStructuredChatUnread } from '$lib/services/structured-chat/panes';
 import { getStructuredSubagents, openStructuredSubagent, subscribeStructuredSubagents } from '$lib/services/structured-chat/registry';
+import { deriveSubagentTitle } from '$lib/services/structured-chat/subagent-title';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import type { StructuredSubagentSession } from '$lib/services/structured-chat/provider';
@@ -61,6 +62,9 @@ export function SessionChatChildren({ sessionId }: { sessionId: number }) {
     <div className="project-process-children" role="group" aria-label="Child agents">
       {[...live, ...ended].map((child) => {
         const label = getAgentDisplayName(child.agent) ?? child.agent;
+        const detail = child.status === 'needs-input'
+          ? 'needs input'
+          : (child.title?.trim() || deriveSubagentTitle(child.assignment) || child.assignment);
         return (
           <button
             key={child.id}
@@ -68,14 +72,14 @@ export function SessionChatChildren({ sessionId }: { sessionId: number }) {
             className={`project-process-child status-${child.status}`}
             onClick={(event) => openStructuredSubagent(child.id, event)}
             onAuxClick={(event) => { if (event.button === 1) openStructuredSubagent(child.id, event); }}
-            title={`${label}: ${child.assignment} (${child.status})`}
+            title={`${label}: ${detail} (${child.status})`}
           >
             <span className="project-process-child-dot" aria-hidden="true" />
             <span className="project-process-child-icon" aria-hidden="true">
               <AgentBrandMark command={child.agent} name={label} />
             </span>
             <span className="project-process-child-name">{label}</span>
-            <span className="project-process-child-detail">{child.status === 'needs-input' ? 'needs input' : child.assignment}</span>
+            <span className="project-process-child-detail">{detail}</span>
           </button>
         );
       })}

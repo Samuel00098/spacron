@@ -464,9 +464,8 @@ export interface SpawnRequest {
   /** Name the requesting agent asked for; empty means "assign one". */
   name: string;
   /**
-   * Where the user chose for it to run, asked by the calling agent:
-   * 'new_worktree' | 'main' | 'existing'. Older servers omit it, which keeps
-   * the previous isolated-by-default behaviour.
+   * Where the agent should run: 'main' | 'new_worktree' | 'existing'.
+   * Defaults to 'main' unless the user explicitly asks for a separate worktree.
    */
   workspace?: string;
   /** Absolute path of the existing worktree (already validated by the server). */
@@ -475,6 +474,8 @@ export interface SpawnRequest {
   parent_session_id?: number | null;
   /** Clean user task description without appended report boilerplate. */
   task_summary?: string;
+  /** Optional short thread title supplied by the caller. */
+  title?: string;
 }
 
 export interface SendToAgentRequest {
@@ -838,10 +839,11 @@ export function initMcpBridge(): void {
       preset,
       prompt,
       name: requestedName,
-      workspace = 'new_worktree',
+      workspace = 'main',
       worktree_path: existingPath,
       parent_session_id: explicitParentId,
       task_summary: taskSummary,
+      title: requestedTitle,
     } = event.payload;
     console.log(`[mcp] Spawning agent: ${preset}${prompt ? ` (prompt: ${prompt})` : ''}`);
 
@@ -852,14 +854,12 @@ export function initMcpBridge(): void {
         throw new Error('DeepSeek Harness needs a task to start. Use delegate_task with a prompt.');
       }
 
-      // The calling agent asks the user where this agent should work and passes
-      // the answer (the MCP server refuses a spawn without one). 'new_worktree'
-      // is the isolated default: without it every worker edits the SAME working
-      // tree concurrently, and two workers touching one file clobber each other;
-      // the reconciler stages the branch back into the main checkout on its own.
-      // 'main' runs in the project root, and 'existing' in a worktree the user
-      // named — neither is registered for reconcile or cleanup, because the
-      // user owns those checkouts and closing the pane must not delete them.
+      // Default to the project's main checkout ('main') without prompting.
+      // Only create an isolated worktree when the user explicitly requests
+      // 'new_worktree', or use the named worktree path for 'existing'.
+      // Neither 'main' nor 'existing' is registered for reconcile or cleanup,
+      // because the user owns those checkouts and closing the pane must not
+      // delete them.
       const projectId = getActiveTerminalProjectId();
       let worktree: WorktreeInfo | null = null;
       let cwd = workspace === 'existing' ? existingPath || undefined : undefined;
@@ -899,6 +899,7 @@ export function initMcpBridge(): void {
           cwd: childCwd ?? lastMcpProjectRoot ?? undefined,
           projectId,
           name,
+          title: requestedTitle?.trim() || undefined,
           prompt,
           worktree,
           onBeforePrompt: async (childSessionId, structuredAgent) => {
@@ -906,6 +907,7 @@ export function initMcpBridge(): void {
               childSessionId,
               preset,
               name,
+              title: requestedTitle?.trim() || undefined,
               assignment: taskSummary?.trim() || prompt || `Delegated to ${name}`,
               branch: worktree?.branch,
               cwd: childCwd ?? lastMcpProjectRoot ?? undefined,
@@ -928,6 +930,7 @@ export function initMcpBridge(): void {
       const sessionId = await spawnAgentPreset(preset, childCwd, {
         activate: false,
         projectId: projectId ?? undefined,
+        threadHosted: parentStructuredId !== null,
         // Registered before the CLI starts: this is what makes the reconciler
         // stage the agent's commits back into the main checkout, and what makes
         // closing the pane reclaim the branch instead of orphaning it. An
@@ -955,6 +958,7 @@ export function initMcpBridge(): void {
           childSessionId: sessionId,
           preset,
           name,
+          title: requestedTitle?.trim() || undefined,
           assignment: taskSummary?.trim() || prompt || `Delegated to ${name}`,
           branch: worktree?.branch,
           cwd: childCwd,

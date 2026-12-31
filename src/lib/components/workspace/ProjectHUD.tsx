@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChatUnreadDot, ProjectChatUnreadDot, SessionChatChildren } from './SessionChatChildren';
-import { isTrackedChildOfAny, subscribeAllMcpSubagents } from '$lib/services/structured-chat/mcp-subagents';
+import { findSubagentByChildSessionId, isTrackedChildOfAny, subscribeAllMcpSubagents } from '$lib/services/structured-chat/mcp-subagents';
 import { createPortal } from 'react-dom';
 import { get } from 'svelte/store';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
@@ -1349,7 +1349,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         chatRows.filter((row) => ownerPath(row.thread?.worktree?.path) === worktreePath),
         isMain ? p.path : `${p.path}::${worktreePath}`,
       );
-    const sidebarSessions = projectSessions.filter((session) => isAgentSession(session));
+    const sidebarSessions = projectSessions.filter((session) =>
+      isAgentSession(session) && !session.threadHosted && !findSubagentByChildSessionId(session.id),
+    );
     const sessionsFor = (worktreePath: string) =>
       sidebarSessions.filter((session) => ownerPath(session.worktree?.path ?? session.cwd) === worktreePath);
     const listChats = projectId ? listProjectListChatRecords(projectId, standaloneRecords) : [];
@@ -1726,7 +1728,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       // Child agents attached to a visible parent structured chat render
       // indented under that parent via `<SessionChatChildren>` instead of
       // duplicating as a top-level sibling row.
-      if (isAgent && isTrackedChildOfAny(session.id, visibleProjectSessionIds)) {
+      if (isAgent && (session.threadHosted || findSubagentByChildSessionId(session.id) !== null || isTrackedChildOfAny(session.id, visibleProjectSessionIds))) {
         return null;
       }
       const name = isAgent ? getSessionPromptTargetLabel(session, projectSessions) : session.title;

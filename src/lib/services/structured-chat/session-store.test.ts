@@ -128,6 +128,8 @@ import {
   hydrateStructuredHistory,
   listArchivedSessions,
   listStructuredSessions,
+  markSubagentRecord,
+  openChatRecords,
   openStructuredRecordBeside,
   replayStructuredEvents,
   restoreStructuredInChat,
@@ -332,6 +334,26 @@ describe('structured session store', () => {
     recordSubagentSnapshot(record.id, [child]);
     expect(recordForPane(41)?.subagentSpawnReceipts).toEqual([
       expect.objectContaining({ messageId: second.id, command }),
+    ]);
+  });
+
+  it('saves a row for each provider-native subagent under the prompt that started it', async () => {
+    const user = (id: string) => ({ id, kind: 'user' as const, text: id });
+    const native = (id: string, status: 'running' | 'completed') => ({
+      id, parentSessionId: 42, agent: 'codex', assignment: `Task ${id}`, status, startedAt: Date.now(),
+    });
+    fake.set(42, ready({ items: [user('p1')] }));
+    panes.markStructuredChatPane(42, 'codex');
+    fake.set(42, { status: 'working', subagents: [native('n1', 'running')] });
+    await tick();
+    fake.set(42, { items: [user('p1'), user('p2')], subagents: [native('n1', 'completed'), native('n2', 'running')] });
+    await tick();
+    // Finished and unknown to this conversation: left over from before a clear.
+    fake.set(42, { subagents: [native('n1', 'completed'), native('n2', 'completed'), native('old', 'completed')] });
+    await tick();
+    expect(recordForPane(42)!.subagentSpawnReceipts).toEqual([
+      expect.objectContaining({ id: 'n1', messageId: 'p1', native: true }),
+      expect.objectContaining({ id: 'n2', messageId: 'p2', native: true }),
     ]);
   });
 
@@ -1333,5 +1355,89 @@ describe('keeping chats when many threads are opened', () => {
     const kept = get(structuredSessions);
     expect(real.every((record) => kept[record.id])).toBe(true);
     expect(blank.filter((record) => kept[record.id])).toHaveLength(20);
+  });
+});
+
+describe('subagent records never restore as legacy stage rooms', () => {
+  beforeEach(() => {
+    __resetSessionStoreForTests();
+    panes.structuredChatPanes.set({});
+    fake.states.clear();
+  });
+
+  it('marks panes registered via markSubagentRecord as side/subagent and skips them in openChatRecords', async () => {
+    startSessionStore();
+    markSubagentRecord(71);
+    fake.set(71, { status: 'ready', error: null, items: [], models: [], model: null, effort: null, access: 'ask', threadId: 'child-71', approvals: [], contextUsed: null, contextWindow: null });
+    panes.markStructuredChatPane(71, 'codex');
+    await tick();
+
+    const childRecord = recordForPane(71);
+    expect(childRecord?.subagent).toBe(true);
+    expect(childRecord?.side).toBe(true);
+    expect(openChatRecords('proj')).toEqual([]);
+  });
+
+  it('excludes legacy persisted subagent records matched by a parent record subagents list', () => {
+    startSessionStore();
+    const now = 1_700_000_000_000;
+    structuredSessions.set({
+      parent: {
+        id: 'parent',
+        provider: 'codex',
+        nativeSessionId: 'p-1',
+        preset: 'codex',
+        accountId: 'work',
+        cwd: '/repo',
+        projectId: 'proj',
+        listChat: true,
+        origin: 'chat',
+        view: 'chat',
+        lifecycle: 'ready',
+        model: null,
+        effort: null,
+        access: null,
+        turnId: null,
+        lastSeq: 0,
+        title: 'Main thread',
+        handoffFrom: null,
+        handoffTo: [],
+        subagents: [{
+          id: 'sub-1',
+          parentSessionId: -1001,
+          agent: 'codex',
+          name: 'Neo',
+          assignment: 'Overview research',
+          status: 'completed',
+          startedAt: now,
+        }],
+        createdAt: now - 5_000,
+        updatedAt: now,
+      },
+      legacyChild: {
+        id: 'legacyChild',
+        provider: 'codex',
+        nativeSessionId: 'c-1',
+        preset: 'codex',
+        accountId: 'work',
+        cwd: '/repo',
+        projectId: 'proj',
+        origin: 'chat',
+        view: 'chat',
+        lifecycle: 'ready',
+        model: null,
+        effort: null,
+        access: null,
+        turnId: null,
+        lastSeq: 0,
+        title: 'Neo',
+        handoffFrom: null,
+        handoffTo: [],
+        createdAt: now + 500,
+        updatedAt: now + 10_000,
+      },
+    });
+
+    expect(openChatRecords('proj')).toEqual([]);
   });
 });
