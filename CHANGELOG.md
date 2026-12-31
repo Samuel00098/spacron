@@ -23,6 +23,7 @@ Spacron 6.0.16 lets you message your bots from Discord, Slack and Telegram. Sub-
 ### Fixed
 
 - **Sub-agents stay with their parent chat.** They no longer take over the screen when they start or come back as separate chats after a restart.
+- **Quieter `/compact` notice.** Compacting a chat no longer lists your own hooks that ran successfully. Hooks that fail are still shown.
 
 ### Android
 
