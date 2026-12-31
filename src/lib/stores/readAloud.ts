@@ -70,9 +70,11 @@ export const READ_ALOUD_MODELS = {
   // endpoint, so the backend checks the key and returns this documented list.
   fish: [
     { id: 's2.1-pro', label: 'S2.1 Pro' },
+    { id: 's3-pro', label: 'S3 Pro' },
     { id: 's2-pro', label: 'S2 Pro' },
     { id: 'drama-3', label: 'Drama 3 (expressive)' },
     { id: 's1', label: 'S1' },
+    { id: 's3-pro-free', label: 'S3 Pro (free tier)' },
     { id: 's2.1-pro-free', label: 'S2.1 Pro (free tier)' },
   ],
   openai: [{ id: 'gpt-4o-mini-tts', label: 'GPT-4o mini TTS' }],

@@ -19,15 +19,17 @@ const MINIMAX_MODEL: &str = "speech-2.8-turbo";
 const OPENROUTER_SPEECH_URL: &str = "https://openrouter.ai/api/v1/audio/speech";
 const XAI_TTS_URL: &str = "https://api.x.ai/v1/tts";
 const FISH_URL: &str = "https://api.fish.audio";
-/// Fish Audio's default engine when no `model` header is sent.
+/// The Fish Audio engine Spacron uses until the user picks another.
 const FISH_MODEL: &str = "s2.1-pro";
 /// Fish Audio picks its engine with a `model` header and publishes no engine
 /// catalogue, so this documented list is returned once the key is verified.
 const FISH_MODELS: &[(&str, &str)] = &[
     ("s2.1-pro", "S2.1 Pro"),
+    ("s3-pro", "S3 Pro"),
     ("s2-pro", "S2 Pro"),
     ("drama-3", "Drama 3 (expressive)"),
     ("s1", "S1"),
+    ("s3-pro-free", "S3 Pro (free tier)"),
     ("s2.1-pro-free", "S2.1 Pro (free tier)"),
 ];
 

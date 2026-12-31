@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_SPEECH_ENGINES, READ_ALOUD_ENGINES, localSpeechUrl, readAloudModelFor, readAloudVoiceFor } from './readAloud';
+import { BOT_SPEECH_ENGINES, READ_ALOUD_ENGINES, READ_ALOUD_MODELS, localSpeechUrl, readAloudModelFor, readAloudVoiceFor } from './readAloud';
 
 it('uses the selected Gateway speech model and its own optional voice ID', () => {
   const model = 'google/gemini-3.8-flash-tts';
@@ -47,6 +47,10 @@ it('offers local speech engines in both pickers and keeps server settings per en
 });
 
 describe('Fish Audio voices follow the speech model', () => {
+  it('offers S3 Pro without changing the default model', () => {
+    expect(READ_ALOUD_MODELS.fish.map((m) => m.id)).toEqual(expect.arrayContaining(['s3-pro', 's3-pro-free']));
+    expect(readAloudModelFor({ engine: 'fish', voices: {} })).toBe('s2.1-pro');
+  });
   it('keeps a voice per model and falls back to the default voice', () => {
     const settings = { engine: 'fish' as const, voices: {}, models: { fish: 'drama-3' }, fishVoices: { 'drama-3': 'abc123', 's1': 'def456' } };
     expect(readAloudModelFor(settings)).toBe('drama-3');
