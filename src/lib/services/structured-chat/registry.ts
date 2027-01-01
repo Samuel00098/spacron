@@ -213,9 +213,9 @@ export async function steerStructuredChat(agent: string, sessionId: number, text
   else await provider?.send(sessionId, text, images);
 }
 
-export async function compactStructuredChat(agent: string, sessionId: number): Promise<void> {
+export async function compactStructuredChat(agent: string, sessionId: number, automatic = false): Promise<void> {
   const provider = structuredChatProvider(agent);
-  if (provider?.compact) await provider.compact(sessionId);
+  if (provider?.compact) await provider.compact(sessionId, automatic);
   else await provider?.send(sessionId, '/compact');
 }
 

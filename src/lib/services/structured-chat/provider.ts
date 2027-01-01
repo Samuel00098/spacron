@@ -147,7 +147,7 @@ export interface StructuredChatProvider {
   /** Resume a stopped or interrupted turn without appending a user message. */
   resumeTurn?(sessionId: number): Promise<void>;
   /** Native context compaction when supported. */
-  compact?(sessionId: number): Promise<void>;
+  compact?(sessionId: number, automatic?: boolean): Promise<void>;
   /** Active subagents for this session. */
   subagents?(sessionId: number): StructuredSubagentSession[];
   /** Spawn a child subagent. */

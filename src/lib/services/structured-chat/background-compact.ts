@@ -103,7 +103,7 @@ async function runCompactNow(agent: string, paneId: number, automatic: boolean):
     compactStructuredSession(paneId);
     const native = provider.capabilities?.compact === 'native' || offersCompact(beforeState?.availableCommands);
     if (native) {
-      await compactStructuredChat(agent, paneId);
+      await compactStructuredChat(agent, paneId, automatic);
     }
     const afterState = getStructuredChat(agent, paneId);
     const tokensAfter = afterState?.contextUsed ?? null;

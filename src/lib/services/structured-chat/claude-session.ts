@@ -60,6 +60,7 @@ function claudeAsk(questions: ClaudeQuestion[]): AskQuestion[] {
 }
 
 interface Runtime {
+  automaticCompact?: boolean;
   session: AcpSession;
   cwd: string;
   requestId: number;
@@ -193,7 +194,7 @@ function withoutCompactHooks(text: string | undefined): string | undefined {
  * Map one Claude stream-json frame to chat items. An assistant frame can hold
  * text, thinking and tool calls together; a user frame carries tool results.
  */
-export function chatItemsForClaude(frame: Json): TerminalChatItem[] {
+export function chatItemsForClaude(frame: Json, automaticCompact = false): TerminalChatItem[] {
   const type = str(frame.type);
   const message = rec(frame.message);
   const id = str(frame.uuid) ?? str(message?.id) ?? `claude-${Date.now()}`;
@@ -243,7 +244,7 @@ export function chatItemsForClaude(frame: Json): TerminalChatItem[] {
     // user frame wrapped in tags; show it as the command's reply.
     const text = typeof message?.content === 'string' ? message.content : '';
     const local = withoutCompactHooks(/<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(text)?.[1]?.trim());
-    if (local) items.push({ id, kind: 'command-output', text: local });
+    if (local && !(automaticCompact && local === 'Conversation compacted.')) items.push({ id, kind: 'command-output', text: local });
     return items;
   }
 
@@ -499,7 +500,7 @@ async function syncQuestionRules(sessionId: number, runtime: Runtime): Promise<v
   runtime.questionOnly = locked;
 }
 
-async function send(sessionId: number, text: string, images: string[] = []): Promise<void> {
+async function send(sessionId: number, text: string, images: string[] = [], automaticCompact = false): Promise<void> {
   const runtime = sessions.get(sessionId);
   const state = stores.get(sessionId);
   if (!runtime || !state || (!text.trim() && !images.length)) return;
@@ -510,7 +511,8 @@ async function send(sessionId: number, text: string, images: string[] = []): Pro
   runtime.interrupted = false;
   // A path attachment has to be read before it can be sent as an image block.
   const dataUrls = await imageDataUrlsFor(images);
-  stores.upsert(sessionId, { id: `user-${Date.now()}`, kind: 'user', text, images: dataUrls.length ? dataUrls : undefined });
+  runtime.automaticCompact = automaticCompact;
+  if (!automaticCompact) stores.upsert(sessionId, { id: `user-${Date.now()}`, kind: 'user', text, images: dataUrls.length ? dataUrls : undefined });
   stores.update(sessionId, { status: 'working', error: null, stoppedTurn: null });
   const content: Json[] = [];
   for (const image of dataUrls) {
@@ -834,7 +836,7 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
     return;
   }
 
-  for (const item of chatItemsForClaude(value)) {
+  for (const item of chatItemsForClaude(value, runtime?.automaticCompact)) {
     // A tool result carries no summary of its own: keep the call's.
     const existing = item.kind === 'tool' && !item.text ? stores.get(sessionId)?.items.find((candidate) => candidate.id === item.id) : undefined;
     const finalItem = existing ? {
@@ -942,6 +944,7 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
     }));
   }
   if (type === 'result') {
+    if (runtime) runtime.automaticCompact = false;
     const subtype = str(value.subtype);
     const isError = value.is_error === true || (Boolean(subtype) && subtype !== 'success');
     const errorText = isError
@@ -1054,8 +1057,8 @@ export const claudeProvider: StructuredChatProvider = {
   steer: async (sessionId, text, images = []) => {
     await send(sessionId, text, images);
   },
-  compact: async (sessionId) => {
-    await send(sessionId, '/compact');
+  compact: async (sessionId, automatic) => {
+    await send(sessionId, '/compact', [], automatic);
   },
   subagents: (sessionId) => stores.get(sessionId)?.subagents ?? [],
 };

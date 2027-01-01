@@ -83,7 +83,7 @@ describe('background-compact', () => {
     const result = await startBackgroundCompact('claude', 11);
     expect(result).toBe('done');
     expect(mocks.compactSession).toHaveBeenCalledWith(11);
-    expect(mocks.compactChat).toHaveBeenCalledWith('claude', 11);
+    expect(mocks.compactChat).toHaveBeenCalledWith('claude', 11, false);
     expect(getBackgroundCompact(11)).toMatchObject({
       status: 'done',
       tokensBefore: 160_000,
@@ -102,7 +102,7 @@ describe('background-compact', () => {
     await vi.waitFor(() => {
       expect(getBackgroundCompact(12)?.status).toBe('done');
     });
-    expect(mocks.compactChat).toHaveBeenCalledExactlyOnceWith('claude', 12);
+    expect(mocks.compactChat).toHaveBeenCalledExactlyOnceWith('claude', 12, false);
   });
 
   it('supports cancelling a queued compaction before the turn ends', async () => {
@@ -123,6 +123,7 @@ describe('background-compact', () => {
       expect(getBackgroundCompact(14)?.status).toBe('done');
     });
     // Still high -> does not loop.
+    expect(mocks.compactChat).toHaveBeenCalledWith('claude', 14, true);
     expect(maybeAutoBackgroundCompact('claude', 14, high as never)).toBe(false);
     // Drops below 70% -> resets high-water mark so a later crossing triggers again.
     expect(maybeAutoBackgroundCompact('claude', 14, { ...high, contextUsed: 80_000 } as never)).toBe(false);
