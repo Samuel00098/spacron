@@ -2,6 +2,24 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.18] - 2027-01-01
+
+Spacron 6.0.18 makes switching long chats faster and brings back the right sidebar layout for each thread. Claude chats also stay quieter when Spacron compacts them automatically.
+
+### Desktop
+
+- **Faster thread switching.** Spacron skips rendering messages far outside the visible area. In a test with 120 messages per thread, switching took about 0.2 seconds, down from 0.8 to 1 second.
+- **Separate sidebar widths.** Files and Diff share one width, while Browser, Editor and Terminal share another. Switching projects goes straight to the selected thread's layout without sliding the panel or briefly showing the previous thread's settings.
+- **Quieter Claude chats.** Automatic compaction no longer adds a `/compact` message or a success reply to the thread. Failures and commands you enter yourself remain visible.
+
+### Fixed
+
+- **Inactive chats stay inactive after a restart.** Opening a chat before its saved messages finished loading could make it appear active again.
+
+### Android
+
+- **Android stays on 1.0.16.** This release includes the same APK as v6.0.17.
+
 ## [v6.0.17] - 2027-01-01
 
 Spacron 6.0.17 gives the in-app browser proper right-click menus and site permissions, adds Fish Audio S3 Pro to Read aloud, and lists models live from more providers. The right sidebar also keeps its width when you switch chats.
