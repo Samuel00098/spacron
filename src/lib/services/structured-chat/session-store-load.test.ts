@@ -88,6 +88,15 @@ describe('a chat used before its saved messages are read back', () => {
     expect(store.recordItemsSnapshot('a').map((item) => item.id)).toEqual(['u1', 'n1']);
   });
 
+  it('does not count loading an old chat as new activity, so it stays settled', async () => {
+    const store = await start();
+    store.recordItemsSnapshot('a');
+    h.release();
+    await settle();
+    expect(store.recordItemsSnapshot('a')).toHaveLength(2);
+    expect(get(store.structuredSessions).a.updatedAt).toBe(2);
+  });
+
   it('never saves over them, and keeps what was added meanwhile', async () => {
     const store = await start();
     store.syncTerminalTranscriptIntoRecord('a', [{ id: 'u2', kind: 'user', text: 'early message' }]);
