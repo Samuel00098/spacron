@@ -2,6 +2,25 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.19] - 2027-01-01
+
+Spacron 6.0.19 keeps the same browser tabs across projects and fixes old status reports returning to the inbox.
+
+### Desktop
+
+- **Shared browser tabs.** Switch projects and keep the same open tabs and selected page. Each chat still remembers its own panel layout.
+- **Dismiss clone progress.** Close the progress card immediately while cloning continues in the background.
+- **Publish to GitHub.** The redesigned form makes the account and repository visibility easier to check before publishing.
+
+### Fixed
+
+- **Inbox history.** Spacron restores read and cleared reports for closed projects before counting unread messages. Clearing a repeated status report hides its retries too.
+- **Bulk inbox actions.** Clear and Mark all read now reach reports beyond the first 40 rows.
+
+### Android
+
+- **Spacron Mobile 1.0.16** is unchanged. This release includes the same APK as v6.0.18.
+
 ## [v6.0.18] - 2027-01-01
 
 Spacron 6.0.18 makes switching long chats faster and brings back the right sidebar layout for each thread. Claude chats also stay quieter when Spacron compacts them automatically.
