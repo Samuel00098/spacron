@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { Writable } from '$lib/stores/storeCompat';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -115,6 +116,28 @@ afterEach(async () => {
 });
 
 const clickOccupied = () => click((button) => button.classList.contains('branch-item-name') && button.textContent!.includes('fix'));
+
+it('shows the repository name and explains visibility before publishing', async () => {
+  const { branchInfo } = await import('$lib/stores/gitBranch');
+  const { get } = await import('$lib/stores/storeCompat');
+  const previous = get(branchInfo);
+  const mockBranches = branchInfo as Writable<typeof previous>;
+  try {
+    await act(async () => mockBranches.set({ ...previous!, has_remote: false }));
+    await click((button) => button.title === 'Publish this repository to GitHub');
+    const name = host.querySelector<HTMLInputElement>('.publish-field input')!;
+    expect(name.labels?.[0].textContent).toContain('Repository name');
+    expect(name.value).toBe('P');
+    const visibility = host.querySelector<HTMLInputElement>('input[role="switch"]')!;
+    expect(visibility.checked).toBe(true);
+    await act(async () => visibility.click());
+    expect(host.textContent).toContain('Anyone on the internet can view this code.');
+    await click((button) => button.textContent === 'Cancel');
+    expect(host.querySelector('.publish-form')).toBeNull();
+  } finally {
+    await act(async () => mockBranches.set(previous));
+  }
+});
 
 it('keeps Review clean after a commit even when the chat contains a saved patch', async () => {
   const path = 'src/login.ts';

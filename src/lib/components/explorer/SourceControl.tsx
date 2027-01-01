@@ -1343,7 +1343,12 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
             <path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 22 12c0-5.52-4.48-10-10-10z" />
           </svg>
-          Publish to GitHub
+          <div>
+            <strong>Publish to GitHub</strong>
+            <div className="publish-subtitle">
+              {notAGitRepo ? 'Initialize Git and push this folder to a new repository.' : 'Push this project to a new repository.'}
+            </div>
+          </div>
         </div>
         <div className="publish-signin">
           {github.identity ? (
@@ -1402,14 +1407,27 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
             </div>
           )}
         </div>
-        <div className="publish-security-note">
-          Your GitHub sign-in is stored in the OS keychain and used only for repository create/push actions from this project.
-        </div>
-        <input className="publish-input" type="text" placeholder="repository-name" value={publishName} onChange={(event) => setPublishName(event.target.value)} autoComplete="off" />
-        <input className="publish-input" type="text" placeholder="Description (optional)" value={publishDesc} onChange={(event) => setPublishDesc(event.target.value)} autoComplete="off" />
-        <label className="publish-checkbox">
-          <input type="checkbox" checked={publishPrivate} onChange={(event) => setPublishPrivate(event.target.checked)} />
-          <span>Private repository</span>
+        <label className="publish-field">
+          Repository name
+          <input className="publish-input" type="text" placeholder="repository-name" value={publishName} onChange={(event) => setPublishName(event.target.value)} autoComplete="off" />
+        </label>
+        <label className="publish-field">
+          <span>Description <span className="publish-optional">(optional)</span></span>
+          <input className="publish-input" type="text" placeholder="What does this project do?" value={publishDesc} onChange={(event) => setPublishDesc(event.target.value)} autoComplete="off" />
+        </label>
+        <label className="publish-visibility">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            {publishPrivate ? (
+              <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" /></>
+            ) : (
+              <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>
+            )}
+          </svg>
+          <span>
+            {publishPrivate ? 'Private repository' : 'Public repository'}
+            <small>{publishPrivate ? 'Only people with access can view this code.' : 'Anyone on the internet can view this code.'}</small>
+          </span>
+          <input type="checkbox" role="switch" aria-label="Private repository" checked={publishPrivate} onChange={(event) => setPublishPrivate(event.target.checked)} />
         </label>
         {(github.error || publishError) && <div className="publish-err-msg">{github.error ?? publishError}</div>}
         <div className="publish-actions">
@@ -1418,6 +1436,10 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
           </button>
           <button className="publish-cancel-btn" onClick={() => { setPublishOpen(false); setPublishError(null); github.cancel(); }}>Cancel</button>
         </div>
+        <details className="publish-security-note">
+          <summary>How is my sign-in stored?</summary>
+          Spacron stores your GitHub sign-in in the OS keychain and uses it only to create repositories and push from this project.
+        </details>
       </div>
     );
   }
@@ -2233,12 +2255,16 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
 
         <div className="sc-content">
           {errorMsg && notAGitRepo ? (
-            <div className="sc-clean">
-              <div className="sc-empty-icon"><BranchIcon /></div>
-              <p>Not a Git repository</p>
-              <p className="sub">Publish this folder to initialize Git and push to GitHub.</p>
-              {publishOpen ? renderPublishForm() : <button type="button" className="publish-cta" onClick={() => void openPublish()}>Publish to GitHub</button>}
-            </div>
+            publishOpen ? (
+              <div className="publish-panel">{renderPublishForm()}</div>
+            ) : (
+              <div className="sc-clean">
+                <div className="sc-empty-icon"><BranchIcon /></div>
+                <p>Not a Git repository</p>
+                <p className="sub">Publish this folder to initialize Git and push to GitHub.</p>
+                <button type="button" className="publish-cta" onClick={() => void openPublish()}>Publish to GitHub</button>
+              </div>
+            )
           ) : errorMsg ? (
             <div className="sc-error">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--error)" strokeWidth="2">
