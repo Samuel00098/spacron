@@ -88,9 +88,7 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   useLayoutStore,
   rightDrawerToolOf,
-  clampRightDrawerWidth,
   clampPreviewDrawerWidth,
-  RIGHT_DRAWER_MAX_WIDTH,
   PREVIEW_DRAWER_MAX_WIDTH,
   STAGE_MIN_WIDTH,
   LEFT_PANEL_MIN_WIDTH,
@@ -331,7 +329,6 @@ type ShellLayoutKeys =
   | 'auxPanelWidth'
   | 'auxEditorHeight'
   | 'leftPanelWidth'
-  | 'rightDrawerWidth'
   | 'previewDocked'
   | 'previewDrawerWidth';
 
@@ -717,7 +714,6 @@ export default function AppShell() {
         auxPanelWidth: s.auxPanelWidth,
         auxEditorHeight: s.auxEditorHeight,
         leftPanelWidth: s.leftPanelWidth,
-        rightDrawerWidth: s.rightDrawerWidth,
         previewDocked: s.previewDocked,
         previewDrawerWidth: s.previewDrawerWidth,
       }),
@@ -1914,11 +1910,9 @@ export default function AppShell() {
     // Drawer is anchored to the right edge, so dragging its left handle
     // leftwards (negative deltaX) widens it.
     const delta = (rightDrawerResizeRef.current.startX - event.clientX) / scale;
-    const maxCap = wideRightSidebar ? PREVIEW_DRAWER_MAX_WIDTH : RIGHT_DRAWER_MAX_WIDTH;
-    const maxAllowedWidth = Math.min(maxCap, window.innerWidth / scale - 250 - 48);
+    const maxAllowedWidth = Math.min(PREVIEW_DRAWER_MAX_WIDTH, window.innerWidth / scale - 250 - 48);
     const raw = Math.min(maxAllowedWidth, rightDrawerResizeRef.current.startWidth + delta);
-    const width = wideRightSidebar ? clampPreviewDrawerWidth(raw) : clampRightDrawerWidth(raw);
-    useLayoutStore.setState(wideRightSidebar ? { previewDrawerWidth: width } : { rightDrawerWidth: width });
+    useLayoutStore.setState({ previewDrawerWidth: clampPreviewDrawerWidth(raw) });
   }
 
   function endRightDrawerResize() {
@@ -1930,8 +1924,7 @@ export default function AppShell() {
     // Persist the final width — the live drag wrote straight to the store, which
     // does not touch storage. This is the only place the new width is saved.
     const state = useLayoutStore.getState();
-    if (wideRightSidebar) state.setPreviewDrawerWidth(state.previewDrawerWidth);
-    else state.setRightDrawerWidth(state.rightDrawerWidth);
+    state.setPreviewDrawerWidth(state.previewDrawerWidth);
   }
 
   // --- LEFT workspace rail -------------------------------------------------
@@ -1983,10 +1976,8 @@ export default function AppShell() {
   const showingBrowserTab = rightSidebarOpen && activeRightTab?.surface === 'preview';
   const showingEditorTab = rightSidebarOpen && activeRightTab?.surface === 'editor';
   const showingTerminalTab = rightSidebarOpen && activeRightTab?.surface === 'terminal';
-  // The docked Preview, Editor, and Terminal tabs share a wider width. See `previewDrawerWidth`.
-  // The tab can become visible before the drawer store catches up on a thread switch.
-  const wideRightSidebar = showingBrowserTab || showingDockedPreview || showingEditorTab || showingTerminalTab;
-  const rightSidebarWidth = wideRightSidebar ? layoutState.previewDrawerWidth : layoutState.rightDrawerWidth;
+  // One width for every tab, so switching threads or tabs never resizes the chat.
+  const rightSidebarWidth = layoutState.previewDrawerWidth;
 
   function showDockedPreview() {
     chooseRightSurface();
@@ -2018,7 +2009,7 @@ export default function AppShell() {
 
   // Beyond this width only the fluid stage grows. Keep the snapshot stable
   // so dragging the window doesn't re-render the entire shell on every pixel.
-  const stageMinWidth = wideRightSidebar ? 320 : STAGE_MIN_WIDTH;
+  const stageMinWidth = rightSidebarOpen ? 320 : STAGE_MIN_WIDTH;
   // The frame has no gutters, only a hairline beside each open drawer.
   const gutters = (leftDrawerOpen ? 1 : 0) + (rightSidebarOpen ? 1 : 0);
   const fitWidth = Math.ceil((zoom / 100) * Math.max(
@@ -2741,6 +2732,18 @@ export default function AppShell() {
     rightActiveTool, rightTabs, activeRightTabId,
     editorActiveFile, chatReview, rightExpanded,
   ]);
+
+  // A project switch first restores the sidebar its last thread had. Show the
+  // thread being opened instead, or the stage jumps again when the switch ends.
+  useLayoutEffect(() => {
+    if (!projectSwitching || !layoutChatId) return;
+    // As above: a new chat starts closed, except at launch.
+    const launched = layoutChatRef.current === undefined;
+    const saved = loadChatLayout(layoutChatId) ?? (launched ? null : newChatLayout());
+    if (!saved) return;
+    rightSidebarVisible.set(saved.open);
+    setExpandRight(saved.open && saved.expanded);
+  }, [projectSwitching, layoutChatId, rightSidebarOpen]);
 
   type RightSurface = {
     id: RightSurfaceId;
