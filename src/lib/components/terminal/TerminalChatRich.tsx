@@ -702,7 +702,10 @@ export function MessageRail({ scroller, turns, revision, onJump }: { scroller: H
       const origin = scroller.getBoundingClientRect().top;
       const next = turns
         .map((turn) => {
-          const el = scroller.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(turn.id)}"]`);
+          const message = scroller.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(turn.id)}"]`);
+          // The row, not the message in it: measuring inside a row that is off
+          // screen makes the browser lay that row out.
+          const el = message?.closest('.tcs-item') ?? message;
           // offsetTop can be relative to a card or pane rather than this scroll
           // container. Rects plus scrollTop stay correct in every chat layout.
           return el ? { id: turn.id, top: (el.getBoundingClientRect().top - origin + scroller.scrollTop) / height, text: turn.text } : null;

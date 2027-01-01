@@ -25,6 +25,9 @@ const LAYOUT_KEY = 'spacron_layout';
 // whichever tool summons it (Agent Fleet included), so a value that skips a
 // clamp anywhere is a drawer that opens at the wrong size somewhere.
 export const RIGHT_DRAWER_MIN_WIDTH = 280;
+export const RIGHT_DRAWER_MAX_WIDTH = 720;
+export const RIGHT_DRAWER_DEFAULT_WIDTH = 380;
+// A docked Preview (and Editor/Terminal) opens wider and can be resized much larger.
 export const PREVIEW_DRAWER_DEFAULT_WIDTH = 560;
 export const PREVIEW_DRAWER_MAX_WIDTH = 1400;
 
@@ -47,6 +50,11 @@ export function clampLeftPanelWidth(v: unknown): number {
  *  A non-finite value falls back to the default rather than through: `width:
  *  NaN` / `width: null` makes the panel size to its content, which is the
  *  "why did the drawer open that size?" failure this guards. */
+export function clampRightDrawerWidth(v: unknown): number {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : RIGHT_DRAWER_DEFAULT_WIDTH;
+  return Math.max(RIGHT_DRAWER_MIN_WIDTH, Math.min(RIGHT_DRAWER_MAX_WIDTH, n));
+}
+
 export function clampPreviewDrawerWidth(v: unknown): number {
   const n = typeof v === 'number' && Number.isFinite(v) ? v : PREVIEW_DRAWER_DEFAULT_WIDTH;
   return Math.max(RIGHT_DRAWER_MIN_WIDTH, Math.min(PREVIEW_DRAWER_MAX_WIDTH, n));
@@ -111,6 +119,7 @@ const defaultLayout: LayoutState = {
   auxPanelWidth: 550,
   auxEditorHeight: 50,
   leftPanelWidth: LEFT_PANEL_DEFAULT_WIDTH,
+  rightDrawerWidth: RIGHT_DRAWER_DEFAULT_WIDTH,
   previewDocked: true,
   previewDrawerWidth: PREVIEW_DRAWER_DEFAULT_WIDTH,
 };
@@ -217,6 +226,7 @@ function loadLayout(): LayoutState {
     // Clamp on the way in, not only on the way out. A width persisted by an
     // older build, by a narrower window, or as `null` (what JSON.stringify makes
     // of a NaN) otherwise reaches the panel's inline style untouched.
+    parsed.rightDrawerWidth = clampRightDrawerWidth(parsed.rightDrawerWidth);
     parsed.previewDrawerWidth = clampPreviewDrawerWidth(parsed.previewDrawerWidth ?? PREVIEW_DRAWER_DEFAULT_WIDTH);
     parsed.previewDocked = true;
     parsed.leftPanelWidth = LEFT_PANEL_DEFAULT_WIDTH;
@@ -248,6 +258,7 @@ interface LayoutActions {
   toggleToolboxVisible: () => void;
   setRightDrawerTool: (tool: RightDrawerTool | null) => void;
   setLeftPanelWidth: (width: number) => void;
+  setRightDrawerWidth: (width: number) => void;
   toggleOrchestratorVisible: () => void;
   toggleMobileVisible: () => void;
   toggleTerminal: () => void;
@@ -635,6 +646,14 @@ export const useLayoutStore = create<LayoutState & LayoutActions>((set, getState
   setLeftPanelWidth: (width: number) => {
     set((l) => {
       const next: LayoutState = { ...l, leftPanelWidth: clampLeftPanelWidth(width) };
+      persistLayout(next);
+      return next;
+    });
+  },
+
+  setRightDrawerWidth: (width: number) => {
+    set((l) => {
+      const next: LayoutState = { ...l, rightDrawerWidth: clampRightDrawerWidth(width) };
       persistLayout(next);
       return next;
     });

@@ -11,6 +11,11 @@
   gap: inherit;
   min-width: 0;
   max-width: 100%;
+  /* Rows off screen are not styled or laid out, so a long chat opens without
+     freezing the window. The margin leaves room for focus rings and row actions. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 200px;
+  overflow-clip-margin: 12px;
 }
 /* Room between turns, none above the first. */
 .tcs-item[data-from='user']:not(:first-child) { margin-top: 20px; }

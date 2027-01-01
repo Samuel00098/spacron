@@ -26,14 +26,30 @@ export interface ChatScrollerHandle {
 function ScrollerBridge({ handle, viewport, hold, onAway }: { handle: React.RefObject<ChatScrollerHandle | null>; viewport: HTMLDivElement | null; hold: boolean; onAway: (away: boolean) => void }) {
   const { scrollToEnd, scrollToMessage } = useMessageScroller();
   const { end } = useMessageScrollerScrollable();
+  const stopLanding = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     handle.current = {
       toEnd: () => { scrollToEnd(); },
       place: (rowId, margin) => { scrollToMessage(rowId, { align: 'start', behavior: 'auto', scrollMargin: margin }); },
-      toRow: (rowId) => { scrollToMessage(rowId, { behavior: 'smooth', scrollMargin: 16 }); },
+      toRow: (rowId) => {
+        stopLanding.current?.();
+        scrollToMessage(rowId, { behavior: 'smooth', scrollMargin: 16 });
+        if (!viewport) return;
+        // Rows passed on the way get their real height only then, which moves the
+        // target: land on it exactly, unless the reader scrolled away meanwhile.
+        const stop = new AbortController();
+        stopLanding.current = () => stop.abort();
+        viewport.addEventListener('scrollend', () => {
+          stop.abort();
+          scrollToMessage(rowId, { behavior: 'auto', scrollMargin: 16 });
+        }, { signal: stop.signal });
+        for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+          viewport.addEventListener(type, () => stop.abort(), { signal: stop.signal, passive: true });
+        }
+      },
     };
-    return () => { handle.current = null; };
-  }, [handle, scrollToEnd, scrollToMessage]);
+    return () => { stopLanding.current?.(); handle.current = null; };
+  }, [handle, scrollToEnd, scrollToMessage, viewport]);
   // Whether the reader was scrolled up when the chat was last on screen.
   const shownAway = useRef(false);
   useLayoutEffect(() => {
@@ -160,15 +176,36 @@ export function ChatScroller({
   // Back to that place before the first paint. Runs after the scroller's own
   // effects, which start at the end, and again until the messages are in.
   const returnTo = useRef(placeKey ? leftAt.get(placeKey) : undefined);
+  const opened = useRef(false);
   useLayoutEffect(() => {
+    if (opened.current || !viewport) return;
+    const shown = rowsIn(viewport).filter((row) => row.dataset.messageId !== 'loading');
+    const thread = shown[0]?.parentElement;
+    if (!thread) return;
+    opened.current = true;
     const place = returnTo.current;
-    if (!place || !viewport) return;
-    const shown = new Set(rowsIn(viewport).map((row) => row.dataset.messageId));
-    shown.delete('loading');
-    if (!shown.size) return;
-    returnTo.current = undefined;
-    const row = place.rows.find((id) => shown.has(id));
-    if (row) handle.current?.place(row, row === place.rows[0] ? place.offset : 16);
+    const id = place?.rows.find((rowId) => shown.some((row) => row.dataset.messageId === rowId));
+    const row = id ? shown.find((item) => item.dataset.messageId === id) : undefined;
+    const margin = place && id === place.rows[0] ? place.offset : 16;
+    if (id) handle.current?.place(id, margin);
+    // Rows get their real height as they come on screen, which moves the place
+    // (or the end). Put it back before each of the first frames is painted.
+    const observer = new ResizeObserver(() => {
+      if (!viewport.clientHeight || (row && !row.isConnected)) return;
+      const off = row
+        ? row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - margin
+        : viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      if (Math.abs(off) > 1) viewport.scrollTop += off;
+    });
+    observer.observe(thread);
+    observer.observe(viewport);
+    const taken = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
+    const stop = () => {
+      observer.disconnect();
+      for (const type of taken) viewport.removeEventListener(type, stop);
+    };
+    for (const type of taken) viewport.addEventListener(type, stop, { passive: true });
+    window.setTimeout(stop, 300);
   });
   return (
     <MessageScroller.Provider autoScroll>

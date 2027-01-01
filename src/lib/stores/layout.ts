@@ -234,6 +234,7 @@ export function currentRightDrawerTool(): import('./zustand/layout').RightDrawer
 /** Per-project restore: put the drawer back without moving the stage. No
  *  `withTransition` — a project switch runs its own. */
 export function applyRightDrawerTool(tool: import('./zustand/layout').RightDrawerTool | null) { useLayoutStore.getState().applyRightDrawerTool(tool); }
+export function setRightDrawerWidth(width: number) { useLayoutStore.getState().setRightDrawerWidth(width); }
 export function toggleOrchestratorVisible() { withTransition(() => { useLayoutStore.getState().toggleOrchestratorVisible(); }); }
 export function toggleMobileVisible() {
   withTransition(() => {
