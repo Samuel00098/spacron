@@ -2584,7 +2584,7 @@ export default function AppShell() {
     if (owner && owner.id !== layoutChatId) {
       // It belongs to another chat: leave it showing there, not over this one.
       const id = sideTabId(show.paneId);
-      const theirs = loadChatLayout(owner.id) ?? newChatLayout(layoutState.rightDrawerWidth, layoutState.previewDrawerWidth);
+      const theirs = loadChatLayout(owner.id) ?? newChatLayout();
       saveChatLayout(owner.id, {
         ...theirs,
         open: true,
@@ -2687,7 +2687,7 @@ export default function AppShell() {
     if (!layoutChatId || rightDrawerResizing) return;
     const saved = arrived
       ? loadChatLayout(layoutChatId)
-        ?? (launched ? null : newChatLayout(layoutState.rightDrawerWidth, layoutState.previewDrawerWidth))
+        ?? (launched ? null : newChatLayout())
       : null;
     if (!saved) {
       saveChatLayout(layoutChatId, {
@@ -2697,8 +2697,6 @@ export default function AppShell() {
         tool: rightActiveTool,
         tabs: rightTabs,
         activeTabId: activeRightTabId,
-        drawerWidth: layoutState.rightDrawerWidth,
-        wideDrawerWidth: layoutState.previewDrawerWidth,
         activeFile: editorActiveFile,
       }, chatReview);
       return;
@@ -2726,11 +2724,8 @@ export default function AppShell() {
     setRightTabs(next.tabs as RightSidebarTabItem[]);
     setActiveRightTabId(next.activeTabId);
     // Preview is only ever switched on here: hiding it would unload its page.
-    useLayoutStore.setState({
-      rightDrawerWidth: clampRightDrawerWidth(next.drawerWidth),
-      previewDrawerWidth: clampPreviewDrawerWidth(next.wideDrawerWidth),
-      ...(showPreview ? { previewVisible: true, previewDocked: true } : {}),
-    });
+    // Widths are shared by every chat, so the stage never jumps on a switch.
+    if (showPreview) useLayoutStore.setState({ previewVisible: true, previewDocked: true });
     useLayoutStore.getState().applyRightDrawerTool(next.tool);
     rightSidebarTabStore.set(next.tab);
     rightSidebarVisible.set(next.open);
@@ -2743,7 +2738,7 @@ export default function AppShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     layoutChatId, activeProjectIdValue, projectSwitching, rightDrawerResizing, rightSidebarOpen, rightSidebarTab,
-    rightActiveTool, rightTabs, activeRightTabId, layoutState.rightDrawerWidth, layoutState.previewDrawerWidth,
+    rightActiveTool, rightTabs, activeRightTabId,
     editorActiveFile, chatReview, rightExpanded,
   ]);
 

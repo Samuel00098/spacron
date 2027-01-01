@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ChatLayout } from './chatLayoutMemory';
 
 const layout = (over: Partial<ChatLayout> = {}): ChatLayout => ({
-  open: true, expanded: false, tab: 'preview', tool: null, activeTabId: 'rtab-2', drawerWidth: 400, wideDrawerWidth: 700, activeFile: null,
+  open: true, expanded: false, tab: 'preview', tool: null, activeTabId: 'rtab-2', activeFile: null,
   tabs: [{ id: 'rtab-1', surface: 'files' }, { id: 'rtab-2', surface: 'preview', previewTabId: 'p1' }],
   ...over,
 });
@@ -95,8 +95,8 @@ it('keeps running side chats and drops ended ones', async () => {
 
 it('starts a new chat closed and empty, whatever the last chat had open', async () => {
   const { newChatLayout, resolveChatLayout } = await import('./chatLayoutMemory');
-  expect(resolveChatLayout(newChatLayout(400, 700), [], ['p1']))
-    .toMatchObject({ open: false, tabs: [], activeTabId: null, tool: null, tab: 'files', drawerWidth: 400 });
+  expect(resolveChatLayout(newChatLayout(), [], ['p1']))
+    .toMatchObject({ open: false, tabs: [], activeTabId: null, tool: null, tab: 'files' });
 });
 
 

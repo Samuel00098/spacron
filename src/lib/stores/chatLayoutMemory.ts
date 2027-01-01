@@ -18,7 +18,7 @@ export interface ChatLayoutTab {
   sidePaneId?: number;
 }
 
-/** What the right sidebar looked like the last time a chat was on screen. */
+/** What the right sidebar looked like the last time a chat was on screen. Its width is shared by all chats. */
 export interface ChatLayout {
   open: boolean;
   expanded: boolean;
@@ -26,8 +26,6 @@ export interface ChatLayout {
   tool: RightDrawerTool | null;
   tabs: ChatLayoutTab[];
   activeTabId: string | null;
-  drawerWidth: number;
-  wideDrawerWidth: number;
   activeFile: string | null;
 }
 
@@ -62,9 +60,9 @@ export function pageInOtherLayout(previewTabId: string, chatId: string | null): 
 }
 
 /** A chat opened for the first time starts with its sidebar closed, not with the last chat's. */
-export function newChatLayout(drawerWidth: number, wideDrawerWidth: number): ChatLayout {
+export function newChatLayout(): ChatLayout {
   return {
-    open: false, expanded: false, tab: 'files', tool: null, tabs: [], activeTabId: null, drawerWidth, wideDrawerWidth, activeFile: null,
+    open: false, expanded: false, tab: 'files', tool: null, tabs: [], activeTabId: null, activeFile: null,
   };
 }
 

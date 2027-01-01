@@ -453,6 +453,16 @@ describe('openWorkspace switching flag', () => {
   });
 });
 
+describe('right sidebar width', () => {
+  it('stays put when a project never opened before is restored', async () => {
+    const { restoreProjectState } = await import('./workspace');
+    const { useLayoutStore } = await import('./zustand/layout');
+    useLayoutStore.setState({ rightDrawerWidth: 512, previewDrawerWidth: 777, sidebarWidth: 200 });
+    await restoreProjectState('never-opened', 'C:/never-opened');
+    expect(useLayoutStore.getState()).toMatchObject({ rightDrawerWidth: 512, previewDrawerWidth: 777, sidebarWidth: 310 });
+  });
+});
+
 describe('remapping persisted agent rooms on cold restart', () => {
   it('remaps expanded, focused, and split agent rooms to newly restored session ids', () => {
     const remapped = remapPersistedArrangement(

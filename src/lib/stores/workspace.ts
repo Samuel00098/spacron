@@ -284,7 +284,6 @@ interface ProjectWorkspaceState {
     sidebarWidth: number;
     sidebarTab: string;
     leftPanelWidth: number;
-    rightDrawerWidth: number;
   };
 }
 
@@ -492,7 +491,6 @@ interface PersistedProjectState {
     sidebarWidth: number;
     sidebarTab: string;
     leftPanelWidth?: number;
-    rightDrawerWidth?: number;
   };
   preview?: {
     tabs: PreviewTab[];
@@ -627,7 +625,6 @@ function saveProjectStateToStorage(projectId: string) {
       sidebarWidth: currentLayout.sidebarWidth,
       sidebarTab: currentLayout.sidebarTab,
       leftPanelWidth: currentLayout.leftPanelWidth,
-      rightDrawerWidth: currentLayout.rightDrawerWidth,
     },
     preview: {
       tabs: get(previewTabs),
@@ -797,7 +794,6 @@ function sanitisePersistedProjectState(raw: unknown): PersistedProjectState | nu
       sidebarWidth: typeof l.sidebarWidth === 'number' ? Math.max(100, Math.min(600, l.sidebarWidth)) : 310,
       sidebarTab: typeof l.sidebarTab === 'string' ? l.sidebarTab : 'files',
       leftPanelWidth: clampLeftPanelWidth(l.leftPanelWidth),
-      rightDrawerWidth: typeof l.rightDrawerWidth === 'number' ? Math.max(280, Math.min(720, l.rightDrawerWidth)) : 380,
     };
   }
 
@@ -970,7 +966,6 @@ export function saveProjectState(projectId: string) {
       sidebarWidth: get(layout).sidebarWidth,
       sidebarTab: get(layout).sidebarTab,
       leftPanelWidth: get(layout).leftPanelWidth,
-      rightDrawerWidth: get(layout).rightDrawerWidth,
     },
   });
   // Also persist to localStorage so state survives app close
@@ -1095,7 +1090,6 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
         sidebarVisible: cached.layout.sidebarVisible,
         sidebarWidth: cached.layout.sidebarWidth,
         sidebarTab: l.sidebarTab === 'projects' ? 'projects' : sanitiseSidebarTab(cached.layout.sidebarTab, l.sidebarTab),
-        rightDrawerWidth: cached.layout.rightDrawerWidth,
       }));
 
       // The right utility drawer is per-project too: a tool opened over one
@@ -1211,7 +1205,6 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
           sidebarVisible: true,
           sidebarWidth: 310,
           sidebarTab: 'files',
-          rightDrawerWidth: 380,
         }));
         rightSidebarTab.set('files');
         rightSidebarVisible.set(false);
@@ -1242,7 +1235,6 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
           sidebarVisible: persisted.layout!.sidebarVisible ?? true,
           sidebarWidth: persisted.layout!.sidebarWidth ?? 310,
           sidebarTab: l.sidebarTab === 'projects' ? 'projects' : sanitiseSidebarTab(persisted.layout!.sidebarTab, 'files'),
-          rightDrawerWidth: persisted.layout!.rightDrawerWidth ?? 380,
         }));
         rightSidebarTab.set(
           sanitiseRightSidebarTab(persisted.layout!.rightSidebarTab ?? persisted.layout!.rightDrawerTool),

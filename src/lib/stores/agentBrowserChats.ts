@@ -55,8 +55,7 @@ export function chatPlace(owner: ChatRecord | undefined): AgentChatPlace | null 
 }
 
 function keepInLayout(owner: ChatRecord, previewTabId: string): void {
-  const { rightDrawerWidth, previewDrawerWidth } = useLayoutStore.getState();
-  const theirs = loadChatLayout(owner.id) ?? newChatLayout(rightDrawerWidth, previewDrawerWidth);
+  const theirs = loadChatLayout(owner.id) ?? newChatLayout();
   const tab = theirs.tabs.find((entry) => entry.previewTabId === previewTabId)
     ?? { id: `rtab-agent-${previewTabId}`, surface: 'preview', previewTabId };
   saveChatLayout(owner.id, {
