@@ -1,5 +1,5 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import { getElectronBridge, type SpacronBrowserTabInfo } from '$lib/platform/bridge';
+import { getElectronBridge, type SitePermissionRequest, type SpacronBrowserTabInfo } from '$lib/platform/bridge';
 import type { SelectedElementInfo } from '$lib/services/element-prompt';
 import { sharedPartition as DEFAULT_PARTITION, storagePartition } from '$lib/stores/browserProfiles';
 import { isBotPartition } from '$lib/stores/botBrowser';
@@ -9,6 +9,7 @@ import { get } from '$lib/stores/storeCompat';
 import { resolveBrowserSearchEngine } from '$lib/services/browser-search';
 import { browserSearchEngine, showAgentBrowserCursor } from '$lib/stores/settings';
 import { AgentBrowserCursor } from './AgentBrowserCursor';
+import { SitePermissionPrompt } from './SitePermissionPrompt';
 import { pagesToLoad, wakeAddress } from './browserSleep';
 
 const agentActivityLabels = {
@@ -425,6 +426,7 @@ export default function ElectronBrowserHost({
   parkedRef.current = new Set(parked);
   const backgroundUpdates = useRef(new Map<string, SpacronBrowserTabInfo>());
   const [agentTabs, setAgentTabs] = useState<Record<string, AgentTabStatus>>({});
+  const [permissionRequests, setPermissionRequests] = useState<SitePermissionRequest[]>([]);
   const [webviewUnsupported, setWebviewUnsupported] = useState(false);
 
   const lastReportedUrlRef = useRef<Map<string, string>>(new Map());
@@ -624,6 +626,14 @@ export default function ElectronBrowserHost({
           return { ...previous, [event.tabId]: { ...current, activity: event.activity } };
         });
       }),
+      bridge.listen('browser:permission-requested', (raw) => {
+        const request = raw as SitePermissionRequest;
+        if (tabIdsRef.current.has(request.tabId)) setPermissionRequests((previous) => [...previous, request]);
+      }),
+      bridge.listen('browser:permission-closed', (raw) => {
+        const { id } = raw as { id: string };
+        setPermissionRequests((previous) => previous.filter((request) => request.id !== id));
+      }),
       bridge.listen('browser:tab-closed', (raw) => {
         const event = raw as { tabId?: string } | null;
         const tabId = event?.tabId;
@@ -701,6 +711,7 @@ export default function ElectronBrowserHost({
   const agentTab = activeTabId ? agentTabs[activeTabId] : undefined;
   const agentActivity = agentTab?.loading ? 'waiting' : agentTab?.activity ?? 'thinking';
   const showCursor = useStore(showAgentBrowserCursor);
+  const permissionRequest = permissionRequests.find((request) => request.tabId === activeTabId);
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
 
   return (
@@ -740,6 +751,8 @@ export default function ElectronBrowserHost({
           tabId={activeTab.id}
         />
       )}
+
+      {permissionRequest && <SitePermissionPrompt key={permissionRequest.id} request={permissionRequest} />}
 
       {webviewUnsupported && (
         <div

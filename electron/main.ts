@@ -1,6 +1,6 @@
 import { registerProfileTools } from './browser/profileTools';
 import { editFocusedField, showControlMenu } from './browser/contextMenu';
-import type { BrowserMenuRequest } from '../src/lib/platform/bridge';
+import type { BrowserMenuRequest, SitePermissionAnswer } from '../src/lib/platform/bridge';
 import { botHookCommand, closeBotHooks } from './botHooks';
 import {
   app,
@@ -733,6 +733,12 @@ function registerIpcHandlers(): void {
     return window ? showControlMenu(window, request) : null;
   });
   ipcMain.handle('spacron:browser:editField', editFocusedField);
+  ipcMain.handle('spacron:browser:answerPermission', (_e, id: string, answer: SitePermissionAnswer) =>
+    browserManager?.sitePermissions.answer(id, answer),
+  );
+  ipcMain.handle('spacron:browser:showSitePermissions', (_e, tabId: string) =>
+    browserManager?.showSitePermissions(tabId),
+  );
   ipcMain.handle(
     'spacron:browser:toggleDevTools',
     (_e, tabId: string, mode: 'bottom' | 'right' | 'detach') =>

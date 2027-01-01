@@ -509,6 +509,24 @@
 
 .preview-panel .address-input::placeholder { color: var(--text-muted); }
 
+.preview-panel .site-permissions-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.preview-panel .site-permissions-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 .preview-panel .go-btn {
   display: flex;
   align-items: center;

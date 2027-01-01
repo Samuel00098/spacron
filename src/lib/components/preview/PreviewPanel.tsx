@@ -2122,6 +2122,21 @@ export default function PreviewPanel() {
         <form className="address-bar" onSubmit={handleNavigate}>
           {profile && <span className="browser-profile-name" title={profileName}>{profileName}</span>}
           {showHttpBadge && <span className="protocol-badge http">HTTP</span>}
+          {electronMode && activeTabId && /^(https:|http:\/\/(localhost|127\.0\.0\.1)\b)/i.test(activeIframeSrc) && (
+            <button
+              type="button"
+              className="site-permissions-btn"
+              title="Site permissions"
+              aria-label="Site permissions"
+              onClick={() => void getElectronBridge()?.browser.showSitePermissions?.(activeTabId)}
+            >
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                <path d="M4 8h9M19 8h1M4 16h1M11 16h9" />
+                <circle cx="16" cy="8" r="3" />
+                <circle cx="8" cy="16" r="3" />
+              </svg>
+            </button>
+          )}
           <input
             type="text"
             value={agentAddress ?? displayedInputUrl}

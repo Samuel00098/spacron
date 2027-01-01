@@ -298,6 +298,8 @@ const bridge = {
       ipcRenderer.invoke('spacron:browser:setDeviceEmulation', tabId, params),
     showMenu: (request: unknown) => ipcRenderer.invoke('spacron:browser:showMenu', request),
     editField: (command: string) => ipcRenderer.invoke('spacron:browser:editField', command),
+    answerPermission: (id: string, answer: string) => ipcRenderer.invoke('spacron:browser:answerPermission', id, answer),
+    showSitePermissions: (tabId: string) => ipcRenderer.invoke('spacron:browser:showSitePermissions', tabId),
     toggleDevTools: (tabId: string, mode?: 'bottom' | 'right' | 'detach') =>
       ipcRenderer.invoke('spacron:browser:toggleDevTools', tabId, mode ?? 'detach'),
     setDesignMode: (tabId: string, enabled: boolean) =>

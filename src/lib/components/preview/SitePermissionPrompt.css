@@ -1,0 +1,78 @@
+.site-permission-prompt {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 45;
+  width: 300px;
+  max-width: calc(100% - 20px);
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  /* Solid: --bg-secondary is see-through when transparency is on. */
+  background: rgba(var(--bg-secondary-rgb, 24, 26, 34), 1);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+  color: var(--text-primary);
+  font: 400 13px/1.45 system-ui, sans-serif;
+}
+
+.site-permission-title {
+  padding-right: 24px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.site-permission-prompt ul {
+  margin: 8px 0 14px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary, var(--text-primary));
+}
+
+.site-permission-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.site-permission-actions button {
+  min-width: 76px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.site-permission-actions button:hover { background: var(--bg-hover); }
+
+.site-permission-actions .primary {
+  border-color: color-mix(in srgb, var(--accent, #8b6bff) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent, #8b6bff) 22%, transparent);
+}
+
+.site-permission-actions .primary:hover {
+  background: color-mix(in srgb, var(--accent, #8b6bff) 34%, transparent);
+}
+
+.site-permission-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  padding: 6px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.site-permission-close:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+.site-permission-prompt button:focus-visible {
+  outline: 2px solid var(--accent, #8b6bff);
+  outline-offset: 2px;
+}

@@ -54,6 +54,10 @@ mac:
     - dmg
     - zip
   icon: src-tauri/icons/icon.icns
+  # macOS refuses the microphone and camera without a reason to show the user.
+  extendInfo:
+    NSMicrophoneUsageDescription: Spacron uses the microphone for dictation and for sites you allow in the browser.
+    NSCameraUsageDescription: Spacron uses the camera for sites you allow in the browser.
 
 linux:
   category: Development

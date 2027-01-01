@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ElectronBrowserHost from './ElectronBrowserHost';
 
@@ -10,6 +10,7 @@ const { browser, listeners } = vi.hoisted(() => ({
     setDeviceEmulation: vi.fn().mockResolvedValue(undefined),
     selectTab: vi.fn(),
     detachTab: vi.fn().mockResolvedValue(undefined),
+    answerPermission: vi.fn().mockResolvedValue(undefined),
     setSleepingTabs: vi.fn().mockResolvedValue(undefined),
   },
   listeners: new Map<string, (event: unknown) => void>(),
@@ -205,5 +206,30 @@ it('shares the sleep budget across projects and keeps busy pages alive', () => {
   expect(browser.setSleepingTabs).toHaveBeenLastCalledWith(
     [expect.objectContaining({ id: 'b', projectId: 'b' })], ['a', 'b', 'c', 'd', 'e'],
   );
+  unmount();
+});
+
+it('asks about site permissions on the page that wants them', () => {
+  const view = (active: string) => (
+    <ElectronBrowserHost tabs={[{ id: 'a', url: 'https://a.example/' }, { id: 'b', url: 'https://b.example/' }]}
+      activeTabId={active} deviceMode={false} inspectMode={false} pageTheme="light"
+      viewportSize={{ width: 900, height: 600 }} />
+  );
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const { queryByRole, getByRole, rerender, unmount } = render(view('a'));
+  act(() => listeners.get('browser:permission-requested')!(
+    { id: 'p1', tabId: 'b', origin: 'https://b.example', kinds: ['microphone', 'camera'] }));
+  expect(queryByRole('dialog')).toBeNull();
+  rerender(view('b'));
+  expect(getByRole('dialog', { name: 'b.example wants to' }).textContent).toContain('Use your microphoneUse your camera');
+  // A click that was already on its way when the question appeared.
+  fireEvent.click(getByRole('button', { name: 'Allow' }));
+  expect(browser.answerPermission).not.toHaveBeenCalled();
+  now.mockReturnValue(2000);
+  fireEvent.click(getByRole('button', { name: 'Allow' }));
+  expect(browser.answerPermission).toHaveBeenCalledWith('p1', 'allow');
+  act(() => listeners.get('browser:permission-closed')!({ id: 'p1' }));
+  expect(queryByRole('dialog')).toBeNull();
+  now.mockRestore();
   unmount();
 });

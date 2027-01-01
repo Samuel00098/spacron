@@ -41,6 +41,16 @@ export interface BrowserMenuResult {
   text?: string;
 }
 
+export type SitePermission = 'notifications' | 'microphone' | 'camera' | 'location' | 'clipboard';
+/** `dismiss` refuses this once and remembers nothing. */
+export type SitePermissionAnswer = 'allow' | 'block' | 'dismiss';
+export interface SitePermissionRequest {
+  id: string;
+  tabId: string;
+  origin: string;
+  kinds: SitePermission[];
+}
+
 export interface SpacronBridge {
   runtime: 'electron';
   platform: string;
@@ -159,13 +169,16 @@ export interface SpacronBridge {
     setAgentBrowserAutoShow?(enabled: boolean): Promise<void>;
     /** Pages that are listed but not loaded, so an agent or phone can ask for one. */
     setSleepingTabs?(tabs: Array<{ id: string; url: string; title: string; partition: string; projectId?: string }>, parked?: string[]): Promise<void>;
-    /** Save a page before it is unloaded. False: it has unsaved typing, so leave it loaded. */
+    /** Save a page before it is unloaded. False: it has unsaved typing or a job to do, so leave it loaded. */
     prepareSleep?(tabId: string): Promise<boolean>;
     setAgentChatPlaces?(places: Record<string, 'behind' | 'elsewhere'>): Promise<void>;
     setDeviceEmulation(tabId: string, params: Record<string, unknown>): Promise<void>;
     /** Shows a native right-click menu; null when it was dismissed. */
     showMenu?(request: BrowserMenuRequest): Promise<BrowserMenuResult | null>;
     editField?(command: BrowserMenuResult['action']): Promise<void>;
+    answerPermission?(id: string, answer: SitePermissionAnswer): Promise<void>;
+    /** Native menu with what the page's site may use. */
+    showSitePermissions?(tabId: string): Promise<void>;
     toggleDevTools(tabId: string, mode?: 'bottom' | 'right' | 'detach'): Promise<boolean>;
     setDesignMode(tabId: string, enabled: boolean): Promise<void>;
     captureScreenshot(opts?: Record<string, unknown>): Promise<{

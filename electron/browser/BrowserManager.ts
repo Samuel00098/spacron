@@ -1,4 +1,5 @@
-import { app, BrowserWindow, Menu, WebContents, WebContentsView, nativeImage, nativeTheme, session, webContents } from 'electron';
+import path from 'node:path';
+import { app, BrowserWindow, Menu, WebContents, WebContentsView, nativeImage, nativeTheme, session, systemPreferences, webContents } from 'electron';
 import {
   PageTheme,
   applyColorSchemeHeader,
@@ -6,6 +7,7 @@ import {
 } from './pageTheme';
 import { chromeUserAgent, googleSignInHeaders } from './googleSignIn';
 import { pageMenu } from './contextMenu';
+import { SitePermissions } from './sitePermissions';
 import { SleepingPages } from './sleepingPages';
 import { watchYouTubeSwitches } from './youtubePlayback';
 import {
@@ -274,6 +276,17 @@ export class BrowserManager {
   private sleepingTabs: BrowserTabInfo[] = [];
   /** What unloaded pages had, for when they load again. */
   readonly sleepingPages = new SleepingPages();
+  readonly sitePermissions = new SitePermissions({
+    file: path.join(app.getPath('userData'), 'browser-permissions.json'),
+    location: process.platform === 'win32',
+    // Hidden, agent-only and bot pages have nobody in front of them to answer.
+    tabOf: (wc) => {
+      const tab = this.findTabByWebContentsId(wc.id);
+      return tab && !tab.hidden && !tab.view && !isDedicatedPartition(tab.partition) ? tab.id : null;
+    },
+    emit: (event, payload) => this.emitToShell(event, payload),
+    systemAccess: async (kind) => process.platform !== 'darwin' || systemPreferences.askForMediaAccess(kind),
+  });
   private guestAttachWaiters: Array<{
     excludeIds?: Set<string>;
     partition?: string;
@@ -374,10 +387,16 @@ export class BrowserManager {
       }));
   }
 
-  /** Save a page that is about to be unloaded. False: it has unsaved typing, so it must stay. */
+  /** Save a page that is about to be unloaded. False: it has unsaved typing or a job to do, so it must stay. */
   async prepareSleep(tabId: string): Promise<boolean> {
     const wc = this.getTabWebContents(tabId);
+    if (wc && this.sitePermissions.mustStayLoaded(wc)) return false;
     return wc ? this.sleepingPages.prepare(tabId, wc) : true;
+  }
+
+  showSitePermissions(tabId: string): void {
+    const wc = this.getTabWebContents(tabId);
+    if (wc) Menu.buildFromTemplate(this.sitePermissions.menu(wc)).popup({ window: this.mainWindow });
   }
 
   listSleepingTabs(): BrowserTabInfo[] {
@@ -493,28 +512,16 @@ export class BrowserManager {
       // ignore session UA errors
     }
 
-    // Deny-by-default site permissions. Sites only get the low-risk ones, and
-    // only over https (or localhost during development).
-    const allowedPermissions = new Set([
-      'clipboard-sanitized-write',
-      'fullscreen',
-      'pointerLock',
-      'window-management',
-    ]);
-    const isSecureOrigin = (origin: string): boolean => {
-      try {
-        const u = new URL(origin);
-        return u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
-      } catch {
-        return false;
-      }
-    };
-    sess.setPermissionRequestHandler((_wc, permission, callback, details) => {
-      callback(allowedPermissions.has(permission) && isSecureOrigin(details.requestingUrl ?? ''));
+    sess.setPermissionRequestHandler((wc, permission, callback, details) => {
+      this.sitePermissions.request(sess, wc, permission, callback, details);
     });
-    sess.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
-      return allowedPermissions.has(permission) && isSecureOrigin(requestingOrigin);
-    });
+    sess.setPermissionCheckHandler((wc, permission, requestingOrigin, details) =>
+      this.sitePermissions.check(sess, wc, permission, requestingOrigin, details));
+    try {
+      sess.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'site-preload.cjs') });
+    } catch (error) {
+      console.error('[browser] sites will read unanswered permissions as blocked:', error);
+    }
 
     sess.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
       try {
@@ -664,6 +671,8 @@ export class BrowserManager {
       })).popup({ window: this.mainWindow });
     });
 
+    wc.once('destroyed', () => this.sitePermissions.leave(wc));
+
     wc.on('did-start-loading', () => {
       this.clearThemeReloadTimer(tab);
       tab.pendingThemeReload = undefined;
@@ -673,6 +682,7 @@ export class BrowserManager {
 
     wc.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) {
+        this.sitePermissions.leave(wc);
         void this.applyEmulatedColorScheme(wc, tab.pageTheme);
       }
     });

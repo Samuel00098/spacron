@@ -4,11 +4,12 @@ All notable changes to Spacron will be documented here.
 
 ## [v6.0.17] - 2027-01-01
 
-Spacron 6.0.17 gives the in-app browser proper right-click menus, adds Fish Audio S3 Pro to Read aloud, and lists models live from more providers. The right sidebar also keeps its width when you switch chats.
+Spacron 6.0.17 gives the in-app browser proper right-click menus and site permissions, adds Fish Audio S3 Pro to Read aloud, and lists models live from more providers. The right sidebar also keeps its width when you switch chats.
 
 ### Desktop
 
 - **Right-click menus in the browser.** Right-click a page, link, image, text field, the address bar or a tab to get the kind of menu you know from Chrome. Open links in a new tab, save or copy images, search the web for selected text, fix spelling, print, inspect, or paste an address and go.
+- **Site permissions in the browser.** Sites can now ask to show notifications or use your microphone, camera, location or clipboard. Choose **Allow** or **Block** and the browser remembers it for that site. Change your mind with the new button in the address bar. Location is available on Windows only.
 - **Fish Audio S3 Pro for Read aloud.** Pick S3 Pro as the Read aloud model when you use Fish Audio.
 - **Live model lists.** Fish Audio now lists its current models for Read aloud and dictation. The image and video model fields in Settings suggest models from each provider's live list, and tell you when an API key is missing or the list could not load.
 
