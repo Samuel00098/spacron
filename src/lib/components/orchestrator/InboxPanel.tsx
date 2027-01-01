@@ -194,7 +194,7 @@ export default function InboxPanel() {
     }
   }, [knownProjects]);
 
-  const entries = useMemo<InboxEntry[]>(() => {
+  const allEntries = useMemo<InboxEntry[]>(() => {
     const projectIds = new Set([
       ...knownProjects.keys(),
       ...Object.keys(allChat),
@@ -202,7 +202,8 @@ export default function InboxPanel() {
       ...Object.keys(proofsByProject),
     ]);
     const combined = [...projectIds].flatMap((id) => {
-      const cards = getMailboxCards(id, { limit: MAX_ENTRIES, actionableOnly: true, includeSeen: true });
+      if (!inbox[id]) return [];
+      const cards = getMailboxCards(id, { limit: Infinity, actionableOnly: true, includeSeen: true });
       const completions = (allChat[id] ?? []).filter((message) => message.completion);
       const proofs = proofInboxEntries(
         proofsByProject[id] ?? [],
@@ -216,11 +217,12 @@ export default function InboxPanel() {
       ].map((entry) => ({ ...entry, projectId: id }));
     });
     const entries = [...combined, ...agentUpdateInboxEntries(updates, updateNotices)]
-      .sort((a, b) => b.ts - a.ts).slice(0, MAX_ENTRIES);
+      .sort((a, b) => b.ts - a.ts);
     return entries;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allMail, allChat, inbox, knownProjects, updates, updateNotices, proofsByProject]);
 
+  const entries = useMemo(() => allEntries.slice(0, MAX_ENTRIES), [allEntries]);
   const unread = countUnread(entries);
 
   // Close on Escape and on a click outside. Deliberately not `useModalFocus`:
@@ -278,21 +280,21 @@ export default function InboxPanel() {
   }, [expandedId]);
 
   const handleMarkAll = useCallback(() => {
-    for (const id of new Set(entries.map((entry) => entry.projectId).filter(Boolean))) {
-      markAllRead(id!, entries.filter((entry) => entry.projectId === id));
+    for (const id of new Set(allEntries.map((entry) => entry.projectId).filter(Boolean))) {
+      markAllRead(id!, allEntries.filter((entry) => entry.projectId === id));
     }
-    markAgentUpdateNoticesRead(entries.map((e) => e.id));
-  }, [projectId, entries]);
+    markAgentUpdateNoticesRead(allEntries.map((e) => e.id));
+  }, [projectId, allEntries]);
 
   const handleClearAll = useCallback(() => {
-    for (const id of new Set(entries.map((entry) => entry.projectId).filter(Boolean))) {
-      clearAllInbox(id!, entries.filter((entry) => entry.projectId === id).map((entry) => entry.id));
+    for (const id of new Set(allEntries.map((entry) => entry.projectId).filter(Boolean))) {
+      clearAllInbox(id!, allEntries.filter((entry) => entry.projectId === id).map((entry) => entry.id));
     }
     clearAgentUpdateNotices([
-      ...entries.map((e) => e.id),
+      ...allEntries.map((e) => e.id),
       ...agentUpdateInboxEntries(updates, updateNotices).map((e) => e.id),
     ]);
-  }, [projectId, entries, updates, updateNotices]);
+  }, [projectId, allEntries, updates, updateNotices]);
 
   const handleClearEntry = useCallback(
     (e: React.MouseEvent, id: string) => {

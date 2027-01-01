@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   inboxState,
   addTrackedIds,
@@ -21,6 +21,11 @@ import {
   type CompletionLike,
 } from './inbox';
 import type { MailboxCard } from './mailbox';
+
+vi.mock('$lib/services/project-state', () => ({
+  readProjectState: vi.fn(async () => null),
+  writeProjectState: vi.fn(),
+}));
 
 const PROJECT = 'proj-1';
 
@@ -291,6 +296,12 @@ describe('mergeInboxEntries', () => {
     ], new Set());
 
     expect(entries.map((entry) => entry.id)).toEqual(['later-report', 'duplicate-newer']);
+    for (const cleared of ['older', 'newer']) {
+      const remaining = mergeInboxEntries([], [
+        report('older', 1000), report('newer', 30000), report('later', 200000),
+      ], new Set(), new Set([cleared]));
+      expect(remaining.map((entry) => entry.id)).toEqual(['later']);
+    }
   });
 });
 
@@ -365,6 +376,16 @@ describe('read and dismissed state', () => {
 });
 
 describe('loadProjectInbox cold start', () => {
+  it('restores closed-project history without reviving read or cleared reports', async () => {
+    const { readProjectState } = await import('$lib/services/project-state');
+    vi.mocked(readProjectState).mockResolvedValueOnce(JSON.stringify({ read: ['a'], cleared: ['b'] }));
+    await loadProjectInbox(PROJECT, null);
+    const rows = mergeInboxEntries([], ['a', 'b', 'c', 'c'].map(id => completion({ id })),
+      getReadIds(PROJECT), getClearedIds(PROJECT));
+    expect(rows.map(row => row.id)).toEqual(['a', 'c']);
+    expect(countUnread(rows)).toBe(1);
+  });
+
   // There is no project-state backend in the test env, so `readProjectState`
   // resolves null — exactly the first-run path this seeding exists for.
   it('marks pre-existing work as read on first run so the badge starts at zero', async () => {

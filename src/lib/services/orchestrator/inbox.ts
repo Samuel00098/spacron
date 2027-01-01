@@ -300,7 +300,7 @@ export function mergeInboxEntries(
       .filter((card) => !cleared.has(card.id) && card.createdAt > clearedBefore)
       .map((card) => mailEntry(card, read.has(card.id))),
     ...messages
-      .filter((msg) => !cleared.has(msg.id) && msg.ts > clearedBefore)
+      .filter((msg) => msg.ts > clearedBefore)
       .map((msg) => completionEntry(msg, read.has(msg.id)))
       .filter((e): e is InboxEntry => e !== null),
   ];
@@ -309,7 +309,11 @@ export function mergeInboxEntries(
   const newestFirst = entries.sort((a, b) => b.ts - a.ts);
   const merged: InboxEntry[] = [];
   const anonymousReports = new Map<string, number>();
+  const hidden = new Set(cleared);
+  const seen = new Set<string>();
   for (const entry of newestFirst) {
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
     const isAnonymousStatusReport =
       entry.kind === 'completion' &&
       entry.agentName === 'An agent' &&
@@ -326,6 +330,8 @@ export function mergeInboxEntries(
     if (priorIndex !== undefined) {
       const prior = merged[priorIndex];
       if (prior.ts - entry.ts <= ANONYMOUS_STATUS_REPORT_DEDUPE_MS) {
+        // Clearing either copy hides the group, including late retries.
+        if (cleared.has(entry.id)) hidden.add(prior.id);
         // Preserve acknowledgement if any repeated row was already read.
         if (entry.read && !prior.read) merged[priorIndex] = { ...prior, read: true };
         continue;
@@ -334,7 +340,7 @@ export function mergeInboxEntries(
     anonymousReports.set(signature, merged.length);
     merged.push(entry);
   }
-  return merged;
+  return merged.filter((entry) => !hidden.has(entry.id));
 }
 
 /** How many entries still want the user's attention. */
@@ -459,6 +465,9 @@ export function parseInboxState(raw: string | null): InboxState {
   }
 }
 
+const provisional = new WeakSet<InboxState>();
+const pendingLoads = new Map<string, Promise<void>>();
+
 /**
  * Load a project's inbox state.
  *
@@ -476,7 +485,28 @@ export function parseInboxState(raw: string | null): InboxState {
  */
 export async function loadProjectInbox(
   projectId: string,
-  rootPath: string,
+  rootPath: string | null,
+  seedRead?: () => string[],
+): Promise<void> {
+  const pending = pendingLoads.get(projectId);
+  if (pending) {
+    await pending;
+    return loadProjectInbox(projectId, rootPath, seedRead);
+  }
+  const current = get(inboxState)[projectId];
+  if (current && (!rootPath || !provisional.has(current))) return;
+  const load = restoreInbox(projectId, rootPath, seedRead);
+  pendingLoads.set(projectId, load);
+  try {
+    await load;
+  } finally {
+    pendingLoads.delete(projectId);
+  }
+}
+
+async function restoreInbox(
+  projectId: string,
+  rootPath: string | null,
   seedRead?: () => string[],
 ): Promise<void> {
   let raw: string | null = null;
@@ -490,8 +520,10 @@ export async function loadProjectInbox(
   if (firstRun && seedRead) {
     state.read = addTrackedIds(state.read, seedRead());
   }
+  // A missing file may still exist under the legacy workspace path.
+  if (firstRun && !rootPath) provisional.add(state);
   inboxState.update((all) => ({ ...all, [projectId]: state }));
-  if (firstRun) await flushProjectInbox(projectId);
+  if (firstRun && rootPath) await flushProjectInbox(projectId);
 }
 
 export async function flushProjectInbox(projectId: string): Promise<void> {

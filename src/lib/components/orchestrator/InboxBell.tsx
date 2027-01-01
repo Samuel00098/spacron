@@ -60,6 +60,16 @@ export default function InboxBell() {
     }
   }, [knownProjects]);
 
+  // Chat history survives closing a project. Restore its acknowledgements
+  // by project ID before showing cached reports, even without a workspace path.
+  useEffect(() => {
+    for (const [id, messages] of Object.entries(allChat)) {
+      if (knownProjects.has(id) || get(inboxState)[id]) continue;
+      const reports = messages.filter((message) => message.completion);
+      if (reports.length) void loadProjectInbox(id, null, () => reports.map((message) => message.id));
+    }
+  }, [knownProjects, allChat]);
+
   const unread = useMemo(() => {
     const projectIds = new Set([
       ...knownProjects.keys(),
@@ -68,7 +78,8 @@ export default function InboxBell() {
       ...Object.keys(proofsByProject),
     ]);
     const combined = [...projectIds].flatMap((id) => {
-      const cards = getMailboxCards(id, { limit: MAX_ENTRIES, actionableOnly: true, includeSeen: true });
+      if (!inbox[id]) return [];
+      const cards = getMailboxCards(id, { limit: Infinity, actionableOnly: true, includeSeen: true });
       const completions = (allChat[id] ?? []).filter((message) => message.completion);
       const proofs = proofInboxEntries(
         proofsByProject[id] ?? [],
