@@ -360,8 +360,7 @@
 /* ══ clone progress card ═════════════════════════════════════════════════════
    A background `git clone` (CloneProgressCard.tsx). Borrows the completion
    card's shell; the rail and chip take the accent while running. */
-.agent-notifs .clone-card { padding-right: 14px; }
-.agent-notifs .clone-card.orc-completion-failed { padding-right: 38px; }
+.agent-notifs .clone-card { padding-right: 38px; }
 .agent-notifs .clone-card.is-running { --cc: var(--accent); }
 
 .agent-notifs .clone-card-spinner {
