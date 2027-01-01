@@ -92,7 +92,7 @@ import {
   browserDefaultZoom,
   browserDefaultViewport,
 } from '$lib/stores/settings';
-import { activeProject, isProjectSwitching, openProjectIds } from '$lib/stores/workspace';
+import { activeProject, isProjectSwitching } from '$lib/stores/workspace';
 import { activeTheme } from '$lib/stores/theme';
 import { useProjectPanelState } from '$lib/react/useProjectPanelState';
 
@@ -392,7 +392,6 @@ export default function PreviewPanel() {
   const profiles = useStore(browserProfiles);
   const project = useStore(activeProject);
   const switchingProject = useStore(isProjectSwitching);
-  const openProjects = useStore(openProjectIds);
   const previewVisible = useLayoutStore((state) => state.previewVisible);
   const appThemeValue = useStore(activeTheme);
   const browserThemeModeValue = useStore(browserThemeMode);
@@ -2694,12 +2693,11 @@ export default function PreviewPanel() {
                   {electronMode ? (
                     <ElectronBrowserHost
                       projectId={project?.id}
-                      openProjects={openProjects}
-                      switchingProject={switchingProject}
                       tabs={(tabs || [])
                         .filter((t) => t.url !== YOUTUBE_PREVIEW_URL)
                         .map((t) => ({
                           id: t.id,
+                          projectId: t.projectId,
                           url: srcForTab(t) || 'about:blank',
                           title: t.title,
                           navNonce: electronNavNonces[t.id] ?? 0,

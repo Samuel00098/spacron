@@ -154,32 +154,29 @@ it('assigns storage profiles before navigation and keeps bot routing separate', 
   unmount();
 });
 
-it('parks the same guest through a partial project restore and releases it on close', () => {
+it('keeps the same guests and delivers background navigation across project changes', () => {
   const navigate = vi.fn();
-  const host = (projectId: string, tab = projectId, switching = false, open = ['a', 'b']) => (
+  const host = (active: string, ids: string[]) => (
     <ElectronBrowserHost
-      projectId={projectId} openProjects={open} switchingProject={switching}
-      tabs={[{ id: tab, url: 'https://example.com/' + tab }]} activeTabId={tab}
-      onTabNavigated={navigate} deviceMode={false} inspectMode={false} pageTheme="light"
-      viewportSize={{ width: 900, height: 600 }}
+      projectId={active}
+      tabs={ids.map(id => ({ id, projectId: id, url: 'https://example.com/' + id }))}
+      activeTabId={active} onTabNavigated={navigate} deviceMode={false} inspectMode={false}
+      pageTheme="light" viewportSize={{ width: 900, height: 600 }}
     />
   );
-  const { container, rerender, unmount } = render(host('a'));
+  const { container, rerender, unmount } = render(host('a', ['a']));
   const guest = container.querySelector<HTMLElement>('webview')!;
-  expect(guest).toBeTruthy();
-  rerender(host('b', 'a', true));
-  rerender(host('b'));
+  rerender(host('b', ['a', 'b']));
   expect(container.querySelectorAll('webview')).toHaveLength(2);
   expect(guest.style.visibility).toBe('hidden');
   expect(browser.setSleepingTabs).toHaveBeenLastCalledWith([], ['a']);
   act(() => listeners.get('browser:tab-updated')?.({ id: 'a', url: 'https://example.com/next' }));
-  expect(navigate).not.toHaveBeenCalled();
-  rerender(host('a'));
+  expect(navigate).toHaveBeenCalledWith('a', 'https://example.com/next', undefined);
+  rerender(host('a', ['a', 'b']));
   expect(container.querySelector('webview')).toBe(guest);
   expect(guest.style.visibility).toBe('visible');
-  expect(navigate).toHaveBeenCalledWith('a', 'https://example.com/next', undefined);
   expect(browser.detachTab).not.toHaveBeenCalled();
-  rerender(host('b', 'b', false, ['b']));
+  rerender(host('b', ['b']));
   expect(guest.isConnected).toBe(false);
   expect(browser.detachTab).toHaveBeenCalledWith('a');
   unmount();
@@ -189,8 +186,11 @@ it('shares the sleep budget across projects and keeps busy pages alive', () => {
   vi.useFakeTimers();
   const projects = ['a', 'b', 'c', 'd', 'e', 'f'];
   const host = (id: string) => (
-    <ElectronBrowserHost projectId={id} openProjects={projects}
-      tabs={[{ id, url: 'https://example.com/' + id }]} activeTabId={id}
+    <ElectronBrowserHost
+      projectId={id}
+      tabs={projects.slice(0, projects.indexOf(id) + 1).map(projectId => ({
+        id: projectId, projectId, url: 'https://example.com/' + projectId,
+      }))} activeTabId={id}
       deviceMode={false} inspectMode={false} pageTheme="light"
       viewportSize={{ width: 900, height: 600 }}
     />

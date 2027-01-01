@@ -4,7 +4,7 @@ import type { ChatLayout } from './chatLayoutMemory';
 
 const layout = (over: Partial<ChatLayout> = {}): ChatLayout => ({
   open: true, expanded: false, tab: 'preview', tool: null, activeTabId: 'rtab-2', activeFile: null,
-  tabs: [{ id: 'rtab-1', surface: 'files' }, { id: 'rtab-2', surface: 'preview', previewTabId: 'p1' }],
+  tabs: [{ id: 'rtab-1', surface: 'files' }, { id: 'rtab-2', surface: 'preview' }],
   ...over,
 });
 
@@ -53,18 +53,18 @@ it('restores expansion per chat without changing the normal drawer widths', asyn
   first.saveChatLayout('normal', layout());
   vi.resetModules();
   const { loadChatLayout, resolveChatLayout } = await import('./chatLayoutMemory');
-  const restore = (id: string) => resolveChatLayout(loadChatLayout(id)!, [], ['p1']);
+  const restore = (id: string) => resolveChatLayout(loadChatLayout(id)!, []);
   expect(restore('wide')).toMatchObject(layout({ expanded: true }));
   expect(restore('normal')).toMatchObject(layout());
   expect(restore('wide').expanded).toBe(true);
 });
 
-it('defaults older layouts to normal and clears expansion when the only page is gone', async () => {
+it('defaults older layouts to normal and keeps expansion when the browser is open', async () => {
   localStorage.setItem('spacron.chatLayouts.v1', JSON.stringify({ old: layout({ expanded: undefined }) }));
   const { loadChatLayout, resolveChatLayout } = await import('./chatLayoutMemory');
   expect(loadChatLayout('old')?.expanded).toBe(false);
   const saved = layout({ expanded: true, tabs: layout().tabs.slice(1) });
-  expect(resolveChatLayout(saved, [], [])).toMatchObject({ open: false, expanded: false });
+  expect(resolveChatLayout(saved, [])).toMatchObject({ open: true, expanded: true });
 });
 
 it('ignores damaged storage', async () => {
@@ -76,26 +76,31 @@ it('ignores damaged storage', async () => {
 
 it('restores the same tab while its page is still open', async () => {
   const { resolveChatLayout } = await import('./chatLayoutMemory');
-  expect(resolveChatLayout(layout(), [], ['p1'])).toEqual(layout());
+  expect(resolveChatLayout(layout(), [])).toEqual(layout());
 });
 
-it('falls back to a remaining tab when the page was closed', async () => {
+it('migrates old page links to one Browser surface without changing the selected page', async () => {
   const { resolveChatLayout } = await import('./chatLayoutMemory');
-  expect(resolveChatLayout(layout(), [], [])).toMatchObject({ open: true, activeTabId: 'rtab-1', tab: 'files', tool: null });
-  const only = layout({ tabs: [{ id: 'rtab-2', surface: 'preview', previewTabId: 'p1' }] });
-  expect(resolveChatLayout(only, [], [])).toMatchObject({ open: false, tabs: [], activeTabId: null, tab: 'files' });
+  const saved = layout({ tabs: [
+    { id: 'rtab-1', surface: 'preview', previewTabId: 'closed' },
+    { id: 'rtab-2', surface: 'preview', previewTabId: 'old-page' },
+  ] });
+  expect(resolveChatLayout(saved, [])).toMatchObject({
+    open: true, activeTabId: 'rtab-1', tabs: [{ id: 'rtab-1', surface: 'preview' }],
+  });
+  expect(resolveChatLayout(saved, []).tabs[0]).not.toHaveProperty('previewTabId');
 });
 
 it('keeps running side chats and drops ended ones', async () => {
   const { resolveChatLayout } = await import('./chatLayoutMemory');
   const saved = layout({ tabs: [...layout().tabs, { id: 'rtab-side-1', surface: 'sidechat', sidePaneId: 1 }] });
   const live = { id: 'rtab-side-2', surface: 'sidechat', sidePaneId: 2 };
-  expect(resolveChatLayout(saved, [live], ['p1']).tabs).toEqual([...layout().tabs, live]);
+  expect(resolveChatLayout(saved, [live]).tabs).toEqual([...layout().tabs, live]);
 });
 
 it('starts a new chat closed and empty, whatever the last chat had open', async () => {
   const { newChatLayout, resolveChatLayout } = await import('./chatLayoutMemory');
-  expect(resolveChatLayout(newChatLayout(), [], ['p1']))
+  expect(resolveChatLayout(newChatLayout(), []))
     .toMatchObject({ open: false, tabs: [], activeTabId: null, tool: null, tab: 'files' });
 });
 
@@ -111,7 +116,7 @@ it('merges legacy saved git tabs into review and deduplicates them', async () =>
       { id: 'rtab-git', surface: 'git' },
     ],
   });
-  expect(resolveChatLayout(saved, [], [])).toMatchObject({
+  expect(resolveChatLayout(saved, [])).toMatchObject({
     open: true,
     tab: 'review',
     tool: 'review',

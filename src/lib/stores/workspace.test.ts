@@ -453,6 +453,33 @@ describe('openWorkspace switching flag', () => {
   });
 });
 
+describe('shared browser', () => {
+  it('preserves the same pages and selected URL through cold and cached project switches', async () => {
+    const { restoreProjectState, saveProjectState } = await import('./workspace');
+    const browser = await import('./preview');
+    try {
+      await restoreProjectState('browser-a', 'C:/browser-a');
+      const first = browser.createPreviewBrowserTab('https://example.org/first');
+      saveProjectState('browser-a');
+      await restoreProjectState('browser-b', 'C:/browser-b');
+      expect(get(browser.activePreviewTabId)).toBe(first);
+      const second = browser.createPreviewBrowserTab('https://example.org/second');
+      browser.commitInternalNavigation('https://example.org/detail');
+      const pages = get(browser.previewTabs);
+      saveProjectState('browser-b');
+      await restoreProjectState('browser-a', 'C:/browser-a');
+      expect(get(browser.previewTabs)).toBe(pages);
+      expect(get(browser.activePreviewTabId)).toBe(second);
+      expect(get(browser.currentUrl)).toBe('https://example.org/detail');
+      browser.closePreviewBrowserTab(first);
+      await restoreProjectState('browser-b', 'C:/browser-b');
+      expect(get(browser.previewTabs).some(tab => tab.id === first)).toBe(false);
+    } finally {
+      browser.resetPreviewTabsState();
+    }
+  });
+});
+
 describe('right sidebar width', () => {
   it('stays put when a project never opened before is restored', async () => {
     const { restoreProjectState } = await import('./workspace');

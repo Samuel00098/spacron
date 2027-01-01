@@ -129,7 +129,7 @@ import {
 import { toggleCommandPalette, registerCommand } from '$lib/stores/commandpalette';
 import { showToast } from '$lib/stores/notification';
 import { saveActiveFile, formatActiveFile } from '$lib/stores/editor';
-import { previewTabs, activePreviewTabId, selectPreviewBrowserTab, closePreviewBrowserTab } from '$lib/stores/preview';
+import { previewTabs, activePreviewTabId } from '$lib/stores/preview';
 import { chatOnScreen, previewOpenedBehind } from '$lib/stores/chatOnScreen';
 import { getElectronBridge, isElectronRuntime } from '$lib/platform/bridge';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
@@ -1960,7 +1960,7 @@ export default function AppShell() {
   // change, so the page inside never reloads (the same rule the stage applies
   // through `isPersistentRoomId`).
   const previewDockedOpen = layoutState.previewVisible && layoutState.previewDocked;
-  // The project's browser stays loaded while the sidebar is closed or on another
+  // The shared browser stays loaded while the sidebar is closed or on another
   // tab: an agent goes on in its page, and a chat that has the browser closed
   // does not make the page reload in the chat that has it open.
   const agentPageLive = useStore(previewTabs).some((tab) => tab.agentLive);
@@ -2247,9 +2247,9 @@ export default function AppShell() {
     if (!rightSidebarOpen) rightSurfaceChosenRef.current = true;
   }
 
-  function newRightTab(surface: RightSurfaceId, previewTabId?: string): RightSidebarTabItem {
+  function newRightTab(surface: RightSurfaceId): RightSidebarTabItem {
     rightTabSeqRef.current += 1;
-    return { id: `rtab-${rightTabSeqRef.current}`, surface, previewTabId };
+    return { id: `rtab-${rightTabSeqRef.current}`, surface };
   }
 
   const PROJECT_FREE_RIGHT_SURFACES: ReadonlySet<RightSurfaceId> = new Set<RightSurfaceId>([
@@ -2275,9 +2275,6 @@ export default function AppShell() {
     if (isSurfaceBlockedWithoutProject(tab.surface)) return;
     if (tab.surface === 'preview' && layoutState.previewVisible && !layoutState.previewDocked) return;
     if (tab.surface === 'preview') {
-      if (tab.previewTabId && get(previewTabs).some((p) => p.id === tab.previewTabId)) {
-        selectPreviewBrowserTab(tab.previewTabId);
-      }
       if (previewDockedOpen) showDockedPreview();
       else setPreviewDocked(true);
     } else if ((RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(tab.surface)) {
@@ -2312,8 +2309,7 @@ export default function AppShell() {
       activateRightTab(existing);
       return;
     }
-    const previewTabId = surface === 'preview' ? get(activePreviewTabId) : undefined;
-    const tab = newRightTab(surface, previewTabId);
+    const tab = newRightTab(surface);
     setRightTabs((tabs) => [...tabs, tab]);
     activateRightTab(tab);
   }
@@ -2452,10 +2448,6 @@ export default function AppShell() {
       removeSideChat(tab.sidePaneId);
       if (!tab.subagent) void killSession(tab.sidePaneId);
     }
-    if (tab.surface === 'preview' && tab.previewTabId && !pageInOtherLayout(tab.previewTabId, layoutChatId)) {
-      // Release only this page. Other projects still own guests in the shared host.
-      if (get(previewTabs).some((page) => page.id === tab.previewTabId)) closePreviewBrowserTab(tab.previewTabId);
-    }
     if (activeRightTabId !== tab.id) return;
     const next = remaining[Math.max(0, index - 1)] ?? null;
     if (next) activateRightTab(next);
@@ -2485,15 +2477,12 @@ export default function AppShell() {
   function followStoreSurface(surface: RightSurfaceId) {
     if (isSurfaceBlockedWithoutProject(surface)) return;
     if (activeRightTab?.surface === surface) return;
-    const previewId = surface === 'preview' ? get(activePreviewTabId) : undefined;
-    const existing =
-      (previewId ? rightTabs.find((t) => t.surface === 'preview' && t.previewTabId === previewId) : undefined)
-      ?? rightTabs.find((t) => t.surface === surface);
+    const existing = rightTabs.find((t) => t.surface === surface);
     if (existing) {
       setActiveRightTabId(existing.id);
       return;
     }
-    const tab = newRightTab(surface, previewId);
+    const tab = newRightTab(surface);
     setRightTabs((tabs) => [...tabs, tab]);
     setActiveRightTabId(tab.id);
   }
@@ -2661,22 +2650,6 @@ export default function AppShell() {
     if (opened || prev.surface !== storeRightSurface) followStoreSurface(storeRightSurface);
   }, [rightSidebarOpen, storeRightSurface, projectSwitching]);
 
-  // The page picked in the browser's own strip belongs to this thread's Browser
-  // tab: remember it there, or coming back would select the page the tab was
-  // opened with instead of the one left showing.
-  const livePreviewPageId = useStore(activePreviewTabId);
-  const lastPreviewPageRef = useRef(livePreviewPageId);
-  useLayoutEffect(() => {
-    const changed = lastPreviewPageRef.current !== livePreviewPageId;
-    lastPreviewPageRef.current = livePreviewPageId;
-    if (!changed || projectSwitching || !rightSidebarOpen) return;
-    const tab = activeRightTab;
-    if (!tab || tab.surface !== 'preview' || tab.previewTabId === livePreviewPageId) return;
-    if (!get(previewTabs).some((page) => page.id === livePreviewPageId)) return;
-    setRightTabs((tabs) => tabs.map((item) => (item.id === tab.id ? { ...item, previewTabId: livePreviewPageId } : item)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [livePreviewPageId, projectSwitching]);
-
   // --- Each chat keeps its own sidebar ---------------------------------------
   // Saved while a chat is on screen, put back when it returns. A chat seen for
   // the first time starts with it closed; only at launch does it keep what the
@@ -2708,7 +2681,7 @@ export default function AppShell() {
       return;
     }
 
-    const next = resolveChatLayout(saved, sideTabsOnScreen(), get(previewTabs).map((tab) => tab.id));
+    const next = resolveChatLayout(saved, sideTabsOnScreen());
     setExpandRight(next.expanded);
     const active = next.tabs.find((tab) => tab.id === next.activeTabId) ?? null;
     // Saved ids can come from an earlier run, so new tabs must count past them.
@@ -2735,7 +2708,6 @@ export default function AppShell() {
     useLayoutStore.getState().applyRightDrawerTool(next.tool);
     rightSidebarTabStore.set(next.tab);
     rightSidebarVisible.set(next.open);
-    if (active?.previewTabId) selectPreviewBrowserTab(active.previewTabId);
     if (next.tabs.some((tab) => tab.surface === 'terminal')) setTerminalRoomOpen(true);
     if (next.activeFile && useEditorStore.getState().openFiles.includes(next.activeFile)) {
       useEditorStore.setState({ activeFile: next.activeFile });
@@ -2935,8 +2907,7 @@ export default function AppShell() {
   }
 
   function renderRightTabPane(tab: RightSidebarTabItem, paneKey: string = tab.id, forceHidden = false) {
-    // The single docked PreviewPanel serves every Browser tab; each tab
-    // points it at its own preview page.
+    // The shared PreviewPanel owns its own page selection across all layouts.
     if (tab.surface === 'preview') return null;
     const isTerminal = tab.surface === 'terminal';
     const content = tab.sidePaneId != null

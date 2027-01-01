@@ -6,8 +6,8 @@ import { sessions, activeSessionId, gridLayout, paneAssignments, activePaneIndex
 import { getSessionVisuals, setSessionVisuals, type ChatVisualsSpot } from './sessionVisuals';
 import { isSafeVisualsKey, visualsKeyFromSpot } from '$lib/services/visualControls';
 import { browserDefaultPort, browserPreferredHost } from './settings';
-import { isProfilePartition } from './browserProfiles';
-import { targetPort, proxyPort, proxyStarted, currentUrl, preferredLocalHost, parseLocalPreviewUrl, previewTabs, activePreviewTabId, restorePreviewTabsState, resetPreviewTabsState, setPreferredLocalHost, setTargetPort, type PreviewTab } from './preview';
+import { importProjectBrowser, readBrowserSession, resetBrowserSession } from './browserSession';
+import { targetPort, proxyPort, proxyStarted, preferredLocalHost, setPreferredLocalHost, setTargetPort, type PreviewTab } from './preview';
 import { expandedPaths, selectedPath, selectedPaths, cancelCreate, cancelRename, hideContextMenu } from './explorer';
 import { resetSettingsToDefault } from './settings';
 import { resetLayoutToDefault, layout, sanitiseActiveView, sanitiseSidebarTab, sanitiseRightDrawerTool, sanitiseRightSidebarTab, currentRightDrawerTool, applyRightDrawerTool, rightSidebarTab, rightSidebarVisible, terminalRoomOpen, homeScreenOpen, toggleSidebarTab, type RightDrawerTool } from './layout';
@@ -221,9 +221,7 @@ interface ProjectWorkspaceState {
     targetPort: number;
     proxyPort: number | null;
     proxyStarted: boolean;
-    currentUrl: string;
-    tabs: PreviewTab[];
-    activeTabId: string | null;
+    host: string;
   };
   explorer: {
     expandedPaths: Set<string>;
@@ -361,9 +359,6 @@ function bindProjectAutosave() {
     targetPort,
     proxyPort,
     proxyStarted,
-    currentUrl,
-    previewTabs,
-    activePreviewTabId,
     expandedPaths,
     selectedPath,
     layout,
@@ -493,8 +488,9 @@ interface PersistedProjectState {
     leftPanelWidth?: number;
   };
   preview?: {
-    tabs: PreviewTab[];
-    activeTabId: string | null;
+    /** Older builds saved the browser inside each project. */
+    tabs?: PreviewTab[];
+    activeTabId?: string | null;
     targetPort?: number;
     proxyStarted?: boolean;
   };
@@ -627,8 +623,6 @@ function saveProjectStateToStorage(projectId: string) {
       leftPanelWidth: currentLayout.leftPanelWidth,
     },
     preview: {
-      tabs: get(previewTabs),
-      activeTabId: get(activePreviewTabId),
       targetPort: get(targetPort),
       proxyStarted: get(proxyStarted),
     },
@@ -800,28 +794,7 @@ function sanitisePersistedProjectState(raw: unknown): PersistedProjectState | nu
   let preview: PersistedProjectState['preview'] | undefined;
   if (r.preview && typeof r.preview === 'object') {
     const p = r.preview as Record<string, unknown>;
-    const rawTabs = Array.isArray(p.tabs) ? p.tabs : [];
-    const tabs: PreviewTab[] = rawTabs.map((t: unknown): PreviewTab | null => {
-      if (!t || typeof t !== 'object') return null;
-      const tab = t as Record<string, unknown>;
-      return {
-        id: typeof tab.id === 'string' ? tab.id : '',
-        title: typeof tab.title === 'string' ? tab.title : '',
-        url: typeof tab.url === 'string' ? tab.url : '',
-        ...(isProfilePartition(tab.partition) ? { partition: tab.partition } : {}),
-        loadUrl: typeof tab.loadUrl === 'string' ? tab.loadUrl : undefined,
-        history: Array.isArray(tab.history) ? tab.history.filter((h): h is string => typeof h === 'string') : [],
-        historyIndex: typeof tab.historyIndex === 'number' ? tab.historyIndex : 0,
-        mediaPlaybackState: tab.mediaPlaybackState && typeof tab.mediaPlaybackState === 'object'
-          ? {
-              currentTime: typeof (tab.mediaPlaybackState as any).currentTime === 'number' ? (tab.mediaPlaybackState as any).currentTime : 0,
-              paused: typeof (tab.mediaPlaybackState as any).paused === 'boolean' ? (tab.mediaPlaybackState as any).paused : true,
-            }
-          : undefined,
-      };
-    }).filter((t): t is PreviewTab => t !== null && t.url !== '');
-    
-    const activeTabId = typeof p.activeTabId === 'string' ? p.activeTabId : null;
+    const { tabs, activeTabId } = readBrowserSession(p);
     const targetPortVal = typeof p.targetPort === 'number' ? p.targetPort : undefined;
     const proxyStartedVal = typeof p.proxyStarted === 'boolean' ? p.proxyStarted : undefined;
     preview = { tabs, activeTabId, targetPort: targetPortVal, proxyStarted: proxyStartedVal };
@@ -920,9 +893,7 @@ export function saveProjectState(projectId: string) {
       targetPort: get(targetPort),
       proxyPort: get(proxyPort),
       proxyStarted: get(proxyStarted),
-      currentUrl: get(currentUrl),
-      tabs: get(previewTabs),
-      activeTabId: get(activePreviewTabId),
+      host: get(preferredLocalHost),
     },
     explorer: {
       expandedPaths: new Set(get(expandedPaths)),
@@ -1035,18 +1006,10 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
         setActiveTerminalProject(projectId);
       }
 
-      const restoredUrl = cached.preview.currentUrl || '/';
-      const localPreview = parseLocalPreviewUrl(restoredUrl);
-      const restoredTargetPort = localPreview?.port ?? cached.preview.targetPort;
-
-      // Point the shared preview proxy at THIS project's dev server BEFORE we
-      // restore the tabs / show the panel. The proxy's target port is
-      // process-global, so mounting this project's iframes (which immediately
-      // hit the proxy) while the backend still targets the previous project's
-      // port leaks that project's content into this preview — and it sticks,
-      // because the iframe never re-requests once the port catches up.
+      // A global browser page may target a different dev server than this project.
+      const restoredTargetPort = cached.preview.targetPort;
       try {
-        await setPreferredLocalHost(localPreview?.host ?? null);
+        await setPreferredLocalHost(cached.preview.host ?? null);
         if (generation !== restoreProjectStateGeneration) return;
         await invoke('preview_set_target_port', { port: restoredTargetPort });
       } catch (e) {
@@ -1057,8 +1020,7 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
       targetPort.set(restoredTargetPort);
       proxyPort.set(cached.preview.proxyPort);
       proxyStarted.set(cached.preview.proxyStarted);
-      restorePreviewTabsState(cached.preview.tabs, cached.preview.activeTabId);
-      preferredLocalHost.set(localPreview?.host || 'localhost');
+      preferredLocalHost.set(cached.preview.host || 'localhost');
 
       expandedPaths.set(new Set(cached.explorer.expandedPaths));
       selectedPath.set(cached.explorer.selectedPath);
@@ -1127,6 +1089,7 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
       const persisted = loadProjectStateFromStorage(projectId);
       if (generation !== restoreProjectStateGeneration) return;
 
+      importProjectBrowser(projectId, persisted?.preview?.tabs, persisted?.preview?.activeTabId);
       if (!persisted?.preview) {
         try {
           const port = await invoke<number>('workspace_detect_port', { path: rootPath, fallbackPort: get(browserDefaultPort) });
@@ -1151,7 +1114,6 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
 
         if (persisted.preview) {
           if (generation !== restoreProjectStateGeneration) return;
-          restorePreviewTabsState(persisted.preview.tabs, persisted.preview.activeTabId);
           if (persisted.preview.targetPort !== undefined) {
             targetPort.set(persisted.preview.targetPort);
             try {
@@ -1551,8 +1513,6 @@ export function clearAllStores() {
   targetPort.set(get(browserDefaultPort));
   proxyPort.set(null);
   proxyStarted.set(false);
-  resetPreviewTabsState();
-  currentUrl.set('/');
   preferredLocalHost.set('localhost');
 
   expandedPaths.set(new Set());
@@ -2189,6 +2149,7 @@ export async function resetAllApplicationState() {
     keysToRemove.forEach((k) => localStorage.removeItem(k));
   }
 
+  resetBrowserSession();
   resetSettingsToDefault();
   resetLayoutToDefault();
   setActiveTerminalProject(null);

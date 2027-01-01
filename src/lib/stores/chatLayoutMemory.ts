@@ -106,29 +106,27 @@ export function saveChatLayout(chatId: string, layout: ChatLayout, review: ChatD
 }
 
 /**
- * Fit a saved layout to what still exists: closed browser pages are dropped,
- * and side chats follow this chat's running ones rather than the ones saved.
+ * Restore the Browser surface independently of the pages open inside it.
  */
 export function resolveChatLayout(
   saved: ChatLayout,
   sideTabs: readonly ChatLayoutTab[],
-  previewTabIds: readonly string[],
 ): ChatLayout {
   const side = sideTabs.filter((tab) => tab.surface === 'sidechat');
-  const seenReview = new Set<string>();
+  const singletons = new Map<string, string>();
   let remappedActiveId = saved.activeTabId;
   const kept = saved.tabs.flatMap((tab) => {
     if (tab.surface === 'sidechat') return side.filter((live) => live.id === tab.id);
-    if (tab.previewTabId && !previewTabIds.includes(tab.previewTabId)) return [];
-    // Source Control merged into Diff ('review'): migrate legacy 'git' tabs and deduplicate.
+    // Older layouts could contain a Browser surface per page, or Git alongside Diff.
     const normalizedSurface = tab.surface === 'git' ? 'review' : tab.surface;
-    if (normalizedSurface === 'review') {
-      const existingId = seenReview.values().next().value as string | undefined;
+    if (normalizedSurface === 'review' || normalizedSurface === 'preview') {
+      const existingId = singletons.get(normalizedSurface);
       if (existingId) {
         if (remappedActiveId === tab.id) remappedActiveId = existingId;
         return [];
       }
-      seenReview.add(tab.id);
+      singletons.set(normalizedSurface, tab.id);
+      if (normalizedSurface === 'preview') return [{ id: tab.id, surface: 'preview' }];
     }
     return [normalizedSurface === tab.surface ? tab : { ...tab, surface: normalizedSurface }];
   });

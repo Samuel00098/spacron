@@ -1,5 +1,6 @@
 import { writable, get } from '$lib/stores/storeCompat';
 import { newTabPartition, isProfilePartition } from './browserProfiles';
+import { useWorkspaceStore } from './zustand/workspace';
 import { arenaOpen } from './arenaOpen';
 import { showToast } from './notification';
 import { browserDefaultPort, browserOpenLinksIn, browserOpenLinksInBackground, browserPreferredHost } from './settings';
@@ -12,6 +13,7 @@ export const isConnecting = writable<boolean>(false);
 export const preferredLocalHost = writable<string>('localhost');
 export const localDevProxyPorts = writable<Record<string, number>>({});
 export type PreviewTab = {
+  projectId?: string;
   id: string;
   title: string;
   /** Currently displayed page — drives the address bar, title and history. */
@@ -126,6 +128,7 @@ function derivePreviewTabTitle(url: string) {
 function createPreviewTab(url = '/', partition = isElectronRuntime() ? newTabPartition() : undefined): PreviewTab {
   return {
     id: createTabId(),
+    projectId: useWorkspaceStore.getState().activeProjectId ?? undefined,
     title: derivePreviewTabTitle(url),
     url,
     loadUrl: url,
@@ -337,7 +340,7 @@ export function closePreviewBrowserTab(tabId: string) {
   }
 }
 
-function isAllowedTabUrl(url: string): boolean {
+export function isAllowedTabUrl(url: string): boolean {
   if (!url) return false;
   if (url === BLANK_PREVIEW_URL) return true;
   if (url.startsWith('/')) return true;
