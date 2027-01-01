@@ -2,6 +2,24 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.17] - 2027-01-01
+
+Spacron 6.0.17 gives the in-app browser proper right-click menus, adds Fish Audio S3 Pro to Read aloud, and lists models live from more providers. The right sidebar also keeps its width when you switch chats.
+
+### Desktop
+
+- **Right-click menus in the browser.** Right-click a page, link, image, text field, the address bar or a tab to get the kind of menu you know from Chrome. Open links in a new tab, save or copy images, search the web for selected text, fix spelling, print, inspect, or paste an address and go.
+- **Fish Audio S3 Pro for Read aloud.** Pick S3 Pro as the Read aloud model when you use Fish Audio.
+- **Live model lists.** Fish Audio now lists its current models for Read aloud and dictation. The image and video model fields in Settings suggest models from each provider's live list, and tell you when an API key is missing or the list could not load.
+
+### Fixed
+
+- **The sidebar keeps its width.** Switching chats or projects no longer resizes the right sidebar and the chat beside it. Each chat still keeps its own tabs and remembers whether its sidebar was open.
+
+### Android
+
+- **Android stays on 1.0.16.** There are no app changes in this release. The 1.0.16 APK is included with the downloads.
+
 ## [v6.0.16] - 2026-12-31
 
 Spacron 6.0.16 lets you message your bots from Discord, Slack and Telegram. Sub-agents now show up as short titled lines in the chat that started them, commands show their output while they run, and a chat stopped by a usage limit can carry on from another saved account.
